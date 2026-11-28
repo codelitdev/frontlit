@@ -4,6 +4,7 @@ import type { RefObject } from "react";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import { Button, Caption } from "@frontlit/page-builder/primitives/server";
 import { CitationList } from "@/components/citation-list";
+import { ChatRichText } from "@/components/chat-rich-text";
 import { PaperclipIcon } from "@/components/chat-icons";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";
 import type { ChatMessage } from "@/lib/use-visitor-chat";
@@ -132,20 +133,28 @@ export function ChatMessageList({
             <div
               className={`max-w-[85%] ${message.role === "user" ? "items-end" : "items-start"} flex flex-col`}
             >
-              <p
-                className={
-                  message.role === "user"
-                    ? "whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 text-sm leading-relaxed text-primary-foreground"
-                    : message.error
-                      ? "whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-sm leading-relaxed text-destructive"
-                      : message.notice
-                        ? "px-1 py-1 text-xs leading-relaxed text-muted-foreground"
-                        : "whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground"
-                }
-                style={message.role === "user" ? { backgroundColor: color } : undefined}
-              >
-                {message.content}
-              </p>
+              {message.doc && !message.error && !message.notice ? (
+                <div className="rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground">
+                  <ChatRichText doc={message.doc} />
+                </div>
+              ) : (
+                <p
+                  className={
+                    message.role === "user"
+                      ? "whitespace-pre-wrap break-words rounded-2xl rounded-br-md px-3.5 py-2 text-sm leading-relaxed text-primary-foreground"
+                      : message.error
+                        ? "whitespace-pre-wrap break-words rounded-2xl rounded-bl-md border border-destructive/30 bg-destructive/10 px-3.5 py-2 text-sm leading-relaxed text-destructive"
+                        : message.notice
+                          ? "px-1 py-1 text-xs leading-relaxed text-muted-foreground"
+                          : "whitespace-pre-wrap break-words rounded-2xl rounded-bl-md bg-muted px-3.5 py-2 text-sm leading-relaxed text-foreground"
+                  }
+                  style={
+                    message.role === "user" ? { backgroundColor: color } : undefined
+                  }
+                >
+                  {message.content}
+                </p>
+              )}
               {message.attachments && message.attachments.length > 0 && (
                 <div className="mt-2 flex w-full flex-col gap-2">
                   {message.attachments.map((file) =>

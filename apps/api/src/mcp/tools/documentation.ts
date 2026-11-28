@@ -384,7 +384,11 @@ export function registerDocumentationTools(server: McpToolRegistrar): void {
       if (!teamId) return AUTH_ERROR;
       try {
         const results = await searchContent(teamId, args.q, args.k);
-        return jsonResult({ items: results });
+        // Publication and evidence IDs are internal to AI answers.
+        const items = results.map(
+          ({ publicationId, policyEpoch, revisionId, evidenceId, ...item }) => item,
+        );
+        return jsonResult({ items });
       } catch (error) {
         return error instanceof DocsContentError
           ? { ...jsonResult(documentationErrorBody(error)), isError: true }

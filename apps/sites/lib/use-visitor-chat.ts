@@ -12,12 +12,16 @@ export interface ChatSource {
   title: string | null;
   anchor: string | null;
   kind?: "blog" | "doc" | "changelog" | "page" | "api-operation";
+  /** Absolute URL on the team's site; the widget's own host can't serve it. */
+  url?: string;
 }
 
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  /** Rich text (TipTap JSON) of a reply from the team or the AI. */
+  doc?: unknown;
   author?: "requester" | "agent" | "bot" | "system";
   sources?: ChatSource[];
   /** Visitor's rating of a persisted bot answer. */
@@ -299,6 +303,7 @@ export function useVisitorChat({
           | "assistant",
         author: message.author,
         content: extractText(message.content),
+        doc: message.author === "requester" ? undefined : message.content,
         attachments: message.attachments ?? [],
         sources: message.sources ?? [],
         feedback: message.feedback ?? null,
@@ -504,6 +509,7 @@ export function useVisitorChat({
       const body = (await res.json()) as {
         outcome?: "answered" | "human_only" | "escalated";
         answer: string | null;
+        answerContent?: unknown;
         sources: ChatSource[];
         escalate: boolean;
         conversationId: string;
@@ -524,6 +530,7 @@ export function useVisitorChat({
             role: "assistant",
             author: "bot",
             content: body.answer as string,
+            doc: body.answerContent ?? undefined,
             sources: body.sources,
             escalate: body.outcome === "escalated" || body.escalate,
           },

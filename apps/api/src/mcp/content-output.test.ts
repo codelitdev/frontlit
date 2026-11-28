@@ -2,6 +2,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb(), pool: {} }));
+vi.mock("../search/search", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../search/search")>()),
+  searchContent: vi.fn(async () => [
+    {
+      documentId: "doc_1",
+      slug: "upload-limits",
+      title: "Upload limits",
+      heading: null,
+      anchor: null,
+      content: "Images can be at most 8 MB.",
+      similarity: 1,
+      kind: "doc",
+      url: "https://first.example.com/docs/upload-limits",
+      publicationId: "pub_1",
+      policyEpoch: 0,
+      revisionId: "rev_1",
+      evidenceId: "rev_1:0",
+    },
+  ]),
+}));
 
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler, type AuthInfo } from "@modelcontextprotocol/server";
@@ -39,6 +59,22 @@ describe("typed content tools through the MCP SDK", () => {
     );
     return client;
   }
+
+  it("searches documentation with schema-valid output", async () => {
+    const client = await connect();
+    const result = await client.callTool({
+      name: "search_documentation",
+      arguments: { q: "upload size" },
+    });
+    expect(result.isError).not.toBe(true);
+    const [item] = (result.structuredContent as any).items;
+    expect(item).toMatchObject({
+      slug: "upload-limits",
+      url: "https://first.example.com/docs/upload-limits",
+    });
+    expect(item).not.toHaveProperty("evidenceId");
+    expect(item).not.toHaveProperty("publicationId");
+  });
 
   it.each(["article", "documentation_page", "product_update"])(
     "creates, updates and reads a %s with schema-valid output",

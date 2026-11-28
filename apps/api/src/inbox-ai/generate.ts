@@ -16,6 +16,7 @@ import { findTeamById } from "../team/queries";
 import {
   addTicketMessage,
   getTicketMessages,
+  markdownTicketMessage,
   textTicketMessage,
   ticketMessageText,
 } from "../tickets/queries";
@@ -284,7 +285,7 @@ async function persistAnswer(
     teamId: ticket.teamId,
     ticketDbId: ticket.id,
     author: "bot",
-    content: textTicketMessage(answer),
+    content: markdownTicketMessage(answer),
     sources,
   });
   return true;

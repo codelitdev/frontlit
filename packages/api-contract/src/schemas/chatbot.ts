@@ -154,6 +154,8 @@ export const chatFeedbackResponseSchema = z.object({
 export const chatResponseSchema = z.object({
   outcome: chatOutcomeSchema,
   answer: z.string().nullable(),
+  /** `answer` as rich text (TipTap JSON), as it is saved in the thread. */
+  answerContent: z.unknown().nullable().optional(),
   sources: z.array(chatSourceSchema),
   conversationId: z.string(),
   /** Opaque capability used by the visitor widget to read agent replies
