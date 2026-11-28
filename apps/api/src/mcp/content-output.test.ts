@@ -454,9 +454,7 @@ describe("typed content tools through the MCP SDK", () => {
       diagnostics: [
         expect.objectContaining({ path: expect.stringContaining("/layout/0") }),
       ],
-      draftLayout: expect.arrayContaining([
-        expect.objectContaining({ widgetId: "old-1" }),
-      ]),
+      layout: [{ name: "hero", settings: { retiredSetting: true } }],
     });
     const edit = await client.callTool({
       name: "edit_page",
@@ -464,11 +462,11 @@ describe("typed content tools through the MCP SDK", () => {
     });
     expect(edit.structuredContent).toMatchObject({ code: "INVALID_STORED_DRAFT" });
 
-    // update_page replaces the layout without reading it, so it repairs the draft.
-    await call(client, "update_page", {
-      pageId: data.pageId,
-      layout: [{ name: "hero", settings: { title: "Fixed" } }],
-    });
+    // The reported layout is in update_page's form: fix the listed block and
+    // send it back. update_page doesn't read the stored layout, so this works.
+    const layout = (read.structuredContent as any).layout;
+    layout[0].settings = { title: "Fixed" };
+    await call(client, "update_page", { pageId: data.pageId, layout });
     const repaired = await call(client, "get_page", { pageId: data.pageId });
     expect(repaired.data.draftFile).toContain('"title": "Fixed"');
   });

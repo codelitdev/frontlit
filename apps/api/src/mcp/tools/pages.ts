@@ -32,9 +32,13 @@ import { getTeamId } from "./auth";
 import { listPaging, listPagingInput } from "./paging";
 import { omitInternal, serializeDates } from "../../utils/public";
 import {
+  CHROME_BLOCK_NAMES,
+  CONTENT_FEED_BLOCK,
+  DATA_SLOT_BLOCK,
   PAGE_SCHEMA_URL,
   PAGE_TEXT_FORMAT,
   SchemaValidationError,
+  toFileSettings,
 } from "@frontlit/page-builder/schema";
 import { InvalidPageLayoutError } from "../../pages/shared-widgets";
 import { PageOwnedByGitError } from "../../pages/git-pr";
@@ -58,18 +62,18 @@ const pageSummarySchema = pageSchema
   });
 
 /** A stored draft that no longer matches the block schemas (saved before a
- * schema change) has no page file. Report why, with the stored draft, so an
+ * schema change) has no page file. Report why, with the draft layout, so an
  * agent can repair it with update_page. */
 function invalidDraftResult(error: SchemaValidationError, page?: PageView) {
   return {
     ...jsonResult({
       error:
-        "This page's draft no longer matches the page schema, so it has no page file to edit. Fix the listed blocks with update_page (layout), then use edit_page.",
+        "This page's draft no longer matches the page schema, so it has no page file to edit. layout is the draft in page file form; the listed blocks keep their stored settings. Fix those blocks and send the whole layout to update_page, then use edit_page.",
       code: "INVALID_STORED_DRAFT",
       diagnostics: error.diagnostics,
       ...(page
         ? {
-            draftLayout: page.draftLayout,
+            layout: repairableLayout(page.draftLayout),
             draftTitle: page.draftTitle,
             draftDescription: page.draftDescription,
           }
@@ -77,6 +81,26 @@ function invalidDraftResult(error: SchemaValidationError, page?: PageView) {
     }),
     isError: true,
   };
+}
+
+/** A stored layout in page file form, as update_page takes it. A block whose
+ * settings no longer match its schema keeps its stored settings, for the
+ * agent to fix; diagnostics index blocks the same way. */
+function repairableLayout(layout: PageView["draftLayout"]) {
+  return layout
+    .filter((block) => !(CHROME_BLOCK_NAMES as readonly string[]).includes(block.name))
+    .map((block) => {
+      if (block.name === DATA_SLOT_BLOCK) return { name: CONTENT_FEED_BLOCK };
+      try {
+        const settings = toFileSettings(block.name, block.settings);
+        return Object.keys(settings).length
+          ? { name: block.name, settings }
+          : { name: block.name };
+      } catch (error) {
+        if (!(error instanceof SchemaValidationError)) throw error;
+        return { name: block.name, settings: block.settings ?? {} };
+      }
+    });
 }
 
 /** get_page: the page with its draft as page file text instead of layouts. */
