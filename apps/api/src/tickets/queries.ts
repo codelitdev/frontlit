@@ -25,6 +25,7 @@ import { enqueueInboxAiRun, ticketsChannelForSource } from "../inbox-ai/schedule
 import { enqueueTicketMail, scheduleReplyEmail } from "../inbox-ai/mail";
 import { enqueueNeedsReplyPush } from "../push/send";
 import { HANDOFF_COPY } from "../inbox-ai/config";
+import { parseDocsMarkdown } from "@frontlit/text-editor/docs";
 
 function ticketContactSourcePath(source: TicketSource): string {
   if (source === "chatbot") return "/chat";
@@ -37,6 +38,19 @@ export const textTicketMessage = (text: string): TextEditorContentRow => ({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
+
+/** An AI answer, written in Markdown, as rich text. Falls back to plain text
+ * when the parser refuses it (raw HTML, stray component tags). */
+export function markdownTicketMessage(markdown: string): TextEditorContentRow {
+  try {
+    const { content } = parseDocsMarkdown(markdown, { frontmatter: false });
+    if (Array.isArray(content.content) && content.content.length > 0)
+      return content as TextEditorContentRow;
+  } catch {
+    // Not valid Markdown for our parser: keep the answer as written.
+  }
+  return textTicketMessage(markdown);
+}
 
 export function ticketMessageText(content: unknown): string {
   if (typeof content === "string") return content;

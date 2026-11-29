@@ -19,7 +19,9 @@ export function CitationList({ sources }: { sources?: ChatSource[] | null }) {
         {unique.map((source, index) => (
           <li key={source.documentId}>
             <a
-              href={publicContentPath(source.kind, source.slug, source.anchor)}
+              href={
+                source.url ?? publicContentPath(source.kind, source.slug, source.anchor)
+              }
               target="_blank"
               rel="noreferrer"
             >

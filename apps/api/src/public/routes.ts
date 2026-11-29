@@ -51,6 +51,7 @@ import {
   getTicketNotificationRecipient,
   escalateByRequester,
   markRequesterRead,
+  markdownTicketMessage,
   notifyUnanswered,
   textTicketMessage,
   verifyTicketAccess,
@@ -959,6 +960,7 @@ const impl = s.router(contract.public, {
         body: {
           outcome: result.outcome,
           answer: result.answer,
+          answerContent: result.answer ? markdownTicketMessage(result.answer) : null,
           sources: result.sources,
           conversationId: ticket.ticketId,
           conversationToken,

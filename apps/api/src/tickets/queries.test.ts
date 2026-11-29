@@ -14,6 +14,7 @@ import {
   getTicketMessages,
   getTicketNotificationRecipient,
   listTickets,
+  markdownTicketMessage,
   reissueTicketAccessToken,
   takeOverTicket,
   textTicketMessage,
@@ -21,6 +22,26 @@ import {
   updateTicket,
   verifyTicketAccess,
 } from "./queries";
+
+describe("markdownTicketMessage", () => {
+  it("turns an AI answer's Markdown into rich text", () => {
+    const doc = markdownTicketMessage(
+      "The limit is **8 MB** [1].\n\n- Compress the image\n- Upload again",
+    );
+    const [paragraph, list] = doc.content as any[];
+    expect(paragraph.type).toBe("paragraph");
+    expect(paragraph.content).toContainEqual(
+      expect.objectContaining({ text: "8 MB", marks: [{ type: "bold" }] }),
+    );
+    expect(list.type).toBe("bulletList");
+    expect(ticketMessageText(doc)).not.toContain("**");
+  });
+
+  it("keeps text the parser refuses as written", () => {
+    const answer = "Use an <img> tag {like this}";
+    expect(markdownTicketMessage(answer)).toEqual(textTicketMessage(answer));
+  });
+});
 
 describe("persisted chatbot conversations", () => {
   const db = testDb as unknown as TestDb;

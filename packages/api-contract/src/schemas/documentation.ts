@@ -143,6 +143,8 @@ export const documentationSearchResultSchema = z.object({
   content: z.string(),
   similarity: z.number(),
   kind: z.enum(["blog", "doc", "changelog", "page", "api-operation"]).optional(),
+  /** Public URL of the match on the team's site, #anchor included. */
+  url: z.string().optional(),
 });
 
 export const documentationVersionBodySchema = z
