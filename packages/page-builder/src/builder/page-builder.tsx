@@ -88,7 +88,7 @@ export function PageBuilder({
   const [layout, setLayout] = useState<WidgetInstance[]>(() =>
     initialLayout
       ? // Rich text saved before the page text profile is cut down to it, so
-        // the builder's first save stores a layout that validates.
+        // the next save stores a layout that validates.
         ensureRequiredSharedWidgets(
           withDefaultSettings(
             initialLayout.map((block) => ({
@@ -139,7 +139,18 @@ export function PageBuilder({
     [],
   );
 
+  // Opening the page isn't an edit: only report state the user changed.
+  const openedWith = useRef({ layout, theme, seo, customThemes });
   useEffect(() => {
+    const opened = openedWith.current;
+    if (
+      layout === opened.layout &&
+      theme === opened.theme &&
+      seo === opened.seo &&
+      customThemes === opened.customThemes
+    ) {
+      return;
+    }
     emitChange({ layout, theme, seo, customThemes });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, theme, seo, customThemes]);
