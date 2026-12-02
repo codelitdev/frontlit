@@ -1,5 +1,11 @@
 # @frontlit/page-builder
 
+## 0.4.1
+
+### Patch Changes
+
+- 6546b34: Opening a page in the builder no longer calls `onChange`; it fires only after the user changes something.
+
 ## 0.4.0
 
 ### Minor Changes
