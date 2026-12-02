@@ -1,6 +1,6 @@
 # Surgical Content Edits — PRD
 
-Status: Done. Code merged to `main` (#262, #263, #267, #269, #271, #273, #276; skills in codelitdev/frontlit-skills#23 and #24). Local end-to-end smoke tests passed 2026-11-28; the QA smoke test passed on `v0.0.1` 2026-12-02. See §11 for where the build differs from this plan.
+Status: Done. Code merged to `main` (#262, #263, #267, #269, #271, #273, #276; skills in codelitdev/frontlit-skills#23 and #24). Local end-to-end smoke tests passed 2026-11-28; the QA smoke test passed on `v0.0.1` 2026-12-02. See §11 for where the build differs from this plan and what's left unverified (Codex client visibility, D7).
 Scope: Small, targeted edits to rich-text content (articles, product updates, documentation pages) and page-builder pages, for coding agents over MCP. Also stale-save protection, so an open dashboard editor or builder can't overwrite those edits. The edit engine lives in `@frontlit/text-editor` and `@frontlit/page-builder`, so CourseLit and any other host can reuse it.
 
 ## 1. Problem
@@ -177,7 +177,7 @@ The reply never includes the body.
 - `get_article`, `get_product_update` and `get_documentation_page` return the draft body as editable Markdown (D2), plus metadata and `draftVersion`. They no longer return TipTap JSON or the published body. The status field shows whether the draft differs from the live version.
 - `get_page` returns the draft as page file text (D3), plus name, slug, status, `draftVersion` and the shared-widget flag. It no longer returns the stored layout.
 - **Raw text block.** The editable text is returned as its own raw `text` content block. The JSON content block holds only the metadata. `structuredContent` holds everything. This way, Markdown isn't escaped a second time inside a JSON string, and agents can copy `old_str` from it directly.
-  - During PR 3, verify which block Claude Code and Codex actually show the model.
+  - Checked for Claude Code; Codex not yet (see §11).
 - We need no backwards compatibility, because there is no production yet. TipTap JSON stays available over REST and as `content` input.
 
 ### D8. Errors
@@ -345,5 +345,5 @@ What shipped, where it differs from the decisions above:
   - `list_teams` with an API key returns the key's own team instead of refusing.
 - **Focus check timing.** On returning to the tab, the editor waits 1.5 s before checking for a newer draft, so typing still in a debounce reaches the save queue first.
 - **Slug-only page saves** are version-checked once, before a slug move commits, and skip the final compare-and-swap.
-- **Not verified:** which content block MCP clients show the model (D7). Both the JSON and the raw text block are present.
+- **Client visibility (D7).** Claude Code: verified in practice. In the 2026-11-28 stress runs, Haiku agents copied `old_str` from `get_page` and `get_article` output and the exact-match edits applied. Codex: not verified. The JSON block holds only metadata, so a client that showed the model only the first content block would miss the editable text; `structuredContent` still carries it. Not a release blocker; check when a Codex user reports trouble.
 
