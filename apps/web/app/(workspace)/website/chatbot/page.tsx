@@ -56,6 +56,7 @@ const BUBBLE_ICONS: { id: ChatbotWidgetStyle["bubbleIcon"]; label: string }[] = 
   { id: "message", label: "Message" },
   { id: "sparkles", label: "Sparkles" },
   { id: "bot", label: "Bot" },
+  { id: "help", label: "Help" },
 ];
 
 const BUBBLE_SIZES: { id: ChatbotWidgetStyle["bubbleSize"]; label: string }[] = [
@@ -238,6 +239,24 @@ function PreviewIcon({
     return (
       <svg viewBox="0 0 24 24" fill="currentColor" className={className}>
         <path d="M12 2l1.5 5.5L19 9l-5.5 1.5L12 16l-1.5-5.5L5 9l5.5-1.5L12 2zm6 10l.9 3.1L22 16l-3.1.9L18 20l-.9-3.1L14 16l3.1-.9L18 12zM6 14l.7 2.3L9 17l-2.3.7L6 20l-.7-2.3L3 17l2.3-.7L6 14z" />
+      </svg>
+    );
+  }
+  if (icon === "help") {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={2}
+        className={className}
+      >
+        <circle cx="12" cy="12" r="10" />
+        <path
+          d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3M12 17h.01"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
     );
   }

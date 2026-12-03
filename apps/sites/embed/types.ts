@@ -6,7 +6,7 @@ export interface WidgetConfig {
   variant?: "bubble" | "text_input";
   style?: {
     bubbleShape?: "circle" | "rounded" | "square";
-    bubbleIcon?: "chat" | "message" | "sparkles" | "bot";
+    bubbleIcon?: "chat" | "message" | "sparkles" | "bot" | "help";
     bubbleSize?: "sm" | "md" | "lg";
     inputRadius?: "none" | "sm" | "md" | "lg" | "full";
     inputPlaceholder?: string | null;

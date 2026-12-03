@@ -587,7 +587,7 @@ export const searchIndexRequests = pgTable("search_index_requests", {
 export type ChatbotWidgetVariant = "bubble" | "text_input";
 export type ChatbotWidgetStyleRow = {
   bubbleShape?: "circle" | "rounded" | "square";
-  bubbleIcon?: "chat" | "message" | "sparkles" | "bot";
+  bubbleIcon?: "chat" | "message" | "sparkles" | "bot" | "help";
   bubbleSize?: "sm" | "md" | "lg";
   inputRadius?: "none" | "sm" | "md" | "lg" | "full";
   inputPlaceholder?: string | null;
