@@ -69,4 +69,20 @@ describe("DM-CONVERT heading policy", () => {
     });
     expect(result.diagnostics.length).toBeGreaterThan(0);
   });
+  it("keeps heading text typed as {#…} in the editor as text through Markdown", () => {
+    const heading = (text: string, id: string | null = null) => ({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2, id }, content: [{ type: "text", text }] },
+      ],
+    });
+    for (const input of [heading("Setup {#install}"), heading("A {#x}", "y")]) {
+      const markdown = serializeDocsMarkdown(input);
+      const back = parseDocsMarkdown(markdown, { frontmatter: false }).content;
+      expect(back.content?.[0]).toEqual(input.content[0]);
+    }
+    expect(serializeDocsMarkdown(heading("Setup {#install}"))).toBe(
+      "## Setup \\{#install}\n",
+    );
+  });
 });
