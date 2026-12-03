@@ -1,28 +1,32 @@
-# Chatbot as the Help entry point — PRD
+# Chat widget: docs link and starter questions — PRD
 
 Status: draft.
-Scope: make the FrontLit chat widget good enough to replace a product's
-"Help" link. Two small widget additions — a **Docs** link in the widget
-header and team-written **starter questions** — plus MediaLit as the first
-product to switch its sidebar Help item to the widget.
-Builds on: [Embedded support](embedded-support.md) (loader, `FrontLit.open`,
-support sessions), which is already built.
+Scope: two small additions to the FrontLit chat widget, for every team: a
+**Docs** link in the widget header and team-written **starter questions**.
+Together they let a product replace its "Help" link with the chat widget.
+Builds on: [Embedded support](embedded-support.md). The loader,
+`FrontLit.open` and support sessions are already built, and opening the chat
+from a product's own button is already documented
+(`frontlit/docs/developers/in-app-support.md`).
 
 ## 1. Problem
 
-MediaLit's dashboard has a **Help** item in the left sidebar. It's a plain
-link to `https://medialit.cloud/docs/quick-start`. A user who is stuck has to
-find the right page on their own, and if the docs don't help, there's no
-way to reach a person from there.
+Many products have a **Help** item in their navigation that links straight
+to their docs. A user who is stuck has to find the right page on their own,
+and if the docs don't help, there's no way to reach a person from there.
 
 The FrontLit chat widget already answers from the team's docs, cites its
-sources, and hands off to a human. But if Help opens the chat instead of
-the docs, two things get worse:
+sources, and hands off to a human, and a product can open it from its own
+Help button (`launcher: false` plus `FrontLit.open`). But if Help opens the
+chat instead of the docs, two things get worse:
 
 1. **Docs access is lost.** Users who wanted to read the docs now land in a
    chat with no way to get to them.
 2. **The empty chat gives no hint.** The user sees a greeting and an empty
    text box, with no idea what the bot can answer.
+
+Both also apply to the floating bubble on a team's own site, not just to a
+Help button.
 
 ## 2. What others do (research summary)
 
@@ -49,7 +53,6 @@ covers most of the value. Starter questions are cheap and common.
   taking docs away from its users.
 - **G2.** A user opening the chat sees, without typing, what kind of things
   they can ask.
-- **G3.** MediaLit's sidebar Help item opens the chat for the signed-in user.
 
 **Non-goals (for now)**
 
@@ -63,16 +66,16 @@ covers most of the value. Starter questions are cheap and common.
 
 ## 4. User experience
 
-**End user (MediaLit example)**
+**End user** (example: a SaaS dashboard whose Help item opens the chat)
 
-1. The user clicks **Help** in MediaLit's sidebar. The chat opens over the
-   dashboard, signed in as them (support session, embedded-support §6.2).
+1. The user clicks **Help** in the product's sidebar, or the chat bubble.
+   The chat opens.
 2. Under the greeting they see up to three buttons, e.g. *How do I get my
-   API key?*, *Why did my upload fail?*, *How is storage billed?*
+   API key?*, *Why did my upload fail?*, *How does billing work?*
 3. Clicking one sends it as their first message, exactly as if they had
    typed it. The buttons disappear once the conversation has started.
 4. The header has a **Docs ↗** link. It opens the docs home in a new tab, so
-   the MediaLit tab stays where it was.
+   the product tab stays where it was.
 5. If they already have an open conversation, they see that instead, with
    no starter questions (same as today).
 
@@ -123,24 +126,6 @@ when the team has published docs.
 - **No setting:** a team without FrontLit docs gets no link. Teams that host
   docs somewhere else aren't who this is for yet (see §9).
 
-### 5.3 MediaLit Help item
-
-This is work in the MediaLit repository, using the API from embedded
-support:
-
-- Load the FrontLit loader snippet in the MediaLit dashboard with
-  `launcher: false`, so no bubble appears. The sidebar item is the only
-  way in.
-- MediaLit's backend adds the session route from embedded-support §6.2. It
-  mints a support session for the signed-in user (email, name, account ID)
-  with MediaLit's FrontLit API key.
-- The sidebar **Help** item becomes a button. On click it fetches a session
-  token and calls `FrontLit.open({ token })`.
-- If the loader fails to load (e.g. blocked by an ad blocker), Help falls
-  back to opening `https://medialit.cloud/docs/quick-start` in a new tab.
-- In MediaLit's FrontLit team, write the starter questions and confirm the
-  chatbot is enabled with escalation on.
-
 ## 6. Data model changes
 
 | Table | Change |
@@ -153,7 +138,7 @@ One new Drizzle migration in `apps/api/drizzle`. Nothing needs backfilling.
 
 Ship one piece at a time, each with tests and a local end-to-end smoke test.
 
-**PR 1: Starter questions (FrontLit)**
+**PR 1: Starter questions**
 
 1. Migration and `chatbotSettings.starterQuestions` in
    `apps/api/src/db/schema.ts`.
@@ -170,21 +155,16 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
    `ChatPanel` for both layouts, and the prop passed through from the embed
    page.
 
-**PR 2: Docs link (FrontLit)**
+**PR 2: Docs link and user docs**
 
 6. API: compute `docsUrl` in the public chatbot settings response, using
    `siteOriginForTeam` and the team's active docs publication. Test: `null`
    without published docs, the custom domain when one is set.
 7. Widget: the Docs link in the header for both layouts.
 
-**PR 3: MediaLit Help item (MediaLit repo)**
-
-8. Backend session route, loader snippet with `launcher: false`, Help
-   button calling `FrontLit.open({ token })`, and the docs-link fallback.
-9. MediaLit FrontLit team: starter questions written, chatbot enabled,
-   escalation on.
-
-PR 3 needs PRs 1 and 2 released and deployed first (the user deploys).
+8. User docs: in `frontlit/docs/developers/in-app-support.md`, a short
+   "Use the chat as your Help menu" section (the existing `launcher: false`
+   and `FrontLit.open` steps, plus starter questions and the Docs link).
 
 ## 8. Acceptance criteria
 
@@ -199,9 +179,9 @@ PR 3 needs PRs 1 and 2 released and deployed first (the user deploys).
 - A team with published docs sees a Docs link that opens
   `<site origin>/docs` in a new tab, using the custom domain when one is
   set. A team without published docs sees no link.
-- In MediaLit, clicking Help opens the chat signed in as the current user,
-  with no launcher bubble on the page. A ticket from it shows the user and
-  their account. With the loader blocked, Help opens the quick-start page.
+- On a test host page with `launcher: false`, a Help button calling
+  `FrontLit.open({ token })` opens the chat with the starter questions and
+  the Docs link.
 - End-to-end browser smoke tests pass locally and on QA.
 
 ## 9. Later
