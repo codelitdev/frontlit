@@ -309,6 +309,7 @@ export default function ChatbotPage() {
           escalationEnabled: settings.escalationEnabled,
           variant: settings.variant,
           widgetStyle: settings.widgetStyle,
+          starterQuestions: settings.starterQuestions,
         }),
       );
     } finally {
@@ -400,6 +401,32 @@ export default function ChatbotPage() {
                 }
               />
             </div>
+
+            <fieldset className="space-y-1.5">
+              <legend className="text-sm font-medium">Starter questions</legend>
+              <p className="text-xs text-muted-foreground">
+                Up to three questions shown on a new conversation. Visitors click one to
+                ask it.
+              </p>
+              {[0, 1, 2].map((index) => (
+                <Input
+                  key={index}
+                  aria-label={`Starter question ${index + 1}`}
+                  maxLength={120}
+                  placeholder={
+                    index === 0 ? "e.g. How do I change my plan?" : "Another question"
+                  }
+                  value={settings.starterQuestions[index] ?? ""}
+                  onChange={(e) => {
+                    const next = [0, 1, 2].map(
+                      (i) => settings.starterQuestions[i] ?? "",
+                    );
+                    next[index] = e.target.value;
+                    setSettings({ ...settings, starterQuestions: next });
+                  }}
+                />
+              ))}
+            </fieldset>
 
             <div className="space-y-1.5">
               <Label htmlFor="chatbot-accent">Accent color</Label>

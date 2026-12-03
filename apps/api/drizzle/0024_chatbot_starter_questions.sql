@@ -1,0 +1,1 @@
+ALTER TABLE "chatbot_settings" ADD COLUMN "starter_questions" jsonb DEFAULT '[]'::jsonb NOT NULL;

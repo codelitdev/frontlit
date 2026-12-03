@@ -102,6 +102,8 @@ export function ChatMessageList({
   onRate,
   onOpenDoc,
   siteOrigin,
+  starterQuestions = [],
+  onStarterQuestion,
   className = "",
 }: {
   messages: ChatMessage[];
@@ -113,8 +115,12 @@ export function ChatMessageList({
   onRate?: (messageId: string, rating: "up" | "down") => void;
   onOpenDoc?: (slug: string, anchor: string | null) => void;
   siteOrigin?: string;
+  /** Shown under the greeting on a new conversation; clicking one sends it. */
+  starterQuestions?: string[];
+  onStarterQuestion?: (question: string) => void;
   className?: string;
 }) {
+  const theme = useSiteThemeStyle();
   return (
     <div
       ref={listRef}
@@ -211,6 +217,28 @@ export function ChatMessageList({
             </div>
           </div>
         ),
+      )}
+
+      {starterQuestions.length > 0 && onStarterQuestion && (
+        <ul
+          aria-label="Suggested questions"
+          className="flex flex-col items-start gap-2"
+        >
+          {starterQuestions.map((question) => (
+            <li key={question} className="max-w-[85%]">
+              <Button
+                theme={theme}
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="h-auto whitespace-normal py-1.5 text-left shadow-none"
+                onClick={() => onStarterQuestion(question)}
+              >
+                {question}
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
 
       {isSending && (

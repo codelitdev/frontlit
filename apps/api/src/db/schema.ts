@@ -616,6 +616,8 @@ export const chatbotSettings = pgTable("chatbot_settings", {
     .$type<ChatbotWidgetStyleRow>()
     .notNull()
     .default({}),
+  /** Up to three questions the team wrote, shown on a new conversation. */
+  starterQuestions: jsonb("starter_questions").$type<string[]>().notNull().default([]),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });

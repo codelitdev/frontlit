@@ -1313,6 +1313,8 @@ export interface ChatbotSettings {
   escalationEnabled: boolean;
   variant: ChatbotWidgetVariant;
   widgetStyle: ChatbotWidgetStyle;
+  /** Up to three questions shown on a new conversation. */
+  starterQuestions: string[];
   /** For the embed snippet: public team ID and the widget host. */
   embed?: { teamId: string; origin: string };
   createdAt: string | null;
@@ -1333,6 +1335,7 @@ export function updateChatbotSettings(
     escalationEnabled: boolean;
     variant: ChatbotWidgetVariant;
     widgetStyle: Partial<ChatbotWidgetStyle>;
+    starterQuestions: string[];
   }>,
 ) {
   return unwrap<ChatbotSettings>(client.chatbot.update({ body: patch }));

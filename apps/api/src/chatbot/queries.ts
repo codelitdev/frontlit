@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import {
   DEFAULT_CHATBOT_WIDGET_STYLE,
+  MAX_STARTER_QUESTIONS,
+  MAX_STARTER_QUESTION_LENGTH,
   chatbotWidgetStyleSchema,
   chatbotWidgetVariantSchema,
   type ChatbotWidgetStyle,
@@ -22,6 +24,16 @@ export function normalizeVariant(raw: unknown): ChatbotWidgetVariant {
   return parsed.success ? parsed.data : "bubble";
 }
 
+/** Trimmed, non-blank, at most three, each at most 120 characters. */
+export function normalizeStarterQuestions(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim().slice(0, MAX_STARTER_QUESTION_LENGTH))
+    .filter(Boolean)
+    .slice(0, MAX_STARTER_QUESTIONS);
+}
+
 /** Shape returned to routes/MCP — style always fully defaulted. */
 export type NormalizedChatbotSettings = Omit<
   ChatbotSettingsRow,
@@ -36,6 +48,7 @@ function normalize(row: ChatbotSettingsRow): NormalizedChatbotSettings {
     ...row,
     variant: normalizeVariant(row.variant),
     widgetStyle: normalizeWidgetStyle(row.widgetStyle),
+    starterQuestions: normalizeStarterQuestions(row.starterQuestions),
   };
 }
 
@@ -64,6 +77,7 @@ export async function updateChatbotSettings(
     escalationEnabled: boolean;
     variant: ChatbotWidgetVariant;
     widgetStyle: Partial<ChatbotWidgetStyleRow>;
+    starterQuestions: string[];
   }>,
 ): Promise<NormalizedChatbotSettings> {
   const existing = await getChatbotSettings(teamId);
@@ -86,6 +100,9 @@ export async function updateChatbotSettings(
         ? { escalationEnabled: patch.escalationEnabled }
         : {}),
       ...(patch.variant !== undefined ? { variant: patch.variant } : {}),
+      ...(patch.starterQuestions !== undefined
+        ? { starterQuestions: normalizeStarterQuestions(patch.starterQuestions) }
+        : {}),
       widgetStyle: nextStyle,
       updatedAt: new Date(),
     })

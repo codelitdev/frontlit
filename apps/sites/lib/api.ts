@@ -229,6 +229,7 @@ export interface PublicChatbotSettings {
   accentColor: string | null;
   variant: ChatbotWidgetVariant;
   widgetStyle: ChatbotWidgetStyle;
+  starterQuestions: string[];
 }
 
 export async function getChatbotSettings(

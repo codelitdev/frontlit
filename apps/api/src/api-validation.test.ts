@@ -434,6 +434,21 @@ describe("API input validation schemas", () => {
 
     expect(
       updateChatbotSettingsBodySchema.safeParse({
+        starterQuestions: ["How do I change my plan?", "", "Can I get a refund?"],
+      }).success,
+    ).toBe(true);
+    expect(
+      updateChatbotSettingsBodySchema.safeParse({
+        starterQuestions: ["a", "b", "c", "d"],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateChatbotSettingsBodySchema.safeParse({
+        starterQuestions: ["x".repeat(121)],
+      }).success,
+    ).toBe(false);
+    expect(
+      updateChatbotSettingsBodySchema.safeParse({
         enabled: true,
         variant: "bubble",
         widgetStyle: { bubbleSize: "lg" },
