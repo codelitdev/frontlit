@@ -63,6 +63,27 @@ export const pageSchema = z.object({
   draftRobotsAllowed: z.boolean().nullable().optional(),
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
+  /** A translation's language; null on default-language pages (pages i18n
+   * PRD P2). A translation uses its source's name and slug. */
+  locale: z.string().nullable().optional(),
+  /** A translation's source page. */
+  translationOf: z.string().nullable().optional(),
+  /** The source's live content changed since this translation was last
+   * published or marked up to date. */
+  outdated: z.boolean().optional(),
+  /** This translation's language has its own draft header or footer. */
+  hasLocalizedSharedWidgets: z.boolean().optional(),
+  /** The source page's translations in the site's languages. */
+  translations: z
+    .array(
+      z.object({
+        locale: z.string(),
+        pageId: z.string(),
+        status: pageStatusSchema,
+        outdated: z.boolean(),
+      }),
+    )
+    .optional(),
   /** Set while pages sync from a Git repository: the page's file there. */
   git: z
     .object({
@@ -85,9 +106,15 @@ export const pageSchema = z.object({
 
 export const pagePullRequestSchema = z.object({ number: z.number(), url: z.string() });
 
-export const createPageBodySchema = z.object({
-  name: z.string().min(1),
-});
+/** A page, or with `translationOf` and `locale` a translation of one: it
+ * starts as a copy of the source's live content (or draft when not live). */
+export const createPageBodySchema = z.union([
+  z.object({ name: z.string().min(1) }),
+  z.object({
+    translationOf: z.string().min(1).describe("The source page's pageId"),
+    locale: z.string().min(1).max(20).describe("One of the site's languages"),
+  }),
+]);
 
 /** Page content/SEO fields are written to draft columns and promoted by
  * publish. The slug applies immediately. */
@@ -103,6 +130,10 @@ export const updatePageBodySchema = z.object({
     .optional(),
   robotsAllowed: z.boolean().optional(),
   expectedDraftVersion: expectedDraftVersionSchema,
+  /** Translation only: it's up to date with its source's live content. */
+  markCurrent: z.literal(true).optional(),
+  /** Translation only: use the default language's header and footer again. */
+  resetSharedWidgets: z.literal(true).optional(),
 });
 
 export const listPagesQuerySchema = z.object({
@@ -126,7 +157,7 @@ export const RESERVED_PAGE_SLUGS = [
   "schema",
 ] as const;
 
-/** Also reserved: docs language prefixes (`/fr`, `/pt-br`), so enabling a
+/** Also reserved: language prefixes (`/fr`, `/pt-br`), so enabling a
  * docs language never collides with a page (docs i18n PRD D3). */
 export function isReservedPageSlug(slug: string): boolean {
   return (

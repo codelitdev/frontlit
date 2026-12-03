@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, isNull, ne } from "drizzle-orm";
 import { db } from "../db/client";
 import { pages } from "../db/schema";
 import { isReservedPageSlug } from "@frontlit/api-contract";
@@ -24,7 +24,12 @@ export async function isSlugTakenForTeam(
   excludePageId?: string,
 ): Promise<boolean> {
   if (isReservedPageSlug(slug)) return true;
-  const conditions = [eq(pages.teamId, teamId), eq(pages.slug, slug)];
+  // Translations share their source's slug; only source pages compete.
+  const conditions = [
+    eq(pages.teamId, teamId),
+    eq(pages.slug, slug),
+    isNull(pages.translationOf),
+  ];
   if (excludePageId) conditions.push(ne(pages.id, excludePageId));
   const existing = await db.query.pages.findFirst({
     where: and(...conditions),

@@ -5,6 +5,7 @@ import { pageSchema, successMessageSchema } from "@frontlit/api-contract";
 import {
   countPages,
   createPage,
+  createPageTranslation,
   deletePage,
   discardPageDraft,
   draftPageFile,
@@ -12,6 +13,7 @@ import {
   getPageByPageId,
   InvalidStoredDraftError,
   listPages,
+  PageTranslationError,
   sharedWidgetsHaveChanges,
   publishPage,
   replacePageDraftLayout,
@@ -52,6 +54,7 @@ const pageSummarySchema = pageSchema
     publishedAt: true,
     updatedAt: true,
     robotsAllowed: true,
+    translations: true,
   })
   .extend({
     draftRobotsAllowed: z
@@ -141,11 +144,17 @@ function toPageSummary(page: PageView) {
     robotsAllowed: page.robotsAllowed,
     // Unset means the default: indexable.
     draftRobotsAllowed: page.draftRobotsAllowed !== false,
+    translations: page.translations,
   });
 }
 
 function toPublicPage<T extends Record<string, unknown>>(page: T) {
-  return serializeDates(omitInternal(page, "teamId"));
+  return serializeDates(omitInternal(page, "teamId", "translatedFromRevisionId"));
+}
+
+/** A broken translation rule, with its code (pages i18n PRD P2). */
+function translationErrorResult(error: PageTranslationError) {
+  return { ...jsonResult({ error: error.message, code: error.code }), isError: true };
 }
 
 export function registerPageTools(server: McpToolRegistrar): void {
@@ -153,7 +162,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
     "list_pages",
     {
       description:
-        "Lists the team's pages, most recently edited first, as summaries: status (draft, published or published_with_changes, for the page's own content), publishedAt, robotsAllowed (live page; null when unpublished) and draftRobotsAllowed, without layouts. sharedWidgetsHaveChanges is true when the site's shared header/footer have unpublished edits; publishing any page takes them live. Use get_page for a page's layout. Results are paged; total is the number of matching pages.",
+        "Lists the team's pages, most recently edited first, as summaries: status (draft, published or published_with_changes, for the page's own content), publishedAt, robotsAllowed (live page; null when unpublished) and draftRobotsAllowed, without layouts. Translations aren't listed on their own: each page's translations lists them per language with their status and outdated (the source's live content changed since the translation was last published or marked up to date). sharedWidgetsHaveChanges is true when the site's shared header/footer have unpublished edits; publishing any page takes them live. Use get_page for a page's layout. Results are paged; total is the number of matching pages.",
       inputSchema: {
         q: z.string().optional().describe("Search term matched against page name"),
         ...listPagingInput,
@@ -194,9 +203,11 @@ export function registerPageTools(server: McpToolRegistrar): void {
     "create_page",
     {
       description:
-        "Creates a new page with the team's required shared header and footer.",
+        "Creates a new page with the team's required shared header and footer. With translationOf and locale instead of name, creates that page's translation in one of the site's languages (see get_team_settings locales): it uses the source's name and URL, served at /<locale>/<slug>, and starts as a copy of the source's live content (its draft when not live). Translate its text with edit_page, then publish_page; the source must be live first.",
       inputSchema: {
-        name: z.string().min(1),
+        name: z.string().min(1).optional(),
+        translationOf: z.string().optional().describe("The source page's pageId"),
+        locale: z.string().optional().describe("The translation's language, e.g. fr"),
       },
       outputSchema: pageSchema,
       annotations: {
@@ -208,12 +219,26 @@ export function registerPageTools(server: McpToolRegistrar): void {
       const teamId = getTeamId(extra);
       if (!teamId) return AUTH_ERROR;
       try {
+        if (args.translationOf || args.locale) {
+          if (!args.translationOf || !args.locale)
+            return errorResult("Pass both translationOf and locale.");
+          const page = await createPageTranslation({
+            teamId,
+            sourcePageId: args.translationOf,
+            locale: args.locale,
+          });
+          if (!page) return NOT_FOUND;
+          return jsonResult(toPublicPage(page));
+        }
+        if (!args.name) return errorResult("Pass a name.");
         const page = await createPage({
           teamId,
           name: args.name,
         });
         return jsonResult(toPublicPage(page));
-      } catch {
+      } catch (error) {
+        if (error instanceof PageTranslationError) return translationErrorResult(error);
+        if (error instanceof PageOwnedByGitError) return errorResult(error.message);
         return INTERNAL_ERROR;
       }
     },
@@ -317,6 +342,12 @@ export function registerPageTools(server: McpToolRegistrar): void {
         title: z.string().optional(),
         description: z.string().optional(),
         robotsAllowed: z.boolean().optional(),
+        markCurrent: z
+          .literal(true)
+          .optional()
+          .describe(
+            "Translation only: mark it up to date with its source's live content without republishing.",
+          ),
         expectedDraftVersion: z
           .number()
           .int()
@@ -366,6 +397,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
         ) {
           return errorResult(error.message);
         }
+        if (error instanceof PageTranslationError) return translationErrorResult(error);
         if (error instanceof StaleDraftError)
           return { ...jsonResult(staleDraftBody(error)), isError: true };
         return INTERNAL_ERROR;
@@ -406,7 +438,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
     "publish_page",
     {
       description:
-        "Publishes a page: copies its draft block layout and SEO fields into the published fields the public site renders.",
+        "Publishes a page: copies its draft block layout and SEO fields into the published fields the public site renders. A translation can be published only once its source is live (TRANSLATION_SOURCE_NOT_PUBLISHED); publishing it also marks it up to date.",
       inputSchema: { pageId: z.string() },
       outputSchema: pageSchema,
       annotations: {
@@ -424,6 +456,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
         return jsonResult(toPublicPage(page));
       } catch (error) {
         if (error instanceof PageOwnedByGitError) return errorResult(error.message);
+        if (error instanceof PageTranslationError) return translationErrorResult(error);
         return INTERNAL_ERROR;
       }
     },

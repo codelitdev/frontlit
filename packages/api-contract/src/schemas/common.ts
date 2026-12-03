@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const errorSchema = z.object({
   error: z.string(),
+  /** A machine-readable reason, where the endpoint has several. */
+  code: z.string().optional(),
   error_description: z.string().optional(),
   permission: z.string().optional(),
   scope: z.string().optional(),

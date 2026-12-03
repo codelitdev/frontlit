@@ -1,4 +1,3 @@
-import { canonicalDocsLocale } from "@frontlit/api-contract";
 import { publishSingleDocument, rebuildDocumentationRetrieval } from "./publications";
 import {
   docSourcePath,
@@ -13,9 +12,15 @@ import {
 } from "./translations";
 import { reserveDocumentationValidation } from "./admission";
 import { gitDraftSource } from "./github/drafts";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { withDbTransaction } from "../db/transaction";
+import {
+  getSiteLanguages,
+  resolveSiteLanguages,
+  SiteLanguagesError,
+  writeSiteLanguages,
+} from "../site/languages";
 import {
   documents,
   docSections,
@@ -62,22 +67,21 @@ export class DraftConflict extends DocsContentError {
   }
 }
 export async function getDocsSettings(teamId: string) {
-  return (
-    (await db.query.documentationSettings.findFirst({
-      where: eq(documentationSettings.teamId, teamId),
-    })) ?? {
-      teamId,
-      source: "editor" as const,
-      draftVersion: 1,
-      activePublicationId: null,
-      policyEpoch: 0,
-      requestedGeneration: 0,
-      purgeGeneration: 0,
-      indexing: { enabled: true },
-      defaultLocale: "en",
-      locales: [] as string[],
-    }
-  );
+  const settings = (await db.query.documentationSettings.findFirst({
+    where: eq(documentationSettings.teamId, teamId),
+  })) ?? {
+    teamId,
+    source: "editor" as const,
+    draftVersion: 1,
+    activePublicationId: null,
+    activeApiSpecId: null,
+    policyEpoch: 0,
+    requestedGeneration: 0,
+    purgeGeneration: 0,
+    indexing: { enabled: true },
+  };
+  // Docs use the site's languages (pages i18n PRD P1).
+  return { ...settings, ...(await getSiteLanguages(teamId)) };
 }
 export async function lockSettings(tx: any, teamId: string) {
   await tx.insert(documentationSettings).values({ teamId }).onConflictDoNothing();
@@ -86,7 +90,7 @@ export async function lockSettings(tx: any, teamId: string) {
     .set({ draftVersion: sql`${documentationSettings.draftVersion}` })
     .where(eq(documentationSettings.teamId, teamId))
     .returning();
-  return settings;
+  return { ...settings, ...(await getSiteLanguages(teamId, tx)) };
 }
 const scope = (teamId: string, documentId: string) =>
   and(
@@ -778,49 +782,6 @@ export async function validateDocumentation(
     validatedAgainstPublicationId: settings.activePublicationId,
   };
 }
-/** Docs languages (docs i18n PRD D1, §8 decision 2). */
-async function docsLanguages(tx: any, teamId: string, settings: any, input: any) {
-  if (input.defaultLocale === undefined && input.locales === undefined) return {};
-  const invalid = (value: string) =>
-    new DocsContentError([
-      diagnostic("INVALID_LOCALE", `"${value}" is not a supported docs language.`, {
-        fieldPath: "locales",
-      }),
-    ]);
-  const defaultLocale =
-    input.defaultLocale === undefined
-      ? settings.defaultLocale
-      : (canonicalDocsLocale(input.defaultLocale) ??
-        (() => {
-          throw invalid(input.defaultLocale);
-        })());
-  const locales = [
-    ...new Set(
-      (input.locales ?? settings.locales ?? []).map(
-        (value: string) =>
-          canonicalDocsLocale(value) ??
-          (() => {
-            throw invalid(value);
-          })(),
-      ),
-    ),
-  ].filter((locale) => locale !== defaultLocale) as string[];
-  if (defaultLocale !== settings.defaultLocale) {
-    const translated = await tx.query.documents.findFirst({
-      where: and(eq(documents.teamId, teamId), isNotNull(documents.translationOf)),
-    });
-    if (translated)
-      throw new DocsContentError([
-        diagnostic(
-          "DEFAULT_LOCALE_LOCKED",
-          "The default language can change only while no translations exist.",
-          { fieldPath: "defaultLocale" },
-        ),
-      ]);
-  }
-  return { defaultLocale, locales };
-}
-
 export async function updateDocsSettings(teamId: string, input: any) {
   const parsed = updateDocumentationSettingsBodySchema.safeParse(input);
   if (!parsed.success)
@@ -836,18 +797,26 @@ export async function updateDocsSettings(teamId: string, input: any) {
     const settings = await lockSettings(tx, teamId);
     if (input.expectedDocsDraftVersion !== settings.draftVersion)
       throw new DraftConflict(settings.draftVersion);
-    const languages = await docsLanguages(tx, teamId, settings, input);
+    let languages;
+    try {
+      languages = await resolveSiteLanguages(tx, teamId, input);
+    } catch (error) {
+      if (!(error instanceof SiteLanguagesError)) throw error;
+      throw new DocsContentError([
+        diagnostic(error.code, error.message, { fieldPath: error.fieldPath }),
+      ]);
+    }
+    if (languages) await writeSiteLanguages(tx, teamId, languages);
     const [row] = await tx
       .update(documentationSettings)
       .set({
         ...(input.indexing ? { indexing: input.indexing } : {}),
-        ...languages,
         draftVersion: settings.draftVersion + 1,
       })
       .where(eq(documentationSettings.teamId, teamId))
       .returning();
     if (input.indexing) await rebuildDocumentationRetrieval(teamId, tx);
-    return row;
+    return { ...row, ...(languages ?? (await getSiteLanguages(teamId, tx))) };
   });
 }
 

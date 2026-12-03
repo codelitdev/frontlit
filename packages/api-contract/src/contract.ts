@@ -466,8 +466,13 @@ const pagesContract = c.router(
       method: "POST",
       path: "/pages",
       body: createPageBodySchema,
-      responses: { 201: pageSchema },
-      summary: "Create a page",
+      responses: {
+        201: pageSchema,
+        400: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Create a page or a translation of one",
     },
     list: {
       method: "GET",
@@ -508,7 +513,12 @@ const pagesContract = c.router(
       method: "POST",
       path: "/pages/:pageId/publish",
       body: c.noBody(),
-      responses: { 200: pageSchema, 404: errorSchema, 409: errorSchema },
+      responses: {
+        200: pageSchema,
+        400: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
       summary: "Publish a page",
       description:
         "Copies the page's draft layout and SEO fields into the published fields the public site renders.",
@@ -1119,6 +1129,8 @@ const publicContract = c.router(
       // instead of a `/pages/:slug` path segment.
       query: z.object({
         slug: z.string().optional(),
+        /** A site language; the default language when omitted. */
+        locale: z.string().optional(),
         /** A pull request preview release, with its signed `token`. */
         release: z.string().optional(),
         token: z.string().optional(),

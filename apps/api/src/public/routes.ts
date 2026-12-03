@@ -1,5 +1,6 @@
 import { readDocumentation } from "../documentation/publications";
 import { readLocalizedDocumentation } from "../documentation/localized";
+import { getSiteLanguages } from "../site/languages";
 import { servedFeaturedImage } from "../documents/featured-image";
 import { searchContent } from "../search/search";
 import { DocsContentError } from "@frontlit/text-editor/docs";
@@ -357,8 +358,16 @@ const impl = s.router(contract.public, {
         getTeamSettings(team.id),
         getDomainSettings(team.id),
       ]);
-      const { title, subtitle, logo, codeInjectionHead, codeInjectionBody, themeId } =
-        settings;
+      const {
+        title,
+        subtitle,
+        logo,
+        codeInjectionHead,
+        codeInjectionBody,
+        themeId,
+        defaultLocale,
+        locales,
+      } = settings;
       const savedTheme = themeId?.startsWith("thm_")
         ? await getThemeByThemeId(themeId)
         : null;
@@ -385,6 +394,8 @@ const impl = s.router(contract.public, {
           canonicalHost: domains?.canonicalHost ?? null,
           hideFromSearch: domains?.hideFromSearch ?? false,
           blockAiTraining: domains?.blockAiTraining ?? true,
+          defaultLocale,
+          locales,
         },
       };
     },
@@ -402,9 +413,17 @@ const impl = s.router(contract.public, {
           : null;
         if (!preview) return { status: 404, body: { error: "Not found" } };
       }
-      const page = await getPublishedPageBySlug(team.id, query.slug ?? "", preview);
+      const page = await getPublishedPageBySlug(
+        team.id,
+        query.slug ?? "",
+        preview,
+        query.locale,
+      );
       if (!page) return { status: 404, body: { error: "Not found" } };
       const {
+        locale,
+        fallback,
+        translatedLocales,
         pageId,
         name,
         slug,
@@ -429,6 +448,9 @@ const impl = s.router(contract.public, {
           robotsAllowed,
           publishedAt,
           updatedAt,
+          locale,
+          fallback,
+          translatedLocales,
         }),
       };
     },
@@ -439,7 +461,7 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
-      const [pagesList, blogs, docs, changelogs] = await Promise.all([
+      const [pagesList, blogs, docs, changelogs, languages] = await Promise.all([
         listPublishedPages(team.id),
         listPublishedDocuments("blog", {
           teamId: team.id,
@@ -450,7 +472,24 @@ const impl = s.router(contract.public, {
           teamId: team.id,
           itemsPerPage: 10_000,
         }),
+        getSiteLanguages(team.id),
       ]);
+      // Each language version of a page, with hreflang alternates (P6).
+      const pagePath = (slug: string, locale: string | null) =>
+        locale ? `/${docsLocaleSegment(locale)}${slug ? `/${slug}` : ""}` : `/${slug}`;
+      const pageAlternates = (slug: string) => {
+        const paths = Object.fromEntries(
+          pagesList
+            .filter((p) => p.slug === slug && p.robotsAllowed !== false)
+            .map((p) => [
+              p.locale ?? languages.defaultLocale,
+              pagePath(slug, p.locale),
+            ]),
+        );
+        return Object.keys(paths).length > 1
+          ? { ...paths, "x-default": pagePath(slug, null) }
+          : undefined;
+      };
 
       const items: {
         kind: "page" | "blog" | "doc" | "changelog";
@@ -463,8 +502,10 @@ const impl = s.router(contract.public, {
           .filter((p) => p.robotsAllowed !== false && p.slug !== "changelog")
           .map((p) => ({
             kind: "page" as const,
-            path: `/${p.slug}`,
+            path: pagePath(p.slug, p.locale),
             title: p.title,
+            locale: p.locale,
+            alternates: pageAlternates(p.slug),
             lastmod: (p.updatedAt ?? p.publishedAt)?.toISOString() ?? null,
           })),
         ...blogs.map((d) => ({

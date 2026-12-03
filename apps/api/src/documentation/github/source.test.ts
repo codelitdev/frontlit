@@ -33,6 +33,7 @@ import {
 } from "./source";
 import { submitGitProposal } from "./proposals";
 import { readLocalizedDocumentation } from "../localized";
+import { getSiteLanguages } from "../../site/languages";
 import { attachTranslationState } from "../translations";
 import { processGitSync } from "./worker";
 import { enableGitPages, previewGitPages } from "../../pages/git-source";
@@ -1764,10 +1765,10 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
     );
     await connect();
     await publishSync();
-    const config = await db.query.documentationSettings.findFirst({
-      where: eq(settings.teamId, teamId),
+    expect(await getSiteLanguages(teamId)).toEqual({
+      defaultLocale: "en",
+      locales: ["fr"],
     });
-    expect(config).toMatchObject({ defaultLocale: "en", locales: ["fr"] });
     const french = (await readLocalizedDocumentation(teamId, undefined, "fr"))!;
     const page = (slug: string) => french.items.find((i: any) => i.slug === slug)!;
     expect(page("guides/a-fr")).toMatchObject({ title: "A fr", fallback: false });

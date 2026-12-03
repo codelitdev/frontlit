@@ -39,6 +39,14 @@ export const publicPageSchema = z.object({
   robotsAllowed: z.boolean().nullable(),
   publishedAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
+  /** The language shown; null for the site's default language (pages i18n
+   * PRD P4). */
+  locale: z.string().nullable().optional(),
+  /** No live translation in the requested language: this is the
+   * default-language page in that language's header and footer. */
+  fallback: z.boolean().optional(),
+  /** Languages this page is live in, default first, for hreflang. */
+  translatedLocales: z.array(z.string()).optional(),
 });
 
 export const sitemapEntryKindSchema = z.enum(["page", "blog", "doc", "changelog"]);
@@ -49,7 +57,7 @@ export const sitemapEntrySchema = z.object({
   /** Page or document title, for link lists like `/llms.txt`. */
   title: z.string().nullable().optional(),
   lastmod: z.string().nullable(),
-  /** Docs translations: the language of this URL (docs i18n PRD D8). */
+  /** Translations: the language of this URL (docs i18n PRD D8, pages P6). */
   locale: z.string().nullable().optional(),
   /** hreflang → path for every language of this page, plus `x-default`. */
   alternates: z.record(z.string()).optional(),
