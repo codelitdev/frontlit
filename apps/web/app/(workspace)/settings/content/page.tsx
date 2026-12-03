@@ -22,7 +22,6 @@ import { Button } from "@/components/ui/codelit/button";
 import { Card, CardContent } from "@/components/ui/codelit/card";
 import { DocumentationImprovements } from "@/components/content/documentation-improvements";
 import { DocumentationRetrievalSettings } from "@/components/content/documentation-retrieval-settings";
-import { DocumentationLanguagesSettings } from "@/components/content/documentation-languages";
 import {
   DocumentationTools,
   liveDocumentationUrl,
@@ -277,9 +276,11 @@ export default function ContentSettingsPage() {
                     icon={<Languages />}
                     title="Languages"
                     badge={languages.map(docsLocaleName).join(", ")}
-                    description="Translate your docs into other languages. Each translation is published at its own address, like /fr/docs."
+                    description="Your site's languages, shared with pages. Each docs translation is published at its own address, like /fr/docs."
                   >
-                    <DocumentationLanguagesSettings onChanged={refresh} />
+                    <Button variant="outline" size="sm" asChild>
+                      <Link href="/website?tab=languages">Manage</Link>
+                    </Button>
                   </SettingRow>
                 )}
                 {gitOwned && languages.length > 1 && (

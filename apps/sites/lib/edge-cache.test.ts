@@ -31,6 +31,12 @@ describe("edgeTags", () => {
     expect(edgeTags("team_a", "/sitemap.xml")).toContain("sitemap:team_a");
     expect(edgeTags("team_a", "/robots.txt")).toEqual(["team:team_a", "shell:team_a"]);
   });
+
+  it("tags a translation like its source page", () => {
+    expect(edgeTags("team_a", "/fr")).toContain("page:team_a:");
+    expect(edgeTags("team_a", "/fr/pricing")).toContain("page:team_a:pricing");
+    expect(edgeTags("team_a", "/pt-br/docs/intro")).toContain("docs:team_a");
+  });
 });
 
 describe("edgeCacheHeaders", () => {

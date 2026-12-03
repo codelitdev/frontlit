@@ -1,3 +1,4 @@
+import { samePathLinks } from "@/lib/site-languages";
 import type { Metadata, ResolvingMetadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { BUILD_TEAM_ID, getCanonicalHost, getSettings } from "@/lib/api";
@@ -58,7 +59,15 @@ export default async function DocCollectionPage({ params }: Props) {
   if (collection.api) redirect(collection.api.href);
 
   return (
-    <SiteChrome teamId={teamId}>
+    <SiteChrome
+      teamId={teamId}
+      locale={context.locale}
+      languageLinks={samePathLinks(
+        await getSettings(teamId),
+        context.locale,
+        `/docs/collections/${sectionSlug}`,
+      )}
+    >
       <DocsLangScope lang={context.lang.lang}>
         <ThemedDocCollection
           collection={collection}

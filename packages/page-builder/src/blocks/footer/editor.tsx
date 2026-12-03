@@ -113,6 +113,12 @@ export function FooterEditor({
           value={settings.showThemeSwitcher !== false}
           onChange={(showThemeSwitcher) => update({ showThemeSwitcher })}
         />
+        <ToggleField
+          label="Language switcher"
+          value={settings.showLanguageSwitcher !== false}
+          hint="Shown when the site has more than one language."
+          onChange={(showLanguageSwitcher) => update({ showLanguageSwitcher })}
+        />
       </FieldGroup>
     </div>
   );

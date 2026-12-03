@@ -1,7 +1,7 @@
 import { canonicalDocsLocale, docsLocaleName } from "@frontlit/api-contract";
 import { getDocumentationSnapshot, type PublicDocumentation } from "@/lib/api";
 import { docsLang, docsPath, type DocsLang } from "@/lib/docs-locale";
-import type { DocsLanguageOption } from "@/components/themed-docs";
+import type { LanguageLink } from "@frontlit/page-builder";
 
 export interface DocsLocaleContext {
   /** A translation locale, or null on the default-language routes. */
@@ -34,15 +34,16 @@ export async function resolveDocsLocale(
   return { locale, defaultLocale, locales, lang: docsLang(locale, defaultLocale) };
 }
 
-/** This page in every docs language; untranslated ones link to their fallback. */
+/** This page in every docs language, for the footer language menu (pages
+ * i18n PRD P5); untranslated ones link to their fallback. */
 export function languageOptions(
   context: DocsLocaleContext,
   doc: PublicDocumentation,
-): DocsLanguageOption[] {
+): LanguageLink[] {
   const sourceSlug = doc.sourceSlug ?? doc.slug;
   return [context.defaultLocale, ...context.locales].map((code) => ({
-    code,
-    name: docsLocaleName(code),
+    locale: code,
+    label: docsLocaleName(code),
     href: docsPath(code, context.defaultLocale, doc.alternates?.[code] ?? sourceSlug),
     current: code === (context.locale ?? context.defaultLocale),
   }));

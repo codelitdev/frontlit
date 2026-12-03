@@ -31,6 +31,10 @@ import { ApiError } from "@/lib/api-client";
 import { toSiteBranding, type SiteBranding } from "@frontlit/api-contract";
 import { DraftSaveBanner } from "@/components/workspace/draft-save-banner";
 import { useDraftAutosave } from "@/hooks/use-draft-autosave";
+import {
+  PageLanguageSwitcher,
+  TranslationNotice,
+} from "@/components/website/page-language-bar";
 
 type PagePatch = Parameters<typeof updatePage>[1];
 
@@ -45,6 +49,10 @@ export default function PageEditorPage({
   const [initialTheme, setInitialTheme] = useState<BuilderTheme | undefined>(undefined);
   const [customThemes, setCustomThemes] = useState<BuilderTheme[] | null>(null);
   const [branding, setBranding] = useState<SiteBranding>(toSiteBranding(null));
+  const [languages, setLanguages] = useState({
+    defaultLocale: "en",
+    locales: [] as string[],
+  });
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [publishing, setPublishing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -142,6 +150,11 @@ export default function PageEditorPage({
         setInitialTheme(resolvedTheme);
         setCustomThemes(mappedThemes);
         setBranding(toSiteBranding(siteSettings));
+        if (siteSettings)
+          setLanguages({
+            defaultLocale: siteSettings.defaultLocale,
+            locales: siteSettings.locales,
+          });
         adopt(loaded);
         showPage(loaded);
       })
@@ -267,11 +280,13 @@ export default function PageEditorPage({
             slug={page.slug}
             prefix="/"
             onSave={handleSlugSave}
-            disabled={!page.deletable || Boolean(page.git)}
+            disabled={!page.deletable || Boolean(page.git) || Boolean(page.locale)}
             disabledReason={
               page.git
                 ? `The URL comes from the file name, ${page.git.path}.`
-                : `The ${page.name} URL is fixed at /${page.slug}.`
+                : page.locale
+                  ? "A translation uses its source page's URL."
+                  : `The ${page.name} URL is fixed at /${page.slug}.`
             }
             testId="page-slug-input"
             compact
@@ -283,7 +298,19 @@ export default function PageEditorPage({
         }
         publishLabel={page.git ? "Create pull request" : "Publish"}
         publishingLabel={page.git ? "Opening pull request…" : "Publishing…"}
-        extra={page.git ? <GitPageLinks git={page.git} /> : undefined}
+        extra={
+          <>
+            {languages.locales.length > 0 &&
+              !["blog", "changelog"].includes(page.slug) && (
+                <PageLanguageSwitcher
+                  page={page}
+                  defaultLocale={languages.defaultLocale}
+                  locales={languages.locales}
+                />
+              )}
+            {page.git ? <GitPageLinks git={page.git} /> : null}
+          </>
+        }
         onDiscardDraft={handleDiscardDraft}
         discardDescription={
           page.sharedWidgetsHaveChanges
@@ -292,6 +319,27 @@ export default function PageEditorPage({
         }
       />
       <DraftSaveBanner autosave={autosave} className="shrink-0 border-b px-4 py-2" />
+      <TranslationNotice
+        page={page}
+        onMarkCurrent={async () => {
+          showPage(
+            await updatePage(
+              pageId,
+              { markCurrent: true },
+              pageRef.current?.draftVersion ?? page.draftVersion,
+            ),
+          );
+        }}
+        onResetSharedWidgets={async () => {
+          reset(
+            await updatePage(
+              pageId,
+              { resetSharedWidgets: true },
+              pageRef.current?.draftVersion ?? page.draftVersion,
+            ),
+          );
+        }}
+      />
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <PageBuilder
           key={resetKey}

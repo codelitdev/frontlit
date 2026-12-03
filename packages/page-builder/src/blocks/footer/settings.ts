@@ -32,4 +32,6 @@ export interface FooterSettings extends WidgetDefaultSettings {
   copyrightText?: string;
   layout?: "columns" | "centered" | "minimal";
   showThemeSwitcher?: boolean;
+  /** List the site's languages when it has two or more (default on). */
+  showLanguageSwitcher?: boolean;
 }

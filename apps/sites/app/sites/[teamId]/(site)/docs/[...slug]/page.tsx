@@ -199,7 +199,11 @@ export default async function DocPage({ params }: Props) {
   const collectionUrl = collection ? collectionHref(collection) : null;
 
   return (
-    <SiteChrome teamId={teamId}>
+    <SiteChrome
+      teamId={teamId}
+      locale={locale}
+      languageLinks={languageOptions(context, doc)}
+    >
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -245,7 +249,6 @@ export default async function DocPage({ params }: Props) {
           teamId={teamId}
           publicApiBaseUrl={API_PUBLIC_URL}
           lang={lang}
-          languages={languageOptions(context, doc)}
           notice={
             doc.fallback && locale
               ? lang.strings.notTranslated(docsLocaleName(locale))

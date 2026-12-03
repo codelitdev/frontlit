@@ -4,6 +4,7 @@ import { use, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import PagesPage from "./pages/page";
 import BrandingPage from "./branding/page";
+import LanguagesPage from "./languages/page";
 import ReleasesPage from "./releases/page";
 import DomainPage from "./domain/page";
 import CodeInjectionPage from "./code-injection/page";
@@ -57,6 +58,8 @@ export default function WebsitePage({
       <ReleasesPage />
     ) : selectedTab === "branding" ? (
       <BrandingPage />
+    ) : selectedTab === "languages" ? (
+      <LanguagesPage />
     ) : selectedTab === "domain" ? (
       <DomainPage />
     ) : selectedTab === "code-injection" ? (

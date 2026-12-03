@@ -348,6 +348,7 @@ export function blockSettingsSchemas(k: FieldKinds) {
           .optional(),
         copyrightText: z.string().optional(),
         showThemeSwitcher: z.boolean().optional(),
+        showLanguageSwitcher: z.boolean().optional(),
       })
       .strict(),
   };

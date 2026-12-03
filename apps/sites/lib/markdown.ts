@@ -21,7 +21,11 @@ import {
 } from "./api";
 import { loadDocsTree } from "./docs-tree";
 import { resolveDocsLocale } from "./docs-page";
-import { docsLocaleName, isDocsLocaleSegment } from "@frontlit/api-contract";
+import {
+  canonicalDocsLocale,
+  docsLocaleName,
+  isDocsLocaleSegment,
+} from "@frontlit/api-contract";
 
 /**
  * Markdown versions of public pages for AI agents (`Accept: text/markdown`
@@ -136,8 +140,9 @@ async function pageMarkdown(
   slug: string,
   fallbackTitle: string,
   feed?: () => Promise<string>,
+  locale: string | null = null,
 ): Promise<string | null> {
-  const page = await getPageBySlug(teamId, slug);
+  const page = await getPageBySlug(teamId, slug, locale);
   if (!page && !feed) return null;
   const feedMarkdown = feed ? await feed() : "";
   let placed = false;
@@ -263,6 +268,19 @@ export async function renderMarkdown(
       return collectionMarkdown(teamId, docPath[1]!, context.locale);
     return localizedDocMarkdown(teamId, docPath.join("/"), context.locale);
   }
+  // `/<locale>/<slug>`: a translated page (pages i18n PRD P6).
+  if (isDocsLocaleSegment(first)) {
+    const locale = canonicalDocsLocale(first);
+    const settings = await getSettings(teamId);
+    if (!locale || !settings?.locales?.includes(locale)) return null;
+    return pageMarkdown(
+      teamId,
+      rest.join("/"),
+      rest.at(-1) ?? "Home",
+      undefined,
+      locale,
+    );
+  }
   if (first === "docs") {
     if (rest.length === 0)
       return pageMarkdown(teamId, "docs", "Docs", () => docsIndex(teamId));
@@ -318,18 +336,19 @@ export function buildLlmsTxt(
     { title: "Blog", links: of("blog") },
     { title: "Changelog", links: of("changelog") },
   ];
-  // Translated docs, one section per language (docs i18n PRD D8).
+  // Translations, one section per language (docs i18n PRD D8, pages P6).
   const locales = [
     ...new Set(entries.map((e) => e.locale).filter(Boolean)),
   ] as string[];
-  sections.splice(
-    2,
-    0,
-    ...locales.map((locale) => ({
-      title: `Docs (${docsLocaleName(locale)})`,
-      links: of("doc", locale),
-    })),
-  );
+  const translated = (kind: "page" | "doc", title: string) =>
+    locales
+      .map((locale) => ({
+        title: `${title} (${docsLocaleName(locale)})`,
+        links: of(kind, locale),
+      }))
+      .filter((section) => section.links.length);
+  sections.splice(2, 0, ...translated("doc", "Docs"));
+  sections.splice(1, 0, ...translated("page", "Pages"));
   if (hasOpenApi)
     sections.push({
       title: "API",

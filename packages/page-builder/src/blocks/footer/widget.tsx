@@ -22,6 +22,7 @@ export function FooterWidget({
     copyrightText,
     layout = "columns",
     showThemeSwitcher = true,
+    showLanguageSwitcher = true,
     cssId,
     maxWidth,
     verticalPadding,
@@ -41,7 +42,40 @@ export function FooterWidget({
   overriddenTheme.structure.section.padding.y =
     verticalPadding || theme.theme.structure.section.padding.y;
 
-  const colorModeControl = showThemeSwitcher ? themeSwitcher : null;
+  const languages = pageData.languageLinks ?? [];
+  const languageMenu =
+    showLanguageSwitcher && languages.length > 1 ? (
+      <nav aria-label="Language">
+        <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {languages.map((language) => (
+            <li key={language.locale}>
+              <PrimitiveLink
+                theme={overriddenTheme}
+                href={language.href}
+                hrefLang={language.locale}
+                lang={language.locale}
+                aria-current={language.current ? "true" : undefined}
+                className={
+                  language.current
+                    ? "text-xs underline underline-offset-4"
+                    : "text-xs no-underline"
+                }
+              >
+                {language.label}
+              </PrimitiveLink>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    ) : null;
+  const themeControl = showThemeSwitcher ? themeSwitcher : null;
+  const colorModeControl =
+    languageMenu || themeControl ? (
+      <div className="flex flex-wrap items-center gap-4">
+        {languageMenu}
+        {themeControl}
+      </div>
+    ) : null;
 
   const brand = (TitleTag: typeof Header3 | typeof Header4) =>
     logoImage || logoText ? (

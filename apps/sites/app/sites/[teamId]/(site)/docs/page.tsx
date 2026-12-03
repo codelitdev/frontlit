@@ -1,3 +1,4 @@
+import { samePathLinks } from "@/lib/site-languages";
 import type { Metadata, ResolvingMetadata } from "next";
 import { SiteChrome } from "@/components/site-chrome";
 import { getCanonicalHost, getPageBySlug, getSettings } from "@/lib/api";
@@ -30,5 +31,11 @@ export async function generateMetadata(
 
 export default async function DocsIndexPage({ params }: Props) {
   const { teamId } = await params;
-  return <SiteChrome teamId={teamId} pageSlug="docs" />;
+  return (
+    <SiteChrome
+      teamId={teamId}
+      pageSlug="docs"
+      languageLinks={samePathLinks(await getSettings(teamId), null, "/docs")}
+    />
+  );
 }

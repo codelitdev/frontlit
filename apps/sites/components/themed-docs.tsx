@@ -1,5 +1,5 @@
 import { SiteLink as Link } from "@/components/site-link";
-import { BookOpen, Braces, ChevronRight, Folder, Languages } from "lucide-react";
+import { BookOpen, Braces, ChevronRight, Folder } from "lucide-react";
 import { TextRenderer } from "@frontlit/text-editor/renderer";
 import type { TextEditorContent } from "@frontlit/text-editor";
 import {
@@ -30,62 +30,6 @@ function searchProps(lang: DocsLang) {
     label: lang.strings.searchLabel,
     noMatches: lang.strings.noMatches,
   };
-}
-
-/** One language of the current page, for the switcher (docs i18n PRD D8). */
-export type DocsLanguageOption = {
-  code: string;
-  name: string;
-  href: string;
-  current: boolean;
-};
-
-/** A no-JavaScript language menu: links to this page in each language. */
-export function DocsLanguageSwitcher({
-  options,
-  label,
-  theme,
-}: {
-  options: DocsLanguageOption[];
-  label: string;
-  theme: ThemeStyle;
-}) {
-  if (options.length < 2) return null;
-  const current = options.find((option) => option.current) ?? options[0]!;
-  return (
-    <details className="relative">
-      <summary
-        className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`${label}: ${current.name}`}
-      >
-        <Languages className="h-4 w-4 text-muted-foreground" />
-        <Caption theme={theme}>{current.name}</Caption>
-      </summary>
-      <PageCard theme={theme} className="absolute right-0 z-20 mt-2 min-w-40 shadow-lg">
-        <ul className="flex flex-col p-1">
-          {options.map((option) => (
-            <li key={option.code}>
-              <Link
-                href={option.href}
-                hrefLang={option.code}
-                lang={option.code}
-                aria-current={option.current ? "page" : undefined}
-                className="block rounded-md px-3 py-1.5 hover:bg-muted"
-              >
-                <Text2
-                  theme={theme}
-                  component="span"
-                  className={option.current ? "font-semibold" : undefined}
-                >
-                  {option.name}
-                </Text2>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </PageCard>
-    </details>
-  );
 }
 
 export function Breadcrumb({
@@ -467,7 +411,6 @@ export async function ThemedDocArticle({
   teamId,
   publicApiBaseUrl,
   lang = DEFAULT_DOCS_LANG,
-  languages = [],
   notice,
 }: {
   title: string | null;
@@ -481,7 +424,6 @@ export async function ThemedDocArticle({
   publicApiBaseUrl?: string;
   lang?: DocsLang;
   /** This page in each docs language, for the switcher. */
-  languages?: DocsLanguageOption[];
   /** E.g. "not available in Français yet" on a fallback page. */
   notice?: string | null;
 }) {
@@ -524,11 +466,6 @@ export async function ThemedDocArticle({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <Breadcrumb theme={theme} items={crumbs} />
           <div className="flex w-full items-center gap-4 lg:w-auto">
-            <DocsLanguageSwitcher
-              options={languages}
-              label={lang.strings.language}
-              theme={theme}
-            />
             {teamId && publicApiBaseUrl ? (
               <div className="w-full lg:w-72">
                 <DocsSearch

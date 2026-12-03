@@ -39,6 +39,28 @@ describe("footer logo and social links", () => {
     }
   });
 
+  it("lists the site's languages, linking each to the current page", () => {
+    const languageLinks = [
+      { locale: "en", label: "English", href: "/pricing", current: false },
+      { locale: "fr", label: "Français", href: "/fr/pricing", current: true },
+    ];
+    const render = (showLanguageSwitcher?: boolean, links = languageLinks) =>
+      renderToStaticMarkup(
+        <FooterWidget
+          settings={{ showLanguageSwitcher }}
+          state={state}
+          pageData={{ ...pageData, languageLinks: links }}
+        />,
+      );
+    const html = render();
+    expect(html).toContain(
+      'href="/fr/pricing" hrefLang="fr" lang="fr" aria-current="true"',
+    );
+    expect(html).toContain('href="/pricing" hrefLang="en" lang="en"');
+    expect(render(false)).not.toContain("Français");
+    expect(render(undefined, languageLinks.slice(1))).not.toContain("Français");
+  });
+
   it("accepts showLogo and socials in site.json", () => {
     const footer = {
       showLogo: false,

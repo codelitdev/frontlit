@@ -18,6 +18,11 @@ export const WEBSITE_TABS = [
     accessPath: "/website/branding",
   },
   {
+    id: "languages",
+    label: "Languages",
+    accessPath: "/website/languages",
+  },
+  {
     id: "domain",
     label: "Domain",
     accessPath: "/website/domain",

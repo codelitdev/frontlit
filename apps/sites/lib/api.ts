@@ -102,6 +102,9 @@ export interface PublicSettings {
   hideFromSearch: boolean;
   /** robots.txt disallows AI training crawlers. */
   blockAiTraining: boolean;
+  /** The site's languages (pages i18n PRD P1). */
+  defaultLocale?: string;
+  locales?: string[];
 }
 
 export async function getSettings(teamId: string): Promise<PublicSettings | null> {
@@ -149,6 +152,12 @@ export interface PublicPage {
   robotsAllowed: boolean | null;
   publishedAt: string | null;
   updatedAt: string | null;
+  /** The language shown; null for the default one (pages i18n PRD P4). */
+  locale?: string | null;
+  /** No live translation: the default-language page in localized chrome. */
+  fallback?: boolean;
+  /** Languages this page is live in, default first. */
+  translatedLocales?: string[];
 }
 
 /** Pass `""` (or omit) to resolve the homepage. Pages carry the shell tag
@@ -156,23 +165,37 @@ export interface PublicPage {
 export async function getPageBySlug(
   teamId: string,
   slug: string = "",
+  /** A site language; the default one when omitted. */
+  locale?: string | null,
 ): Promise<PublicPage | null> {
   "use cache";
   cached(teamId, siteTags.page(teamId, slug), siteTags.shell(teamId));
   if (isPlaceholderTeam(teamId)) return null;
-  return unwrapOrNull(client.getPageBySlug({ params: { teamId }, query: { slug } }));
+  return unwrapOrNull(
+    client.getPageBySlug({
+      params: { teamId },
+      query: locale ? { slug, locale } : { slug },
+    }),
+  );
 }
 
 /** The shared header and footer, for routes that wrap their own content
  * (docs articles, blog posts). Read from the homepage, which always carries
  * them, but cached under the shell tag only: publishing the homepage's own
  * content doesn't touch these routes. */
-export async function getSiteChrome(teamId: string): Promise<WidgetInstance[]> {
+export async function getSiteChrome(
+  teamId: string,
+  /** A language's own header and footer (pages i18n PRD P3). */
+  locale?: string | null,
+): Promise<WidgetInstance[]> {
   "use cache";
   cached(teamId, siteTags.shell(teamId));
   if (isPlaceholderTeam(teamId)) return [];
   const home = await unwrapOrNull<PublicPage>(
-    client.getPageBySlug({ params: { teamId }, query: { slug: "" } }),
+    client.getPageBySlug({
+      params: { teamId },
+      query: locale ? { slug: "", locale } : { slug: "" },
+    }),
   );
   return (home?.layout ?? []).filter(
     (widget) => widget.name === "header" || widget.name === "footer",
