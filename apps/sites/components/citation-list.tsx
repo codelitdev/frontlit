@@ -2,9 +2,31 @@
 
 import type { ChatSource } from "@/lib/use-visitor-chat";
 import { publicContentPath } from "@frontlit/api-contract";
-import { Caption, Text2 } from "@frontlit/page-builder/primitives/server";
+import { ChevronRight, ExternalLink } from "lucide-react";
+import { Caption, PageCard, Text2 } from "@frontlit/page-builder/primitives/server";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";
 import { opensInDocsTab } from "@/lib/chat-docs";
+
+const KIND_LABEL: Record<NonNullable<ChatSource["kind"]>, string> = {
+  doc: "Docs",
+  blog: "Blog",
+  changelog: "Changelog",
+  page: "Page",
+  "api-operation": "API reference",
+};
+
+/** The second line of a source card: where the source lives. */
+function sourceWhere(source: ChatSource): string {
+  if (source.url) {
+    try {
+      const url = new URL(source.url);
+      return `${url.host}${url.pathname === "/" ? "" : url.pathname}`;
+    } catch {
+      return source.url;
+    }
+  }
+  return KIND_LABEL[source.kind ?? "doc"];
+}
 
 export function CitationList({
   sources,
@@ -26,10 +48,11 @@ export function CitationList({
       list.findIndex((item) => item.documentId === source.documentId) === index,
   );
   return (
-    <div className="mt-1.5 px-1">
-      <Caption theme={theme}>Sources</Caption>
-      <ol className="mt-0.5 flex flex-col gap-0.5">
-        {unique.map((source, index) => (
+    <ol aria-label="Sources" className="mt-2 flex w-full flex-col gap-1.5">
+      {unique.map((source, index) => {
+        const inWidget = Boolean(onOpenDoc) && opensInDocsTab(source);
+        const Icon = inWidget ? ChevronRight : ExternalLink;
+        return (
           <li key={source.documentId}>
             <a
               href={
@@ -38,8 +61,9 @@ export function CitationList({
               }
               target="_blank"
               rel="noreferrer"
+              className="block"
               onClick={
-                onOpenDoc && opensInDocsTab(source)
+                inWidget && onOpenDoc
                   ? (event) => {
                       if (event.metaKey || event.ctrlKey || event.shiftKey) return;
                       event.preventDefault();
@@ -48,13 +72,34 @@ export function CitationList({
                   : undefined
               }
             >
-              <Text2 theme={theme} className="underline">
-                [{index + 1}] {source.title ?? source.slug}
-              </Text2>
+              <PageCard
+                theme={theme}
+                className="flex items-center gap-3 border border-border bg-muted/50 px-3 py-2 shadow-none transition-colors hover:bg-muted"
+              >
+                <Caption
+                  theme={theme}
+                  className="w-3 shrink-0 font-medium text-foreground"
+                >
+                  {index + 1}
+                </Caption>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <Text2
+                    theme={theme}
+                    component="span"
+                    className="truncate font-medium"
+                  >
+                    {source.title ?? source.slug}
+                  </Text2>
+                  <Caption theme={theme} className="truncate leading-5">
+                    {sourceWhere(source)}
+                  </Caption>
+                </span>
+                <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              </PageCard>
             </a>
           </li>
-        ))}
-      </ol>
-    </div>
+        );
+      })}
+    </ol>
   );
 }

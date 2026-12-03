@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { inboxAiSettings, type InboxAiChannel } from "../db/schema";
 import { normalizeInboxText } from "./normalize";
+import { invalidateSiteCache, siteTags } from "../services/site-cache";
 
 export type InboxAiPolicy = {
   channel: InboxAiChannel;
@@ -162,6 +163,7 @@ export async function upsertInboxAiPolicy(
       })
       .where(eq(inboxAiSettings.id, existing.id))
       .returning();
+    await refreshWidget(teamId, channel, patch);
     return fromRow(updated);
   }
 
@@ -177,5 +179,17 @@ export async function upsertInboxAiPolicy(
       escalateAfterBotTurns: nextCap ?? null,
     })
     .returning();
+  await refreshWidget(teamId, channel, patch);
   return fromRow(created);
+}
+
+/** The public widget says whether answers come from AI, from the chatbot
+ * channel's auto-reply. */
+async function refreshWidget(
+  teamId: string,
+  channel: InboxAiChannel,
+  patch: InboxAiPolicyPatch,
+) {
+  if (channel !== "chatbot" || patch.autoReply === undefined) return;
+  await invalidateSiteCache(teamId, (publicTeamId) => [siteTags.shell(publicTeamId)]);
 }

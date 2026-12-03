@@ -98,6 +98,9 @@ export const publicChatbotSettingsSchema = z.object({
   variant: chatbotWidgetVariantSchema,
   widgetStyle: chatbotWidgetStyleSchema,
   starterQuestions: z.array(z.string()),
+  /** The chatbot channel's AI auto-reply is on, so the widget can say
+   * answers come from AI. */
+  aiAnswers: z.boolean(),
 });
 
 export const chatRequestBodySchema = z

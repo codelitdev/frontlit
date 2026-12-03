@@ -2,6 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
+const { invalidateSiteCache } = vi.hoisted(() => ({
+  invalidateSiteCache: vi.fn(async () => undefined),
+}));
+vi.mock("../services/site-cache", () => ({
+  invalidateSiteCache,
+  siteTags: { shell: (teamId: string) => `shell:${teamId}` },
+}));
 
 import { db as testDb } from "../db/client";
 import {
@@ -19,6 +26,18 @@ describe("inbox AI policy", () => {
   beforeEach(async () => {
     const seeded = await seedTeam(db);
     teamId = seeded.team.id;
+    invalidateSiteCache.mockClear();
+  });
+
+  it("refreshes the public widget when the chat's auto-reply changes", async () => {
+    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: false });
+    expect(invalidateSiteCache).toHaveBeenCalledTimes(2);
+
+    invalidateSiteCache.mockClear();
+    await upsertInboxAiPolicy(teamId, "chatbot", { escalateWhenUnsure: false });
+    await upsertInboxAiPolicy(teamId, "tickets", { autoReply: true });
+    expect(invalidateSiteCache).not.toHaveBeenCalled();
   });
 
   it("defaults to auto-reply off when no row exists", async () => {

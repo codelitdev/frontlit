@@ -22,6 +22,7 @@ export * from "../primitives/inline-code";
 export * from "../primitives/input";
 export * from "../primitives/label";
 export * from "../primitives/link";
+export * from "../primitives/message-bubble";
 export * from "../primitives/native-select";
 export * from "../primitives/preheader";
 export * from "../primitives/section";

@@ -79,6 +79,7 @@ async function EmbedChat({ params, searchParams }: Props) {
           siteOrigin={siteOriginFor(canonicalHost, EMBED_ORIGIN)}
           siteHosts={[canonicalHost]}
           starterQuestions={settings?.starterQuestions ?? []}
+          aiAnswers={settings?.aiAnswers ?? false}
         />
       </div>
     </>

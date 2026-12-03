@@ -4,14 +4,14 @@ import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { ChatMessageList } from "@/components/chat-message-list";
 import { PaperclipIcon, SpinnerIcon } from "@/components/chat-icons";
 import { useVisitorChat } from "@/lib/use-visitor-chat";
-import { isChimeMuted, setChimeMuted } from "@/lib/chime";
 import {
   resolveChatAccent,
   resolveSiteTheme,
   siteThemeStyleTag,
 } from "@/lib/site-theme";
-import { SiteThemeProvider, useSiteThemeStyle } from "@/lib/site-theme-context";
-import { Button, Tabs } from "@frontlit/page-builder/primitives/server";
+import { SiteThemeProvider } from "@/lib/site-theme-context";
+import { Tabs } from "@frontlit/page-builder/primitives/server";
+import { ChatFooter, ChatHeader, ChatWelcome } from "@/components/chat-chrome";
 import { BookOpen, MessageCircle } from "lucide-react";
 import { ChatDocsView, type DocsPageRef } from "@/components/chat-docs-view";
 import type { ChatDocsSection } from "@/lib/chat-docs";
@@ -20,76 +20,6 @@ import type { ChatDocsSection } from "@/lib/chat-docs";
  * hides the iframe, which keeps polling so a reply can mark the launcher. */
 function requestClose() {
   window.parent?.postMessage({ type: "frontlit:close" }, "*");
-}
-
-function CloseIcon({ path }: { path: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      className="h-4 w-4"
-    >
-      <path d={path} strokeLinecap="round" />
-    </svg>
-  );
-}
-
-/** Hands the conversation to the team without going through the AI
- * (docs/embedded-support.md §6.6). Shown once there is a conversation. */
-function TalkToHumanButton({ busy, onClick }: { busy: boolean; onClick: () => void }) {
-  const theme = useSiteThemeStyle();
-  return (
-    <Button
-      theme={theme}
-      type="button"
-      variant="ghost"
-      size="sm"
-      disabled={busy}
-      onClick={onClick}
-      className="h-7 shrink-0 rounded-full border border-current/30 px-2.5 text-xs font-medium text-inherit hover:bg-black/10 hover:text-inherit"
-    >
-      {busy ? "Connecting…" : "Talk to a human"}
-    </Button>
-  );
-}
-
-/** Turns the new-reply chime on or off (remembered in this browser). */
-function SoundToggle() {
-  const [muted, setMuted] = useState(false);
-  useEffect(() => setMuted(isChimeMuted()), []);
-  return (
-    <button
-      type="button"
-      aria-label={muted ? "Turn on reply sound" : "Turn off reply sound"}
-      aria-pressed={!muted}
-      title={muted ? "Reply sound off" : "Reply sound on"}
-      className="rounded-md p-1 opacity-90 hover:bg-black/10"
-      onClick={() => {
-        setChimeMuted(!muted);
-        setMuted(!muted);
-      }}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className="h-4 w-4"
-        aria-hidden
-      >
-        <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
-        {muted ? (
-          <path d="M22 9l-6 6M16 9l6 6" />
-        ) : (
-          <path d="M16 9a5 5 0 0 1 0 6M19.364 18.364a9 9 0 0 0 0-12.728" />
-        )}
-      </svg>
-    </button>
-  );
 }
 
 function AttachControl({
@@ -214,6 +144,7 @@ export function ChatPanel({
   siteOrigin = "",
   siteHosts = [],
   starterQuestions = [],
+  aiAnswers = false,
 }: {
   apiBaseUrl: string;
   teamId: string;
@@ -234,6 +165,8 @@ export function ChatPanel({
   siteHosts?: string[];
   /** Questions the team wrote, offered on a new conversation. */
   starterQuestions?: string[];
+  /** AI auto-reply is on for the chat: the widget says answers come from AI. */
+  aiAnswers?: boolean;
 }) {
   const theme = useMemo(
     () => resolveSiteTheme(themeId, themeStyle),
@@ -245,6 +178,7 @@ export function ChatPanel({
   );
   const color = resolveChatAccent(accentColor, theme);
   const palette = theme.theme.colors.light;
+  const accent = { background: color, foreground: palette.primaryForeground };
 
   const chat = useVisitorChat({ apiBaseUrl, teamId, greeting });
   const {
@@ -279,8 +213,11 @@ export function ChatPanel({
     setSheetPinned(true);
     void sendMessage(question);
   };
-  // Only on a new conversation, and not while a stored one is loading.
-  const offeredQuestions = hasThread || isHydrating ? [] : starterQuestions;
+  const startOver = () => {
+    chat.startNewConversation();
+    setTab(0);
+    setDocsPage(null);
+  };
   const openDocFromChat = (slug: string, anchor: string | null) => {
     setDocsPage({ slug, anchor, from: "chat" });
     setTab(1);
@@ -409,6 +346,137 @@ export function ChatPanel({
             : "9999px";
   const widthPx = inputWidth === "sm" ? 220 : inputWidth === "lg" ? 340 : 280;
 
+  const subtitle = isSending
+    ? "Typing…"
+    : aiAnswers
+      ? hasDocs
+        ? "AI assistant · answers from our docs"
+        : "AI assistant"
+      : "We usually reply here";
+
+  const header = (minimize: boolean) => (
+    <ChatHeader
+      name={name}
+      subtitle={subtitle}
+      accent={accent}
+      onNewConversation={hasThread && !chat.isSession ? startOver : undefined}
+      onClose={requestClose}
+      minimize={minimize}
+    />
+  );
+
+  const footer = (
+    <ChatFooter
+      aiAnswers={aiAnswers}
+      onTalkToPerson={chat.canTalkToHuman ? () => void chat.talkToHuman() : undefined}
+      connecting={chat.escalating}
+    />
+  );
+
+  // A new conversation opens on a hello and the starter questions; not while
+  // a stored one is loading.
+  const welcome =
+    hasThread || isHydrating ? undefined : (
+      <ChatWelcome
+        name={name}
+        accent={accent}
+        greeting={greeting}
+        aiAnswers={aiAnswers}
+        hasDocs={hasDocs}
+        starterQuestions={starterQuestions}
+        onStarterQuestion={askAi}
+      />
+    );
+
+  const messageList = (className: string) => (
+    <ChatMessageList
+      messages={messages}
+      isSending={isSending}
+      name={name}
+      accent={accent}
+      listRef={listRef}
+      bottomRef={bottomRef}
+      onListScroll={onListScroll}
+      onRate={chat.rateMessage}
+      onRetry={chat.retryMessage}
+      onOpenDoc={hasDocs ? openDocFromChat : undefined}
+      siteOrigin={siteOrigin}
+      welcome={welcome}
+      className={className}
+    />
+  );
+
+  const sendButton = (
+    <button
+      type="submit"
+      disabled={!canSend}
+      aria-label="Send message"
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
+      style={
+        canSend || isSending
+          ? { backgroundColor: color, color: accent.foreground }
+          : undefined
+      }
+    >
+      {isSending ? (
+        <SpinnerIcon className="h-3.5 w-3.5 animate-spin" color={accent.foreground} />
+      ) : (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.25}
+          className="h-4 w-4"
+          aria-hidden
+        >
+          <path
+            d="M12 19V5M5 12l7-7 7 7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
+    </button>
+  );
+
+  const attach = (
+    <AttachControl
+      attaching={attaching}
+      disabled={isSending || attaching}
+      accent={color}
+      border="transparent"
+      muted={palette.muted}
+      mutedForeground={palette.mutedForeground}
+      card="transparent"
+      onFiles={(files) => void attachFiles(files)}
+      className="h-8 w-8 rounded-full"
+    />
+  );
+
+  const textarea = (docked: boolean) => (
+    <textarea
+      ref={inputRef}
+      value={input}
+      onChange={(e) => setInput(e.target.value)}
+      onKeyDown={onKeyDown}
+      onFocus={
+        docked
+          ? () => {
+              setFocused(true);
+              setSheetPinned(true);
+            }
+          : undefined
+      }
+      onBlur={docked ? () => setFocused(false) : undefined}
+      placeholder={placeholder}
+      rows={1}
+      disabled={isSending}
+      enterKeyHint="send"
+      aria-label="Message"
+      className="max-h-[120px] min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
+    />
+  );
+
   if (layout === "docked") {
     return (
       <SiteThemeProvider theme={theme}>
@@ -421,59 +489,20 @@ export function ChatPanel({
 
           {showSheet && (
             <div
-              className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border shadow-2xl"
+              className="flex min-h-0 w-full flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
               style={{
-                borderColor: palette.border,
-                backgroundColor: palette.card,
                 minHeight: "12rem",
                 maxHeight: "min(480px, calc(100vh - 5rem))",
                 height: "min(420px, calc(100vh - 5rem))",
               }}
             >
-              <header
-                className="flex shrink-0 items-center justify-between gap-2 px-4 py-2.5 text-primary-foreground"
-                style={{ backgroundColor: color }}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium leading-tight">{name}</p>
-                  <p className="truncate text-[11px] opacity-80">
-                    {isSending ? "Typing…" : isHydrating ? "Loading…" : "Online"}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  {chat.canTalkToHuman && (
-                    <TalkToHumanButton
-                      busy={chat.escalating}
-                      onClick={() => void chat.talkToHuman()}
-                    />
-                  )}
-                  <SoundToggle />
-                  <button
-                    type="button"
-                    aria-label="Close chat"
-                    className="rounded-md p-1 opacity-90 hover:bg-black/10"
-                    onClick={requestClose}
-                  >
-                    <CloseIcon path="M6 12h12" />
-                  </button>
-                </div>
-              </header>
+              {header(true)}
               {withDocsTab(
-                <ChatMessageList
-                  messages={messages}
-                  isSending={isSending}
-                  color={color}
-                  listRef={listRef}
-                  bottomRef={bottomRef}
-                  onListScroll={onListScroll}
-                  onRate={chat.rateMessage}
-                  onOpenDoc={hasDocs ? openDocFromChat : undefined}
-                  siteOrigin={siteOrigin}
-                  starterQuestions={offeredQuestions}
-                  onStarterQuestion={askAi}
-                  className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
-                />,
+                messageList(
+                  "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4",
+                ),
               )}
+              <div className="shrink-0 border-t border-border px-3 pb-2">{footer}</div>
             </div>
           )}
 
@@ -491,74 +520,12 @@ export function ChatPanel({
               mutedForeground={palette.mutedForeground}
             />
             <div
-              className="flex items-end gap-2 border px-3 py-2 shadow-lg"
-              style={{
-                borderRadius: radiusPx,
-                borderColor: palette.border,
-                backgroundColor: palette.card,
-              }}
+              className="flex items-end gap-1.5 border border-border bg-card px-2 py-1.5 shadow-lg"
+              style={{ borderRadius: radiusPx }}
             >
-              <AttachControl
-                attaching={attaching}
-                disabled={isSending || attaching}
-                accent={color}
-                border={palette.border}
-                muted={palette.muted}
-                mutedForeground={palette.mutedForeground}
-                card={palette.card}
-                onFiles={(files) => void attachFiles(files)}
-                className="mb-0.5 h-8 w-8 rounded-full"
-              />
-              <textarea
-                ref={inputRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={onKeyDown}
-                onFocus={() => {
-                  setFocused(true);
-                  setSheetPinned(true);
-                }}
-                onBlur={() => setFocused(false)}
-                placeholder={placeholder}
-                rows={1}
-                disabled={isSending}
-                enterKeyHint="send"
-                aria-label="Message"
-                className="max-h-[120px] min-h-[32px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-5 text-foreground outline-none placeholder:text-muted-foreground disabled:opacity-60"
-                style={{ color: palette.foreground }}
-              />
-              <button
-                type="submit"
-                disabled={!canSend}
-                aria-label="Send message"
-                className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary-foreground shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-40"
-                style={{
-                  backgroundColor: color,
-                  color: palette.primaryForeground,
-                }}
-              >
-                {isSending ? (
-                  <SpinnerIcon
-                    className="h-3.5 w-3.5 animate-spin"
-                    color={palette.primaryForeground}
-                  />
-                ) : (
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={2.25}
-                    className="h-4 w-4"
-                    aria-hidden
-                  >
-                    <path
-                      d="M12 19V5M5 12l7-7 7 7"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                )}
-              </button>
+              {attach}
+              {textarea(true)}
+              {sendButton}
             </div>
           </form>
         </div>
@@ -574,55 +541,17 @@ export function ChatPanel({
       >
         {}
         <style dangerouslySetInnerHTML={{ __html: themeCss }} />
-        <header
-          className="flex shrink-0 items-center justify-between gap-2 px-4 py-3 text-primary-foreground"
-          style={{ backgroundColor: color }}
-        >
-          <div className="min-w-0">
-            <p className="truncate font-medium leading-tight">{name}</p>
-            <p className="truncate text-xs opacity-80">
-              {isSending ? "Typing…" : isHydrating ? "Loading conversation…" : "Online"}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {chat.canTalkToHuman && (
-              <TalkToHumanButton
-                busy={chat.escalating}
-                onClick={() => void chat.talkToHuman()}
-              />
-            )}
-            <SoundToggle />
-            <button
-              type="button"
-              aria-label="Close chat"
-              className="rounded-md p-1 opacity-90 hover:bg-black/10"
-              onClick={requestClose}
-            >
-              <CloseIcon path="M6 6l12 12M18 6L6 18" />
-            </button>
-          </div>
-        </header>
+        {header(false)}
 
         {withDocsTab(
           <div className="flex min-h-0 flex-1 flex-col">
-            <ChatMessageList
-              messages={messages}
-              isSending={isSending}
-              color={color}
-              listRef={listRef}
-              bottomRef={bottomRef}
-              onListScroll={onListScroll}
-              onRate={chat.rateMessage}
-              onOpenDoc={hasDocs ? openDocFromChat : undefined}
-              siteOrigin={siteOrigin}
-              starterQuestions={offeredQuestions}
-              onStarterQuestion={askAi}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-background px-4 py-4"
-            />
+            {messageList(
+              "min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-background px-4 py-4",
+            )}
 
             <form
               onSubmit={onSubmit}
-              className="shrink-0 border-t border-border bg-card p-3"
+              className="shrink-0 border-t border-border bg-card px-3 pb-2 pt-3"
             >
               <PendingFileChips
                 files={pendingFiles}
@@ -632,62 +561,15 @@ export function ChatPanel({
                 foreground={palette.foreground}
                 mutedForeground={palette.mutedForeground}
               />
-              <div className="flex items-end gap-2">
-                <AttachControl
-                  attaching={attaching}
-                  disabled={isSending || attaching}
-                  accent={color}
-                  border={palette.border}
-                  muted={palette.muted}
-                  mutedForeground={palette.mutedForeground}
-                  card={palette.card}
-                  onFiles={(files) => void attachFiles(files)}
-                  className="h-10 w-10 rounded-xl"
-                />
-                <textarea
-                  ref={inputRef}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
-                  onKeyDown={onKeyDown}
-                  placeholder={placeholder}
-                  rows={1}
-                  disabled={isSending}
-                  enterKeyHint="send"
-                  aria-label="Message"
-                  className="max-h-[120px] min-h-[40px] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-5 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-60"
-                />
-                <button
-                  type="submit"
-                  disabled={!canSend}
-                  aria-label="Send message"
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-primary-foreground shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-40"
-                  style={{ backgroundColor: color }}
-                >
-                  {isSending ? (
-                    <SpinnerIcon
-                      className="h-4 w-4 animate-spin"
-                      color={palette.primaryForeground}
-                    />
-                  ) : (
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      className="h-4 w-4 translate-x-px"
-                      aria-hidden
-                    >
-                      <path d="M3.4 20.6 21 12 3.4 3.4 3 10l12 2-12 2z" />
-                    </svg>
-                  )}
-                </button>
+              <div
+                className="flex items-end gap-1.5 border border-input bg-background px-2 py-1.5 transition focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
+                style={{ borderRadius: radiusPx }}
+              >
+                {attach}
+                {textarea(false)}
+                {sendButton}
               </div>
-              {/* Keyboard shortcuts mean nothing on a touch keyboard. */}
-              <p className="mt-1.5 px-0.5 text-[11px] text-muted-foreground pointer-coarse:hidden">
-                <kbd className="rounded border border-border bg-muted px-1">Enter</kbd>{" "}
-                to send ·{" "}
-                <kbd className="rounded border border-border bg-muted px-1">Shift</kbd>+
-                <kbd className="rounded border border-border bg-muted px-1">Enter</kbd>{" "}
-                for new line
-              </p>
+              {footer}
             </form>
           </div>,
         )}

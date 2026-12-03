@@ -29,6 +29,8 @@ export interface ChatMessage {
   escalate?: boolean;
   /** Local-only error bubble (not from the server). */
   error?: boolean;
+  /** On a send error: the question to send again with Retry. */
+  retry?: string;
   notice?: boolean;
   attachments?: ChatAttachment[];
 }
@@ -487,7 +489,9 @@ export function useVisitorChat({
       if (inputRef.current) inputRef.current.style.height = "auto";
     }
 
-    let latest = conversation;
+    // Reloaded from the server after a successful send only: on a failure
+    // the reload would drop the visitor's message and the Retry with it.
+    let latest: Conversation | null = null;
     try {
       const res = await fetch(`${apiBaseUrl}/public/${teamId}/chat`, {
         method: "POST",
@@ -548,8 +552,9 @@ export function useVisitorChat({
         {
           id: newId("err"),
           role: "assistant",
-          content: "Sorry, something went wrong. Please try again.",
+          content: "Couldn't send. Check your connection and try again.",
           error: true,
+          retry: question || undefined,
         },
       ]);
     } finally {
@@ -557,6 +562,39 @@ export function useVisitorChat({
       // Replace the optimistic bubbles with the persisted thread.
       if (latest) void loadConversation(latest).catch(() => undefined);
     }
+  };
+
+  /** Sends a failed question again, in place of its error. */
+  const retryMessage = (errorId: string) => {
+    const index = messages.findIndex((message) => message.id === errorId);
+    const failed = messages[index];
+    if (!failed?.retry || isSending) return;
+    const question = failed.retry;
+    const before = messages[index - 1];
+    const drop = new Set([errorId]);
+    if (before?.role === "user" && before.content === question) drop.add(before.id);
+    setMessages((prev) => prev.filter((message) => !drop.has(message.id)));
+    void sendMessage(question);
+  };
+
+  /** Starts over: the next message opens a new ticket, and the old one stays
+   * open in the team's inbox. Not for session chats, where the requester's
+   * one open ticket is deliberately reopened. */
+  const startNewConversation = () => {
+    if (sessionToken || isSending) return;
+    rememberConversation(null);
+    setHumanHandling(false);
+    setPendingFiles([]);
+    setInput("");
+    unreadRef.current = -1;
+    lastUnreadRef.current = null;
+    postUnread(0, null);
+    setMessages(
+      greeting
+        ? [{ id: "greeting", role: "assistant", content: greeting, author: "bot" }]
+        : [],
+    );
+    inputRef.current?.focus();
   };
 
   /** Thumbs up/down on a persisted bot answer. Optimistic; reverts on failure. */
@@ -689,6 +727,10 @@ export function useVisitorChat({
     scrollToBottom,
     onListScroll,
     sendMessage,
+    retryMessage,
+    startNewConversation,
+    /** Opened for a signed-in user of the host app (support session). */
+    isSession: Boolean(sessionToken),
     rateMessage,
     setInput: onInputChange,
     rawSetInput: setInput,
