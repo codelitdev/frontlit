@@ -9,6 +9,10 @@ answers open there too. Team-written **starter questions** make the Chat tab
 useful before the user types anything.
 Builds on: [Embedded support](embedded-support.md) (loader, `FrontLit.open`,
 support sessions), which is already built.
+Design: [interactive design](assets/chat-widget-design.html) (open the file
+in a browser). It's the reference for how the widget looks and behaves; where
+it and this document differ, the design wins on visuals and this document on
+scope (§4.1).
 
 ## 1. Problem
 
@@ -86,8 +90,9 @@ published docs gets no tabs, and the widget looks as it does today.
 
 **Chat tab**
 
-1. Under the greeting, up to three starter question buttons the team wrote,
-   e.g. *How do I get my API key?*, *Why did my upload fail?*
+1. A new conversation opens on a welcome block ("Hi, how can we help?" and a
+   line about the bot), with up to three starter question buttons the team
+   wrote under it, e.g. *How do I change my plan?*, *Can I get a refund?*
 2. Clicking one sends it as the first message. The buttons go away once the
    conversation has started, and don't show on an ongoing conversation.
 3. A cited doc page opens in the Docs tab on that page (at its anchor, if
@@ -97,12 +102,14 @@ published docs gets no tabs, and the widget looks as it does today.
 
 1. A search box at the top, then the docs sections and their pages (the same
    navigation as the docs site sidebar).
-2. Typing searches the docs. Results list page titles and headings.
-3. Under the results there's always **Ask AI about "<query>"**. It switches
+2. Typing searches the docs. Results show the section, page title and a
+   snippet, with a count ("2 pages match").
+3. Above the results there's always **Ask AI about "<query>"**. It switches
    to Chat and sends the query as a message.
-4. Clicking a page shows it in the widget: title, content, and a back
-   button to where the user came from (results, navigation, or the chat).
-   An **Open in new tab** link opens it on the docs site.
+4. Clicking a page shows it in the widget: section, title and content. The
+   back button says **All docs** when the user came from the Docs tab, and
+   **Back to chat** when they came from a citation. An **Open in new tab**
+   link opens it on the docs site.
 5. Switching tabs keeps each tab's place: the conversation, and the page or
    search the user was on.
 
@@ -111,6 +118,37 @@ published docs gets no tabs, and the widget looks as it does today.
 - On the Chatbot settings page, a **Starter questions** field with up to
   three inputs under Greeting.
 - The Docs tab needs no setup. It appears when the team has published docs.
+
+### 4.1 What the interactive design shows
+
+[`assets/chat-widget-design.html`](assets/chat-widget-design.html) has these
+screens: the bubble and text-input layouts on a customer's site, opening from
+a site's own Help button (`launcher: false`), the phone full-screen sheet, a
+new conversation with starter questions, looking it up, an answer with doc and
+web citations, passing to a person, a send error, a team without published
+docs (no tabs), Docs navigation, Docs search with Ask AI, a Docs page from the
+Docs tab and from a citation, theming (dark mode, light and dark accents,
+square corners, the site's font), and the launcher options.
+
+The design also refreshes parts of the widget this PRD doesn't otherwise
+change. They're in scope as part of the same rebuild of `ChatPanel`, but each
+can ship separately if it grows:
+
+- **Header:** team name, a subtitle ("AI assistant · answers from our docs",
+  or "AI assistant" without docs), **New conversation** and Close.
+- **Footer under the composer:** "AI answers can be wrong.", **Talk to a
+  person** (moved out of the header), and "Powered by FrontLit".
+- **Answers:** numbered inline citation markers, source cards under the
+  answer (doc sources open in the Docs tab, web sources open in a new tab),
+  and Helpful / Not helpful / **Copy answer**.
+- **Passing to a person:** when the bot can't answer, an inline card asks
+  for the visitor's email ("Send to the team" / "Keep chatting").
+- **Send errors:** an inline "Couldn't send" message with **Retry**.
+- **Theming:** text on the accent switches to dark on light accents; corner
+  radius and font follow the site theme.
+- **Launcher icons:** the design shows chat, sparkle and help. Today's
+  options are chat, message, sparkles and bot
+  (`chatbotWidgetStyleSchema.bubbleIcon`).
 
 ## 5. Design
 
@@ -200,9 +238,15 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
 7. Dashboard field on `apps/web/app/(workspace)/website/chatbot/page.tsx`.
 8. Buttons in the Chat tab for both layouts.
 
-**PR 4: User docs**
+**PR 4: Widget refresh from the design (§4.1)**
 
-9. `frontlit/docs/developers/in-app-support.md`: the Docs tab, starter
+9. Header, footer, answer actions, the email card for passing to a person,
+   send-error retry, theming fixes and launcher icons, matching
+   `docs/assets/chat-widget-design.html`. Split further if it gets large.
+
+**PR 5: User docs**
+
+10. `frontlit/docs/developers/in-app-support.md`: the Docs tab, starter
    questions, and a short "Use the chat as your Help menu" section.
 
 ## 8. Acceptance criteria
@@ -224,6 +268,8 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
 - All of the above in both the bubble and text-input layouts, on desktop and
   phone widths, and when the chat is opened from a host page's own button
   (`launcher: false`).
+- The widget matches the interactive design in both themes and at phone
+  width.
 - End-to-end browser smoke tests pass locally and on QA.
 
 ## 9. Later
