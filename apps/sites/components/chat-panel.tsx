@@ -10,8 +10,13 @@ import {
   resolveSiteTheme,
 } from "@/lib/site-theme";
 import { SiteThemeProvider, useSiteThemeStyle } from "@/lib/site-theme-context";
-import { Badge, Tabs } from "@frontlit/page-builder/primitives/server";
-import { ChatFooter, ChatHeader, ChatWelcome } from "@/components/chat-chrome";
+import { Badge, Caption, Tabs } from "@frontlit/page-builder/primitives/server";
+import {
+  ChatEmailCard,
+  ChatFooter,
+  ChatHeader,
+  ChatWelcome,
+} from "@/components/chat-chrome";
 import { BookOpen, MessageCircle } from "lucide-react";
 import { ChatDocsView, type DocsPageRef } from "@/components/chat-docs-view";
 import type { ChatDocsSection } from "@/lib/chat-docs";
@@ -341,7 +346,11 @@ export function ChatPanel({
   const footer = (
     <ChatFooter
       aiAnswers={aiAnswers}
-      onTalkToPerson={chat.canTalkToHuman ? () => void chat.talkToHuman() : undefined}
+      onTalkToPerson={
+        chat.canTalkToHuman && !chat.askingEmail
+          ? () => void chat.talkToHuman()
+          : undefined
+      }
       connecting={chat.escalating}
     />
   );
@@ -361,6 +370,19 @@ export function ChatPanel({
       />
     );
 
+  const afterMessages = chat.askingEmail ? (
+    <ChatEmailCard
+      name={name}
+      busy={chat.escalating}
+      onSend={chat.sendToTeam}
+      onKeepChatting={chat.keepChatting}
+    />
+  ) : chat.replyEmail ? (
+    <Caption theme={theme.theme} className="block pl-8 leading-5">
+      The team will also reply to {chat.replyEmail}.
+    </Caption>
+  ) : undefined;
+
   const messageList = (className: string) => (
     <ChatMessageList
       messages={messages}
@@ -375,6 +397,7 @@ export function ChatPanel({
       onOpenDoc={hasDocs ? openDocFromChat : undefined}
       siteOrigin={siteOrigin}
       welcome={welcome}
+      after={afterMessages}
       className={className}
     />
   );

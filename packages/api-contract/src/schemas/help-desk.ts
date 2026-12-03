@@ -175,6 +175,9 @@ export const publicMarkTicketReadBodySchema = z.object({
 
 export const publicEscalateTicketBodySchema = z.object({
   token: z.string().min(1),
+  /** An anonymous visitor's email, so the team can reply by email. Sets
+   * the requester when the conversation has none yet. */
+  email: z.string().trim().toLowerCase().email().max(320).optional(),
 });
 
 export const publicReplyToTicketBodySchema = z.object({

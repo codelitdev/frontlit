@@ -16,6 +16,7 @@ import {
   listTickets,
   markdownTicketMessage,
   reissueTicketAccessToken,
+  setAnonymousRequesterEmail,
   takeOverTicket,
   textTicketMessage,
   ticketMessageText,
@@ -138,6 +139,37 @@ describe("help-desk ticket lifecycle", () => {
         sourcePath: "/help",
       },
     });
+  });
+
+  it("gives an anonymous chat its requester's email and syncs the contact", async () => {
+    const { ticket } = await createTicket({
+      teamId,
+      subject: "Can I pay by bank transfer?",
+      message: "Can I pay by bank transfer?",
+      requesterEmail: null,
+      source: "chatbot",
+    });
+    expect(
+      await setAnonymousRequesterEmail(teamId, ticket, "visitor@example.com"),
+    ).toBe(true);
+    const updated = await getTicketByTicketId(teamId, ticket.ticketId);
+    expect(updated?.requesterEmail).toBe("visitor@example.com");
+    const jobs = await db.query.outboxJobs.findMany({
+      where: eq(outboxJobs.teamId, teamId),
+    });
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({
+      type: "contact_sync",
+      payload: { email: "visitor@example.com", ticketId: ticket.id },
+    });
+
+    // A requester already known stays.
+    expect(
+      await setAnonymousRequesterEmail(teamId, updated!, "someone@example.com"),
+    ).toBe(false);
+    expect((await getTicketByTicketId(teamId, ticket.ticketId))?.requesterEmail).toBe(
+      "visitor@example.com",
+    );
   });
 
   it("supports workspace list/get/status update with team isolation", async () => {

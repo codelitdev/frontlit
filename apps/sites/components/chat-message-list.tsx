@@ -257,6 +257,7 @@ export function ChatMessageList({
   onOpenDoc,
   siteOrigin,
   welcome,
+  after,
   className = "",
 }: {
   messages: ChatMessage[];
@@ -273,6 +274,8 @@ export function ChatMessageList({
   siteOrigin?: string;
   /** Shown on a new conversation in place of the greeting. */
   welcome?: ReactNode;
+  /** Shown after the messages, such as the email card. */
+  after?: ReactNode;
   className?: string;
 }) {
   const theme = useSiteThemeStyle();
@@ -346,6 +349,8 @@ export function ChatMessageList({
           />
         );
       })}
+
+      {after}
 
       {isSending && (
         <div className="flex items-center gap-2.5">
