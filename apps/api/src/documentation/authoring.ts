@@ -372,6 +372,18 @@ export async function draftReport(
       add("BROKEN_LINK", "The target documentation page does not exist.", path);
       continue;
     }
+    // From a translation, a link to a source page lands on that language's
+    // published translation when there is one; its anchor is checked there (D6).
+    if (draft.locale && doc !== draft && !doc.translationOf) {
+      const localized = rows.find(
+        (x) =>
+          x.translationOf === doc.documentId &&
+          x.locale === draft.locale &&
+          (options.candidates || x.publishedAt),
+      );
+      if (localized)
+        doc = localized.documentId === options.documentId ? draft : localized;
+    }
     if (
       target.hash &&
       !extractDocsHeadings(doc.draftContent ?? doc.content).some(

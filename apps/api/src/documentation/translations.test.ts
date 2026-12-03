@@ -285,4 +285,27 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     // A language that isn't enabled has no docs area.
     expect(await readLocalizedDocumentation(teamId, undefined, "es")).toBeNull();
   });
+
+  it("checks a translation's link anchors on the page the link lands on (D6)", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const other = (await saveDocumentation(teamId, null, {
+      title: "Inbox",
+      slug: "inbox",
+      markdown: "Text.\n",
+    }))!;
+    // The French page translates the heading without keeping its anchor.
+    const fr = (await translate(s.documentId, { markdown: "## Configurer\n" }))!;
+    const frInbox = (await saveDocumentation(teamId, null, {
+      title: "Boîte",
+      translationOf: other.documentId,
+      locale: "fr",
+      markdown: "Voir [début](/docs/getting-started#set-up-email).\n",
+    }))!;
+    const failed = await publish([s, other, fr, frInbox]);
+    expect(failed?.status).toBe("failed");
+    expect(failed?.diagnostics.map((d: any) => d.code)).toEqual(["BROKEN_ANCHOR"]);
+    // Without a French page the link lands on the English one, which has it.
+    expect((await publish([s, other, frInbox]))?.status).toBe("active");
+  });
 });
