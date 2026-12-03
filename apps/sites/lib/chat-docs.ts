@@ -3,6 +3,7 @@
  * §5.2). Kept free of React so they can be unit-tested.
  */
 import type { DocsCollection } from "@/lib/docs-tree";
+import type { ChatSource } from "@/lib/use-visitor-chat";
 
 /** One docs Section in the widget's navigation: just what the list shows. */
 export type ChatDocsSection = {
@@ -108,4 +109,10 @@ export function docsLinkTarget(
 export function siteOriginFor(canonicalHost: string, embedOrigin: string): string {
   const embed = new URL(embedOrigin);
   return `${embed.protocol}//${canonicalHost}${embed.port ? `:${embed.port}` : ""}`;
+}
+
+/** Whether an AI answer's citation is a docs page the widget can show in its
+ * Docs tab. Web sources (with a `url`) and other kinds open in a new tab. */
+export function opensInDocsTab(source: Pick<ChatSource, "url" | "kind">): boolean {
+  return !source.url && (source.kind ?? "doc") === "doc";
 }

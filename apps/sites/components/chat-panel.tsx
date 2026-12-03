@@ -276,6 +276,10 @@ export function ChatPanel({
     setSheetPinned(true);
     void sendMessage(question);
   };
+  const openDocFromChat = (slug: string, anchor: string | null) => {
+    setDocsPage({ slug, anchor, from: "chat" });
+    setTab(1);
+  };
   const closeDocsPage = () => {
     if (docsPage?.from === "chat") setTab(0);
     setDocsPage(null);
@@ -458,6 +462,8 @@ export function ChatPanel({
                   bottomRef={bottomRef}
                   onListScroll={onListScroll}
                   onRate={chat.rateMessage}
+                  onOpenDoc={hasDocs ? openDocFromChat : undefined}
+                  siteOrigin={siteOrigin}
                   className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
                 />,
               )}
@@ -600,6 +606,8 @@ export function ChatPanel({
               bottomRef={bottomRef}
               onListScroll={onListScroll}
               onRate={chat.rateMessage}
+              onOpenDoc={hasDocs ? openDocFromChat : undefined}
+              siteOrigin={siteOrigin}
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-background px-4 py-4"
             />
 
