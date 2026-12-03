@@ -426,6 +426,18 @@ async function prepareTranslation(
   patch: any,
 ) {
   const { translationOf, locale: requested, markCurrent } = patch;
+  const pinHeadingIds = (content: any) => {
+    if (!content) return content;
+    const ids = extractDocsHeadings(content).map((h) => h.id);
+    let next = 0;
+    const walk = (node: any): any =>
+      node.type === "heading"
+        ? { ...node, attrs: { ...node.attrs, id: ids[next++] } }
+        : node.content
+          ? { ...node, content: node.content.map(walk) }
+          : node;
+    return walk(content);
+  };
   delete patch.translationOf;
   delete patch.locale;
   delete patch.markCurrent;
@@ -488,9 +500,12 @@ async function prepareTranslation(
           "Add translations of Git-owned docs as files in the repository.",
         ),
       ]);
-    // The body starts as a copy of the source (rule 3).
+    // The body starts as a copy of the source (rule 3), with each heading's
+    // anchor pinned as `{#id}` so translating the text keeps links working.
     if (patch.content === undefined)
-      patch.content = source.publishedAt ? source.content : source.draftContent;
+      patch.content = pinHeadingIds(
+        source.publishedAt ? source.content : source.draftContent,
+      );
     result = { ...result, source, locale };
   }
   // A translation uses its source's route unless it sets its own slug (D3).

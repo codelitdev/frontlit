@@ -88,7 +88,8 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     await enable(["fr"]);
     const fr = (await translate(s.documentId))!;
     expect(fr).toMatchObject({ locale: "fr", translationOf: s.documentId });
-    expect(fr.draftMarkdown).toContain("## Set up email");
+    // Headings keep their anchors when translated.
+    expect(fr.draftMarkdown).toContain("## Set up email {#set-up-email}");
     const again = await translate(s.documentId).catch((e) => e);
     expect(again.diagnostics[0]).toMatchObject({
       code: "TRANSLATION_EXISTS",
