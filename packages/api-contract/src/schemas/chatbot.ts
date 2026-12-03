@@ -31,6 +31,16 @@ export const DEFAULT_CHATBOT_WIDGET_STYLE: ChatbotWidgetStyle =
 /** Partial style patch accepted on update — missing keys keep previous values. */
 export const chatbotWidgetStylePatchSchema = chatbotWidgetStyleSchema.partial();
 
+/** At most this many starter questions, each at most this long. */
+export const MAX_STARTER_QUESTIONS = 3;
+export const MAX_STARTER_QUESTION_LENGTH = 120;
+
+/** Questions the team wrote for a new conversation. Blank entries (an empty
+ * input on the settings page) are allowed here and dropped on save. */
+export const starterQuestionsInputSchema = z
+  .array(z.string().trim().max(MAX_STARTER_QUESTION_LENGTH))
+  .max(MAX_STARTER_QUESTIONS);
+
 export const chatbotSettingsSchema = z.object({
   enabled: z.boolean(),
   name: z.string(),
@@ -43,6 +53,8 @@ export const chatbotSettingsSchema = z.object({
   variant: chatbotWidgetVariantSchema,
   /** Style knobs for the selected variant. */
   widgetStyle: chatbotWidgetStyleSchema,
+  /** Shown as buttons on a new conversation; clicking one sends it. */
+  starterQuestions: z.array(z.string()),
   /** What the embed snippet needs (docs/embedded-support.md §6.3): the
    * team's public ID and this environment's widget host. Read-only. */
   embed: z.object({ teamId: z.string(), origin: z.string() }).optional(),
@@ -59,6 +71,7 @@ export const updateChatbotSettingsBodySchema = z.object({
   escalationEnabled: z.boolean().optional(),
   variant: chatbotWidgetVariantSchema.optional(),
   widgetStyle: chatbotWidgetStylePatchSchema.optional(),
+  starterQuestions: starterQuestionsInputSchema.optional(),
 });
 
 export const chatSourceSchema = z.object({
@@ -84,6 +97,7 @@ export const publicChatbotSettingsSchema = z.object({
   accentColor: z.string().nullable(),
   variant: chatbotWidgetVariantSchema,
   widgetStyle: chatbotWidgetStyleSchema,
+  starterQuestions: z.array(z.string()),
 });
 
 export const chatRequestBodySchema = z

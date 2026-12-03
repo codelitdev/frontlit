@@ -213,6 +213,7 @@ export function ChatPanel({
   docsNav = [],
   siteOrigin = "",
   siteHosts = [],
+  starterQuestions = [],
 }: {
   apiBaseUrl: string;
   teamId: string;
@@ -231,6 +232,8 @@ export function ChatPanel({
   /** The team site's origin and hosts, for docs links. */
   siteOrigin?: string;
   siteHosts?: string[];
+  /** Questions the team wrote, offered on a new conversation. */
+  starterQuestions?: string[];
 }) {
   const theme = useMemo(
     () => resolveSiteTheme(themeId, themeStyle),
@@ -276,6 +279,8 @@ export function ChatPanel({
     setSheetPinned(true);
     void sendMessage(question);
   };
+  // Only on a new conversation, and not while a stored one is loading.
+  const offeredQuestions = hasThread || isHydrating ? [] : starterQuestions;
   const openDocFromChat = (slug: string, anchor: string | null) => {
     setDocsPage({ slug, anchor, from: "chat" });
     setTab(1);
@@ -464,6 +469,8 @@ export function ChatPanel({
                   onRate={chat.rateMessage}
                   onOpenDoc={hasDocs ? openDocFromChat : undefined}
                   siteOrigin={siteOrigin}
+                  starterQuestions={offeredQuestions}
+                  onStarterQuestion={askAi}
                   className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
                 />,
               )}
@@ -608,6 +615,8 @@ export function ChatPanel({
               onRate={chat.rateMessage}
               onOpenDoc={hasDocs ? openDocFromChat : undefined}
               siteOrigin={siteOrigin}
+              starterQuestions={offeredQuestions}
+              onStarterQuestion={askAi}
               className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-background px-4 py-4"
             />
 

@@ -4,7 +4,11 @@ import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 
 import { db as testDb } from "../db/client";
-import { getChatbotSettings, updateChatbotSettings } from "./queries";
+import {
+  getChatbotSettings,
+  normalizeStarterQuestions,
+  updateChatbotSettings,
+} from "./queries";
 
 describe("chatbot settings", () => {
   const db = testDb as unknown as TestDb;
@@ -22,6 +26,30 @@ describe("chatbot settings", () => {
     expect(settings.variant).toBe("bubble");
     expect(settings.widgetStyle.bubbleShape).toBe("circle");
     expect(settings.widgetStyle.bubbleIcon).toBe("chat");
+  });
+
+  it("starts with no starter questions", async () => {
+    expect((await getChatbotSettings(teamId)).starterQuestions).toEqual([]);
+  });
+
+  it("saves starter questions trimmed, without blanks", async () => {
+    const updated = await updateChatbotSettings(teamId, {
+      starterQuestions: [
+        "  How do I change my plan? ",
+        "",
+        "   ",
+        "Can I get a refund?",
+      ],
+    });
+    expect(updated.starterQuestions).toEqual([
+      "How do I change my plan?",
+      "Can I get a refund?",
+    ]);
+    // Leaving the field out keeps them; an empty list clears them.
+    const kept = await updateChatbotSettings(teamId, { name: "Helper" });
+    expect(kept.starterQuestions).toHaveLength(2);
+    const cleared = await updateChatbotSettings(teamId, { starterQuestions: [] });
+    expect(cleared.starterQuestions).toEqual([]);
   });
 
   it("is idempotent: reading twice returns the same row", async () => {
@@ -65,5 +93,17 @@ describe("chatbot settings", () => {
       accentColor: null,
     });
     expect(cleared.accentColor).toBeNull();
+  });
+});
+
+describe("normalizeStarterQuestions", () => {
+  it("keeps at most three questions of at most 120 characters", () => {
+    expect(normalizeStarterQuestions(["a", "b", "c", "d"])).toEqual(["a", "b", "c"]);
+    expect(normalizeStarterQuestions(["x".repeat(130)])[0]).toHaveLength(120);
+  });
+
+  it("ignores anything that isn't a list of strings", () => {
+    expect(normalizeStarterQuestions(null)).toEqual([]);
+    expect(normalizeStarterQuestions(["ok", 3, null])).toEqual(["ok"]);
   });
 });

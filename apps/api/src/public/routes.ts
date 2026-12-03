@@ -521,8 +521,15 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
-      const { enabled, name, greeting, accentColor, variant, widgetStyle } =
-        await getChatbotSettings(team.id);
+      const {
+        enabled,
+        name,
+        greeting,
+        accentColor,
+        variant,
+        widgetStyle,
+        starterQuestions,
+      } = await getChatbotSettings(team.id);
       return {
         status: 200,
         body: {
@@ -532,6 +539,7 @@ const impl = s.router(contract.public, {
           accentColor,
           variant,
           widgetStyle,
+          starterQuestions,
         },
       };
     },

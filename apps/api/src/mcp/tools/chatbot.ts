@@ -4,6 +4,7 @@ import {
   chatbotSettingsSchema,
   chatbotWidgetStylePatchSchema,
   chatbotWidgetVariantSchema,
+  starterQuestionsInputSchema,
 } from "@frontlit/api-contract";
 import { getChatbotSettings, updateChatbotSettings } from "../../chatbot/queries";
 import { AUTH_ERROR, INTERNAL_ERROR, jsonResult } from "./responses";
@@ -42,7 +43,7 @@ export function registerChatbotTools(server: McpToolRegistrar): void {
     "update_chatbot_settings",
     {
       description:
-        "Updates the current team's chatbot settings (enabled, name, greeting, accent, escalation, launcher variant/styles).",
+        "Updates the current team's chatbot settings (enabled, name, greeting, accent, escalation, launcher variant/styles, up to three starter questions).",
       inputSchema: {
         enabled: z.boolean().optional(),
         name: z.string().optional(),
@@ -51,6 +52,7 @@ export function registerChatbotTools(server: McpToolRegistrar): void {
         escalationEnabled: z.boolean().optional(),
         variant: chatbotWidgetVariantSchema.optional(),
         widgetStyle: chatbotWidgetStylePatchSchema.optional(),
+        starterQuestions: starterQuestionsInputSchema.optional(),
       },
       outputSchema: chatbotSettingsSchema,
       annotations: {
