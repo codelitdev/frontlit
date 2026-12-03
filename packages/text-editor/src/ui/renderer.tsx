@@ -203,7 +203,7 @@ export function ContentRenderer({
           const level = node?.attrs?.level ?? 1;
           const id = unique
             ? headingIds.get(node)
-            : createId(extractTextFromNode(node));
+            : (node.attrs?.id ?? createId(extractTextFromNode(node)));
           if (!theme) {
             const Tag = `h${level}` as React.ElementType;
             return <Tag id={id}>{children}</Tag>;

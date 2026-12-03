@@ -26,6 +26,7 @@ import type {
 import { requireContent } from "./validate";
 import { isSafeUrl } from "./urls";
 import { checkUrlAttr } from "./url-check";
+import { HEADING_ID_SUFFIX } from "./headings";
 
 /** Rich blocks are MDX-style JSX tags. Only the tag syntax is enabled: braces in prose stay text. */
 function jsxTags(this: Processor) {
@@ -461,13 +462,27 @@ export function parseMarkdown(
             `Heading level ${node.depth} is not allowed here.`,
             CODES.blockNotAllowed,
           );
-        return [
-          {
-            type: "heading",
-            attrs: { level: node.depth },
-            content: inline(node.children),
-          },
-        ];
+        {
+          // `## Title {#id}` sets an explicit anchor, as in Docusaurus, Hugo and MkDocs.
+          const content = inline(node.children);
+          const last = content.at(-1);
+          const match =
+            last?.type === "text" && !last.marks?.length
+              ? HEADING_ID_SUFFIX.exec(last.text ?? "")
+              : null;
+          if (match) {
+            const rest = last!.text!.slice(0, match.index);
+            if (rest) last!.text = rest;
+            else content.pop();
+          }
+          return [
+            {
+              type: "heading",
+              attrs: { level: node.depth, ...(match ? { id: match[1] } : {}) },
+              content,
+            },
+          ];
+        }
       case "blockquote":
         need(node, "blockquote", "Quotes");
         return [{ type: "blockquote", content: node.children.flatMap(block) }];
@@ -724,7 +739,12 @@ export function serializeMarkdown(profile: Profile, input: unknown): string {
         return {
           type: "heading",
           depth: node.attrs!.level,
-          children: toInline(children),
+          children: [
+            ...toInline(children),
+            ...(node.attrs?.id
+              ? [{ type: "text" as const, value: ` {#${node.attrs.id}}` }]
+              : []),
+          ],
         };
       case "horizontalRule":
         return { type: "thematicBreak" };

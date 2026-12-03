@@ -1,6 +1,10 @@
 import type { TextEditorContentRow } from "../db/schema";
 import { slugify } from "../utils/slug";
-import { createHeadingIdGenerator, docsNodeText } from "@frontlit/text-editor/headings";
+import {
+  createHeadingIdGenerator,
+  docsNodeText,
+  headingExplicitId,
+} from "@frontlit/text-editor/headings";
 
 export interface DocChunk {
   heading: string | null;
@@ -127,7 +131,7 @@ export function extractChunks(
       // headings ("Fixed", "Added") are not linkable on their own.
       anchor =
         kind === "doc"
-          ? nextHeadingId(text)
+          ? nextHeadingId(text, headingExplicitId(node))
           : kind === "changelog"
             ? null
             : slugify(text);

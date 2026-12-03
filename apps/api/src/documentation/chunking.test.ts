@@ -36,6 +36,21 @@ describe("extractChunks", () => {
     expect(chunks[0].content).toContain("Then run init.");
   });
 
+  it("uses an explicit heading ID as the anchor", () => {
+    const chunks = extractChunks({
+      type: "doc",
+      content: [
+        {
+          type: "heading",
+          attrs: { level: 2, id: "set-up-email" },
+          content: [{ type: "text", text: "Configurer l'e-mail" }],
+        },
+        paragraph("Ouvrez les réglages."),
+      ],
+    } as TextEditorContentRow);
+    expect(chunks[0].anchor).toBe("set-up-email");
+  });
+
   it("starts a new chunk at each heading", () => {
     const content: TextEditorContentRow = {
       type: "doc",
