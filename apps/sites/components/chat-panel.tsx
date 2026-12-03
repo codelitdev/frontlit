@@ -11,7 +11,10 @@ import {
   siteThemeStyleTag,
 } from "@/lib/site-theme";
 import { SiteThemeProvider, useSiteThemeStyle } from "@/lib/site-theme-context";
-import { Button } from "@frontlit/page-builder/primitives/server";
+import { Button, Tabs } from "@frontlit/page-builder/primitives/server";
+import { BookOpen, MessageCircle } from "lucide-react";
+import { ChatDocsView, type DocsPageRef } from "@/components/chat-docs-view";
+import type { ChatDocsSection } from "@/lib/chat-docs";
 
 /** Asks the embed loader (apps/sites/embed/chat.ts) to close the panel. It
  * hides the iframe, which keeps polling so a reply can mark the launcher. */
@@ -207,6 +210,9 @@ export function ChatPanel({
   placeholder = "Ask a question…",
   inputRadius = "full",
   inputWidth = "md",
+  docsNav = [],
+  siteOrigin = "",
+  siteHosts = [],
 }: {
   apiBaseUrl: string;
   teamId: string;
@@ -219,6 +225,12 @@ export function ChatPanel({
   placeholder?: string;
   inputRadius?: "none" | "sm" | "md" | "lg" | "full";
   inputWidth?: "sm" | "md" | "lg";
+  /** The team's docs navigation. Empty when it has no published docs, and
+   * then the widget shows no tabs (docs/chat-widget-docs.md §4). */
+  docsNav?: ChatDocsSection[];
+  /** The team site's origin and hosts, for docs links. */
+  siteOrigin?: string;
+  siteHosts?: string[];
 }) {
   const theme = useMemo(
     () => resolveSiteTheme(themeId, themeStyle),
@@ -252,6 +264,22 @@ export function ChatPanel({
     attachFiles,
     removePendingFile,
   } = chat;
+
+  const hasDocs = docsNav.length > 0;
+  /** 0 = Chat, 1 = Docs. Each tab keeps its place while the other shows. */
+  const [tab, setTab] = useState(0);
+  const [docsQuery, setDocsQuery] = useState("");
+  const [docsPage, setDocsPage] = useState<DocsPageRef | null>(null);
+
+  const askAi = (question: string) => {
+    setTab(0);
+    setSheetPinned(true);
+    void sendMessage(question);
+  };
+  const closeDocsPage = () => {
+    if (docsPage?.from === "chat") setTab(0);
+    setDocsPage(null);
+  };
 
   const [focused, setFocused] = useState(false);
   /** Docked sheet stays open after first engagement until Escape / blur-away. */
@@ -296,6 +324,7 @@ export function ChatPanel({
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setSheetPinned(true);
+    setTab(0);
     void sendMessage();
   };
 
@@ -303,9 +332,61 @@ export function ChatPanel({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       setSheetPinned(true);
+      setTab(0);
       void sendMessage();
     }
   };
+
+  /** Chat and Docs tabs around the given chat content, or just the chat for
+   * a team without published docs. */
+  const withDocsTab = (chatContent: React.ReactNode) =>
+    hasDocs ? (
+      <Tabs
+        theme={theme.theme}
+        label="Help"
+        value={tab}
+        onValueChange={setTab}
+        className="min-h-0 flex-1 gap-0"
+        listClassName="shrink-0 px-3"
+        panelClassName="flex min-h-0 flex-1 flex-col"
+        items={[
+          {
+            label: (
+              <span className="flex items-center gap-1.5">
+                <MessageCircle aria-hidden className="h-4 w-4" />
+                Chat
+              </span>
+            ),
+            content: chatContent,
+          },
+          {
+            label: (
+              <span className="flex items-center gap-1.5">
+                <BookOpen aria-hidden className="h-4 w-4" />
+                Docs
+              </span>
+            ),
+            content: (
+              <ChatDocsView
+                apiBaseUrl={apiBaseUrl}
+                teamId={teamId}
+                nav={docsNav}
+                siteOrigin={siteOrigin}
+                siteHosts={siteHosts}
+                query={docsQuery}
+                onQueryChange={setDocsQuery}
+                page={docsPage}
+                onOpenPage={setDocsPage}
+                onBack={closeDocsPage}
+                onAskAi={askAi}
+              />
+            ),
+          },
+        ]}
+      />
+    ) : (
+      chatContent
+    );
 
   const radiusPx =
     inputRadius === "none"
@@ -368,16 +449,18 @@ export function ChatPanel({
                   </button>
                 </div>
               </header>
-              <ChatMessageList
-                messages={messages}
-                isSending={isSending}
-                color={color}
-                listRef={listRef}
-                bottomRef={bottomRef}
-                onListScroll={onListScroll}
-                onRate={chat.rateMessage}
-                className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
-              />
+              {withDocsTab(
+                <ChatMessageList
+                  messages={messages}
+                  isSending={isSending}
+                  color={color}
+                  listRef={listRef}
+                  bottomRef={bottomRef}
+                  onListScroll={onListScroll}
+                  onRate={chat.rateMessage}
+                  className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3"
+                />,
+              )}
             </div>
           )}
 
@@ -507,86 +590,90 @@ export function ChatPanel({
           </div>
         </header>
 
-        <ChatMessageList
-          messages={messages}
-          isSending={isSending}
-          color={color}
-          listRef={listRef}
-          bottomRef={bottomRef}
-          onListScroll={onListScroll}
-          onRate={chat.rateMessage}
-          className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-background px-4 py-4"
-        />
+        {withDocsTab(
+          <div className="flex min-h-0 flex-1 flex-col">
+            <ChatMessageList
+              messages={messages}
+              isSending={isSending}
+              color={color}
+              listRef={listRef}
+              bottomRef={bottomRef}
+              onListScroll={onListScroll}
+              onRate={chat.rateMessage}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain bg-background px-4 py-4"
+            />
 
-        <form
-          onSubmit={onSubmit}
-          className="shrink-0 border-t border-border bg-card p-3"
-        >
-          <PendingFileChips
-            files={pendingFiles}
-            onRemove={removePendingFile}
-            border={palette.border}
-            muted={palette.muted}
-            foreground={palette.foreground}
-            mutedForeground={palette.mutedForeground}
-          />
-          <div className="flex items-end gap-2">
-            <AttachControl
-              attaching={attaching}
-              disabled={isSending || attaching}
-              accent={color}
-              border={palette.border}
-              muted={palette.muted}
-              mutedForeground={palette.mutedForeground}
-              card={palette.card}
-              onFiles={(files) => void attachFiles(files)}
-              className="h-10 w-10 rounded-xl"
-            />
-            <textarea
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={onKeyDown}
-              placeholder={placeholder}
-              rows={1}
-              disabled={isSending}
-              enterKeyHint="send"
-              aria-label="Message"
-              className="max-h-[120px] min-h-[40px] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-5 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-60"
-            />
-            <button
-              type="submit"
-              disabled={!canSend}
-              aria-label="Send message"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-primary-foreground shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-40"
-              style={{ backgroundColor: color }}
+            <form
+              onSubmit={onSubmit}
+              className="shrink-0 border-t border-border bg-card p-3"
             >
-              {isSending ? (
-                <SpinnerIcon
-                  className="h-4 w-4 animate-spin"
-                  color={palette.primaryForeground}
+              <PendingFileChips
+                files={pendingFiles}
+                onRemove={removePendingFile}
+                border={palette.border}
+                muted={palette.muted}
+                foreground={palette.foreground}
+                mutedForeground={palette.mutedForeground}
+              />
+              <div className="flex items-end gap-2">
+                <AttachControl
+                  attaching={attaching}
+                  disabled={isSending || attaching}
+                  accent={color}
+                  border={palette.border}
+                  muted={palette.muted}
+                  mutedForeground={palette.mutedForeground}
+                  card={palette.card}
+                  onFiles={(files) => void attachFiles(files)}
+                  className="h-10 w-10 rounded-xl"
                 />
-              ) : (
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="currentColor"
-                  className="h-4 w-4 translate-x-px"
-                  aria-hidden
+                <textarea
+                  ref={inputRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={onKeyDown}
+                  placeholder={placeholder}
+                  rows={1}
+                  disabled={isSending}
+                  enterKeyHint="send"
+                  aria-label="Message"
+                  className="max-h-[120px] min-h-[40px] flex-1 resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-sm leading-5 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-ring focus:ring-2 focus:ring-ring/30 disabled:opacity-60"
+                />
+                <button
+                  type="submit"
+                  disabled={!canSend}
+                  aria-label="Send message"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-primary-foreground shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:opacity-40"
+                  style={{ backgroundColor: color }}
                 >
-                  <path d="M3.4 20.6 21 12 3.4 3.4 3 10l12 2-12 2z" />
-                </svg>
-              )}
-            </button>
-          </div>
-          {/* Keyboard shortcuts mean nothing on a touch keyboard. */}
-          <p className="mt-1.5 px-0.5 text-[11px] text-muted-foreground pointer-coarse:hidden">
-            <kbd className="rounded border border-border bg-muted px-1">Enter</kbd> to
-            send ·{" "}
-            <kbd className="rounded border border-border bg-muted px-1">Shift</kbd>+
-            <kbd className="rounded border border-border bg-muted px-1">Enter</kbd> for
-            new line
-          </p>
-        </form>
+                  {isSending ? (
+                    <SpinnerIcon
+                      className="h-4 w-4 animate-spin"
+                      color={palette.primaryForeground}
+                    />
+                  ) : (
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      className="h-4 w-4 translate-x-px"
+                      aria-hidden
+                    >
+                      <path d="M3.4 20.6 21 12 3.4 3.4 3 10l12 2-12 2z" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+              {/* Keyboard shortcuts mean nothing on a touch keyboard. */}
+              <p className="mt-1.5 px-0.5 text-[11px] text-muted-foreground pointer-coarse:hidden">
+                <kbd className="rounded border border-border bg-muted px-1">Enter</kbd>{" "}
+                to send ·{" "}
+                <kbd className="rounded border border-border bg-muted px-1">Shift</kbd>+
+                <kbd className="rounded border border-border bg-muted px-1">Enter</kbd>{" "}
+                for new line
+              </p>
+            </form>
+          </div>,
+        )}
       </div>
     </SiteThemeProvider>
   );

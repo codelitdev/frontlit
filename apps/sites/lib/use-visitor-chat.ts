@@ -463,9 +463,14 @@ export function useVisitorChat({
     };
   }, [apiBaseUrl, conversation, loadConversation, teamId]);
 
-  const sendMessage = async () => {
-    const question = input.trim();
-    if ((!question && pendingFiles.length === 0) || isSending || attaching) return;
+  /** Sends what's in the composer, or `text` when given (a starter question,
+   * or "Ask AI about …" from the Docs tab). `text` leaves the composer and
+   * any pending files alone. */
+  const sendMessage = async (text?: string) => {
+    const direct = text !== undefined;
+    const question = (direct ? text : input).trim();
+    const files = direct ? [] : pendingFiles;
+    if ((!question && files.length === 0) || isSending || attaching) return;
     if (sessionExpired) return;
 
     const userMessage: ChatMessage = {
@@ -476,11 +481,10 @@ export function useVisitorChat({
     };
     stickToBottomRef.current = true;
     setMessages((prev) => [...prev, userMessage]);
-    setInput("");
     setIsSending(true);
-
-    if (inputRef.current) {
-      inputRef.current.style.height = "auto";
+    if (!direct) {
+      setInput("");
+      if (inputRef.current) inputRef.current.style.height = "auto";
     }
 
     let latest = conversation;
@@ -490,7 +494,7 @@ export function useVisitorChat({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           message: question,
-          attachmentIds: pendingFiles.map((file) => file.attachmentId),
+          attachmentIds: files.map((file) => file.attachmentId),
           ...(conversation
             ? {
                 conversationId: conversation.id,
@@ -521,7 +525,7 @@ export function useVisitorChat({
       };
       latest = nextConversation;
       rememberConversation(nextConversation);
-      setPendingFiles([]);
+      if (!direct) setPendingFiles([]);
       if (body.answer) {
         setMessages((prev) => [
           ...prev,

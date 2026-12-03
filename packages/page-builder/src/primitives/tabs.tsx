@@ -14,8 +14,16 @@ export interface TabsProps {
   /** Accessible name of the tab list. */
   label: string;
   defaultIndex?: number;
+  /** Controlled active tab. With it, the caller owns the state and hears
+   * about changes through `onValueChange`. */
+  value?: number;
+  onValueChange?: (index: number) => void;
   theme?: ThemeStyle;
   className?: string;
+  /** Extra classes for the tab list and for each panel (e.g. to make the
+   * panels fill a fixed-height container). */
+  listClassName?: string;
+  panelClassName?: string;
 }
 
 /**
@@ -23,10 +31,25 @@ export interface TabsProps {
  * panel is rendered, inactive ones `hidden`, so server-rendered content is
  * in the HTML before hydration.
  */
-export function Tabs({ items, label, defaultIndex = 0, theme, className }: TabsProps) {
-  const [active, setActive] = React.useState(
+export function Tabs({
+  items,
+  label,
+  defaultIndex = 0,
+  value,
+  onValueChange,
+  theme,
+  className,
+  listClassName,
+  panelClassName,
+}: TabsProps) {
+  const [uncontrolled, setUncontrolled] = React.useState(
     Math.min(Math.max(defaultIndex, 0), Math.max(items.length - 1, 0)),
   );
+  const active = value ?? uncontrolled;
+  const setActive = (index: number) => {
+    if (value === undefined) setUncontrolled(index);
+    onValueChange?.(index);
+  };
   const id = React.useId();
   const tabs = React.useRef<(HTMLButtonElement | null)[]>([]);
   const typography = theme?.typography?.text2;
@@ -42,7 +65,10 @@ export function Tabs({ items, label, defaultIndex = 0, theme, className }: TabsP
       <div
         role="tablist"
         aria-label={label}
-        className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-border [scrollbar-width:none]"
+        className={cn(
+          "flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden border-b border-border [scrollbar-width:none]",
+          listClassName,
+        )}
         onKeyDown={(event) => {
           if (event.key === "ArrowRight") select(active + 1);
           else if (event.key === "ArrowLeft") select(active - 1);
@@ -86,7 +112,7 @@ export function Tabs({ items, label, defaultIndex = 0, theme, className }: TabsP
           id={`${id}-panel-${index}`}
           aria-labelledby={`${id}-tab-${index}`}
           hidden={index !== active}
-          className="min-w-0"
+          className={cn("min-w-0", panelClassName)}
         >
           {item.content}
         </div>
