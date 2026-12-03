@@ -15,7 +15,7 @@ It takes three pieces:
 2. The chat snippet in **your frontend**.
 3. A button that opens the chat with the session.
 
-The chatbot must be turned on for your team (**Settings → Chatbot**).
+The chatbot must be turned on for your team (**Website → Chatbot**).
 
 ## 1. Create a support sessions API key
 
@@ -90,7 +90,7 @@ Your team ID is on the **Teams** page. `launcher: false` hides the floating
 chat bubble, because your own button opens the chat. Leave it out to show the
 bubble as well.
 
-The loader is about 2 KB and loads nothing else until the chat is opened.
+The loader is about 3 KB and loads nothing else until the chat is opened.
 
 ## 4. Open the chat from your button
 
@@ -112,8 +112,13 @@ loading are queued and run in order.
 ## Who answers
 
 Your assistant replies first, using your published docs. The user can skip
-it at any time: **Talk to a human** sits in the chat header from their first
-message and hands the conversation straight to your team.
+it at any time: **Talk to a person**, under the message box, hands the
+conversation straight to your team.
+
+On your public website, where visitors aren't signed in, the chat first asks
+for an email so your team can reply there too. Visitors can leave it blank.
+In-app support chats skip this step, because you already sent who the user
+is.
 
 When `context` includes an `error`, the assistant treats the chat as a likely
 bug. If your docs explain the error, for example a file size limit, it says
@@ -121,6 +126,45 @@ so and asks for anything that's missing. If they don't, it hands the
 conversation to your team instead of guessing, and the ticket shows **The app
 reported an error the docs don't explain**. Either way, the assistant uses
 the page, error and request ID you sent, so it doesn't ask the user for them.
+
+## Docs and starter questions
+
+The chat is also a small help center. Both features work in in-app support
+chats and in the chat on your website.
+
+**Docs tab.** When your team has published docs, the chat shows two tabs:
+**Chat** and **Docs**. The Docs tab has the same sections and pages as your
+docs site, with search at the top. Above the search results, **Ask AI about
+"…"** sends the search to the chat instead. Pages open inside the chat, and
+**Open in new tab** opens them on your docs site. When an answer cites one of
+your docs pages, clicking the source opens it in the Docs tab, and **Back to
+chat** returns to the conversation. There's nothing to set up: the tab
+appears as soon as you publish docs, and a team without published docs gets
+no tabs.
+
+**Starter questions.** Under **Website → Chatbot**, add up to three
+questions (120 characters each), such as *How do I change my plan?* They
+show as buttons when someone opens a new conversation. Clicking one asks it.
+They don't show once the conversation has started.
+
+## Use the chat as your Help menu
+
+Many products have a **Help** button that leads to docs, a contact form, or
+both. The chat can be that button:
+
+1. Add the snippet with `launcher: false` (see [step 3](#3-add-the-chat-snippet)).
+2. Point your Help button at `FrontLit.open()`, or at `contactSupport()` from
+   [step 4](#4-open-the-chat-from-your-button) for signed-in users.
+3. Publish your docs and add a few starter questions.
+
+Users can then browse or search your docs, ask the assistant, or reach your
+team, all from one place. If you'd rather keep the floating bubble, pick the
+**Help** icon (a question mark) under **Website → Chatbot** so it looks
+like a Help button.
+
+The chat follows your site theme: its corners and font match your site, and
+it switches to dark mode with the user's system setting when your theme has
+dark colours.
 
 ## Reply alerts
 
