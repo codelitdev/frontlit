@@ -1,6 +1,6 @@
 # Site Internationalization (pages i18n) — Proposal
 
-Status: draft PRD for review, 2026-12-03. Not implemented. The open questions in §7 need answers before implementation.  
+Status: PRD, 2026-12-03. Not implemented. Product decisions are settled (§7); ready for implementation.  
 Scope: Let a team publish its whole public site, meaning builder pages plus the shared header and footer, in more than one language. Add one site-wide language switcher in the footer.  
 Related: [`docs-i18n.md`](docs-i18n.md) (docs translations, which this extends; D3 and D8 there anticipated localizing pages, the header and the footer later), [`site-delivery.md`](site-delivery.md) (releases, caching), [`marketing.md`](marketing.md).
 
@@ -50,7 +50,7 @@ docs header switcher is removed.
     importer rejects a docs repository whose languages differ from the
     site's, with `LOCALES_MISMATCH`.
   - With one list, a page and its docs can never disagree about which
-    languages exist. See §7 Q1 for the alternative.
+    languages exist (decided, §7 decision 1).
 - No data migration concerns: there is no production deployment yet. Move the
   columns and drop the old ones.
 
@@ -107,7 +107,8 @@ translatedFromRevisionId: text("translated_from_revision_id"),
 - **Untranslated pages** fall back to the default-language page, rendered in
   the localized header and footer.
   - Docs show a "not available in Français yet" notice. Marketing pages do
-    not, because a notice on a landing page looks broken. See §7 Q2.
+    not, because a notice on a landing page looks broken (decided, §7
+    decision 2).
   - Canonical points at the default-language URL, the page is `noindex`, and
     it is left out of hreflang and the sitemap. These match docs D4.
 - **Blog and changelog stay single-language.** `/fr/blog/…` and
@@ -227,19 +228,17 @@ page.
 | A7 | Docs on a site with fr enabled | `/fr/docs/...` unchanged in behavior, switcher now in the footer, docs settings show the site languages |
 | A8 | Remove fr | French pages and chrome leave the live site; drafts are kept |
 
-## 7. Open questions
+## 7. Product decisions (decided 2026-12-03)
 
-1. **Separate docs languages?** One site-wide list (P1) is simpler. The
-   alternative lets a team translate docs without translating marketing
-   pages, or the reverse: each area keeps its own list, and the footer
-   switcher shows their union. Untranslated areas would then fall back. P4
-   fallback already makes this mostly work, so the cost is mostly in
-   settings and Git. Recommendation: one list.
-2. **Notice on untranslated marketing pages?** P4 shows none. The docs show
-   one. Recommendation: no notice on pages, keep the docs notice.
-3. **Translated slugs for pages** (`/fr/tarifs`)? P2 says no. They could be
-   added later the way docs did it, with an own slug and a 308 from the
-   source slug.
+1. **One site-wide language list.** Docs and pages share it (P1). A team
+   that translates only its docs still gets localized chrome on every page,
+   and untranslated pages fall back (P4).
+2. **No notice on untranslated marketing pages.** They show the
+   default-language page in the localized header and footer. Docs keep their
+   "not available in … yet" notice.
+3. **No translated slugs for pages for now** (`/fr/tarifs`). A translation
+   uses its source's slug (P2). Own slugs can come later the way docs did
+   them, with a 308 from the source slug.
 
 ## 8. Out of scope
 
