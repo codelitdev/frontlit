@@ -11,6 +11,9 @@ import {
   Button,
   Caption,
   Header4,
+  Input,
+  Label,
+  PageCard,
   Text2,
 } from "@frontlit/page-builder/primitives/server";
 import { isChimeMuted, setChimeMuted } from "@/lib/chime";
@@ -228,5 +231,75 @@ export function ChatFooter({
         <Caption theme={theme}>Powered by FrontLit</Caption>
       </a>
     </div>
+  );
+}
+
+/** Passing to a person in an anonymous chat: where can the team reply?
+ * The email is optional; without it the team replies in the chat. */
+export function ChatEmailCard({
+  name,
+  busy,
+  onSend,
+  onKeepChatting,
+}: {
+  name: string;
+  busy: boolean;
+  onSend: (email: string) => Promise<boolean>;
+  onKeepChatting: () => void;
+}) {
+  const theme = useSiteThemeStyle();
+  const [email, setEmail] = useState("");
+  const [failed, setFailed] = useState(false);
+  return (
+    <PageCard
+      theme={theme}
+      className="ml-8 border border-border bg-muted/50 p-4 shadow-none"
+    >
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={async (event) => {
+          event.preventDefault();
+          setFailed(!(await onSend(email)));
+        }}
+      >
+        <Text2 theme={theme}>
+          <strong>Want to ask the {name} team?</strong> Leave your email and
+          they&rsquo;ll reply there too.
+        </Text2>
+        <div className="flex flex-col gap-1.5">
+          <Label theme={theme} htmlFor="chat-reply-email">
+            Your email
+          </Label>
+          <Input
+            theme={theme}
+            id="chat-reply-email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </div>
+        {failed && (
+          <Caption theme={theme} role="alert" className="text-destructive">
+            Couldn&rsquo;t send. Try again.
+          </Caption>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button theme={theme} type="submit" disabled={busy}>
+            {busy ? "Sending…" : "Send to the team"}
+          </Button>
+          <Button
+            theme={theme}
+            type="button"
+            variant="outline"
+            className="border shadow-none"
+            onClick={onKeepChatting}
+          >
+            Keep chatting
+          </Button>
+        </div>
+      </form>
+    </PageCard>
   );
 }

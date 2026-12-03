@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { db } from "../db/client";
 import { authUser } from "../db/auth-schema";
 import {
@@ -475,6 +475,27 @@ export async function escalateByRequester(
     orderBy: desc(ticketMessages.createdAt),
   });
   if (latest) await notifyUnanswered(teamId, ticket.id, latest.id);
+}
+
+/**
+ * Gives an anonymous conversation its requester's email, so the team can
+ * reply by email, and links them as a contact. A ticket that already has
+ * a requester keeps it. Returns whether the email was set.
+ */
+export async function setAnonymousRequesterEmail(
+  teamId: string,
+  ticket: typeof tickets.$inferSelect,
+  email: string,
+): Promise<boolean> {
+  if (ticket.requesterEmail) return false;
+  const [updated] = await db
+    .update(tickets)
+    .set({ requesterEmail: email, updatedAt: new Date() })
+    .where(and(eq(tickets.id, ticket.id), isNull(tickets.requesterEmail)))
+    .returning();
+  if (!updated) return false;
+  await enqueueTicketContactSync(teamId, { ...updated, requesterEmail: email });
+  return true;
 }
 
 /**

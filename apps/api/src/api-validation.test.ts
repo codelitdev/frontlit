@@ -18,6 +18,7 @@ import {
   listTicketsQuerySchema,
   provisionTeamBodySchema,
   publicCreateTicketBodySchema,
+  publicEscalateTicketBodySchema,
   renameTeamBodySchema,
   resolveHostQuerySchema,
   searchDocumentationQuerySchema,
@@ -432,6 +433,16 @@ describe("API input validation schemas", () => {
       false,
     );
 
+    expect(
+      publicEscalateTicketBodySchema.parse({
+        token: "t",
+        email: " Visitor@Example.com ",
+      }),
+    ).toEqual({ token: "t", email: "visitor@example.com" });
+    expect(publicEscalateTicketBodySchema.safeParse({ token: "t" }).success).toBe(true);
+    expect(
+      publicEscalateTicketBodySchema.safeParse({ token: "t", email: "nope" }).success,
+    ).toBe(false);
     expect(
       updateChatbotSettingsBodySchema.safeParse({
         starterQuestions: ["How do I change my plan?", "", "Can I get a refund?"],

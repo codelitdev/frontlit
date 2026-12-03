@@ -154,6 +154,10 @@ export function useVisitorChat({
   /** A person has the conversation, so "Talk to a human" is no longer offered. */
   const [humanHandling, setHumanHandling] = useState(false);
   const [escalating, setEscalating] = useState(false);
+  /** The email card for passing to a person is open (anonymous chats). */
+  const [askingEmail, setAskingEmail] = useState(false);
+  /** The email an anonymous visitor left for the team's reply. */
+  const [replyEmail, setReplyEmail] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
 
   /** Remembers the conversation: localStorage for anonymous chats, memory
@@ -530,6 +534,10 @@ export function useVisitorChat({
       latest = nextConversation;
       rememberConversation(nextConversation);
       if (!direct) setPendingFiles([]);
+      const handedOff = body.outcome === "escalated" || body.escalate;
+      // The assistant passed it on: ask an anonymous visitor where the team
+      // can reach them.
+      if (handedOff && !sessionToken && !replyEmail) setAskingEmail(true);
       if (body.answer) {
         setMessages((prev) => [
           ...prev,
@@ -584,6 +592,8 @@ export function useVisitorChat({
     if (sessionToken || isSending) return;
     rememberConversation(null);
     setHumanHandling(false);
+    setAskingEmail(false);
+    setReplyEmail(null);
     setPendingFiles([]);
     setInput("");
     unreadRef.current = -1;
@@ -625,9 +635,10 @@ export function useVisitorChat({
     }
   };
 
-  /** "Talk to a human": hands the chat to the team without asking the AI. */
-  const talkToHuman = async () => {
-    if (!conversation || escalating) return;
+  /** Hands the chat to the team without asking the AI, with the email an
+   * anonymous visitor left, if any. True when it went through. */
+  const escalate = async (email?: string) => {
+    if (!conversation || escalating) return false;
     setEscalating(true);
     try {
       const res = await fetch(
@@ -635,19 +646,43 @@ export function useVisitorChat({
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ token: conversation.token }),
+          body: JSON.stringify({
+            token: conversation.token,
+            ...(email ? { email } : {}),
+          }),
         },
       );
-      if (res.ok) {
-        setHumanHandling(true);
-        stickToBottomRef.current = true;
-        await loadConversation(conversation);
-      }
+      if (!res.ok) return false;
+      setHumanHandling(true);
+      stickToBottomRef.current = true;
+      await loadConversation(conversation);
+      return true;
     } catch {
       // Network error: the button stays, so the visitor can try again.
+      return false;
     } finally {
       setEscalating(false);
     }
+  };
+
+  /** "Talk to a person": an anonymous visitor is asked for their email
+   * first; a signed-in user is passed on straight away. */
+  const talkToHuman = async () => {
+    if (sessionToken || replyEmail) {
+      await escalate();
+      return;
+    }
+    stickToBottomRef.current = true;
+    setAskingEmail(true);
+  };
+
+  /** "Send to the team" on the email card. */
+  const sendToTeam = async (email: string) => {
+    const trimmed = email.trim();
+    if (!(await escalate(trimmed || undefined))) return false;
+    if (trimmed) setReplyEmail(trimmed);
+    setAskingEmail(false);
+    return true;
   };
 
   const onInputChange = (value: string) => {
@@ -713,6 +748,10 @@ export function useVisitorChat({
     canTalkToHuman: Boolean(conversation) && !humanHandling && !isSending,
     escalating,
     talkToHuman,
+    askingEmail,
+    replyEmail,
+    sendToTeam,
+    keepChatting: () => setAskingEmail(false),
     pendingFiles,
     attaching,
     attachFiles,

@@ -51,6 +51,7 @@ import {
   getTicketMessages,
   getTicketNotificationRecipient,
   escalateByRequester,
+  setAnonymousRequesterEmail,
   markRequesterRead,
   markdownTicketMessage,
   notifyUnanswered,
@@ -1141,6 +1142,7 @@ const impl = s.router(contract.public, {
           body: { error: "Invalid or expired token" },
         };
 
+      if (body.email) await setAnonymousRequesterEmail(team.id, ticket, body.email);
       await escalateByRequester(team.id, ticket);
       return { status: 204, body: null };
     },
