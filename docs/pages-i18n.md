@@ -1,6 +1,6 @@
 # Site Internationalization (pages i18n) — Proposal
 
-Status: PRD, 2026-12-03. Not implemented. Product decisions are settled (§7); ready for implementation.  
+Status: PRD, 2026-12-03. Phase 1 (builder) implemented; see §9 for how it differs from this text. Phase 2 (Git) not started.  
 Scope: Let a team publish its whole public site, meaning builder pages plus the shared header and footer, in more than one language. Add one site-wide language switcher in the footer.  
 Related: [`docs-i18n.md`](docs-i18n.md) (docs translations, which this extends; D3 and D8 there anticipated localizing pages, the header and the footer later), [`site-delivery.md`](site-delivery.md) (releases, caching), [`marketing.md`](marketing.md).
 
@@ -247,3 +247,29 @@ page.
 - Per-language themes, logos or code injection.
 - AI translation of pages. Docs D12 covers docs; pages could reuse it later.
 - Right-to-left languages. None of the allowlisted languages need them.
+
+## 9. Implementation notes (phase 1)
+
+Phase 1 shipped as described, with these differences:
+
+- **Per-language chrome storage.** `draftSharedWidgets` still holds the
+  default language. Overrides live in a separate
+  `team_settings.draft_localized_widgets` (`{ [locale]: { header?, footer? } }`).
+  The release snapshot carries `locales[locale]`.
+- **Chrome edits on a translation.** An override is stored only when the
+  edited header or footer differs from the default, or when an override
+  already exists. The builder offers "Use the default header and footer"
+  (`resetSharedWidgets`).
+- **Pages without translations.** `blog`, `changelog`, `docs` and `help`
+  (`UNTRANSLATED_PAGE_SLUGS`) get no "Add translation" chip. Their sections
+  stay unprefixed: `/fr/blog`, `/fr/changelog` and `/fr/help` redirect to the
+  default URL. `/fr/docs` keeps the docs routing.
+- **`<html lang>`** is set on the client by the same scope that docs use,
+  not by the server layout.
+- **A translation's name** follows its source and is read-only, like the
+  slug.
+- **Removing a language** is refused while docs are Git-owned, because the
+  repository declares the languages. Removed languages are filtered at read
+  time; their drafts are kept.
+- **Not done yet.** MCP `needsTranslation`, and renaming `DOCS_LOCALES` to
+  `SITE_LOCALES` (cosmetic).
