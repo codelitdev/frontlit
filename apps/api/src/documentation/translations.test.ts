@@ -10,6 +10,7 @@ import {
   getDocsSettings,
   saveDocumentation,
   updateDocsSettings,
+  validateDocumentation,
 } from "./authoring";
 import {
   processPublication,
@@ -122,6 +123,16 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
       markdown: "## Configurer {#set-up-email}\n",
     }))!;
     expect(await codes(() => publish([fr]))).toEqual([
+      "TRANSLATION_SOURCE_NOT_PUBLISHED",
+    ]);
+    // "Check changes" reports the same rule before publishing.
+    const check = await validateDocumentation(teamId, {
+      mode: "publication",
+      selected: [{ documentId: fr.documentId, expectedDraftVersion: fr.draftVersion }],
+      removals: [],
+    });
+    expect(check?.publishable).toBe(false);
+    expect(check?.diagnostics.map((d: any) => d.code)).toEqual([
       "TRANSLATION_SOURCE_NOT_PUBLISHED",
     ]);
     expect((await publish([s, fr]))?.status).toBe("active");

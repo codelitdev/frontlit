@@ -753,10 +753,28 @@ export async function validateDocumentation(
       ),
     ),
   );
+  // Same rule as publishing: a translation goes live with or after its source.
+  const orphans = candidates
+    .filter(
+      (row) =>
+        row.translationOf &&
+        input.selected.some((s: any) => s.documentId === row.documentId) &&
+        !candidates.some((c) => c.documentId === row.translationOf),
+    )
+    .map((row) =>
+      diagnostic(
+        "TRANSLATION_SOURCE_NOT_PUBLISHED",
+        "Publish the source page before, or together with, its translation.",
+        { documentId: row.documentId, blocksSave: false, blocksPublish: true },
+      ),
+    );
   return {
     saved: false,
-    publishable: reports.every((x) => x.publishable),
-    diagnostics: sortDiagnostics(reports.flatMap((x) => x.diagnostics)),
+    publishable: !orphans.length && reports.every((x) => x.publishable),
+    diagnostics: sortDiagnostics([
+      ...orphans,
+      ...reports.flatMap((x) => x.diagnostics),
+    ]),
     validatedAgainstPublicationId: settings.activePublicationId,
   };
 }
