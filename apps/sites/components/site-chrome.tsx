@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import type { LanguageLink } from "@frontlit/page-builder";
+import { samePathLinks } from "@/lib/site-languages";
 import { getPageBySlug, getSettings, getSiteChrome } from "@/lib/api";
 import { API_PUBLIC_URL } from "@/lib/config";
 import { toSiteBranding } from "@frontlit/api-contract";
@@ -15,17 +17,23 @@ import { CONTENT_FEED_SLOT, contentFeedLoader } from "@/components/content-feed"
 export async function SiteChrome({
   teamId,
   pageSlug = "",
+  locale = null,
+  languageLinks,
   children,
 }: {
   teamId: string;
   /** Layout-bearing page to render. Detail routes leave this at the
    * homepage; standard indexes pass their reserved slug. */
   pageSlug?: string;
+  /** The page's language, for that language's header and footer. */
+  locale?: string | null;
+  /** The footer language menu; defaults to each language's home page. */
+  languageLinks?: LanguageLink[];
   children?: ReactNode;
 }) {
   const [layout, settings, siteTheme] = await Promise.all([
     // Detail routes only need the header and footer around their content.
-    pageSlug ? pageLayout(teamId, pageSlug) : getSiteChrome(teamId),
+    pageSlug ? pageLayout(teamId, pageSlug) : getSiteChrome(teamId, locale),
     getSettings(teamId),
     loadSiteTheme(teamId),
   ]);
@@ -34,6 +42,7 @@ export async function SiteChrome({
     pageSlug,
     publicApiBaseUrl: API_PUBLIC_URL,
     ...toSiteBranding(settings),
+    languageLinks: languageLinks ?? samePathLinks(settings, locale, "/"),
   };
   const dataSlots = await loadDataSlots(
     layout,

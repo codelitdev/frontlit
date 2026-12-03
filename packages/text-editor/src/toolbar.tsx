@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import LinkEditorPopover from "./components/link-editor-popover.js";
 import type { Profile } from "./core/types";
-import type { InsertItem } from "./ui/insert-items";
+import { offeredHeadingLevels, type InsertItem } from "./ui/insert-items";
 import { useTextEditorLabels } from "./labels-context";
 
 interface ToolbarProps {
@@ -125,10 +125,7 @@ const Toolbar = ({
 
   const hasNode = (name: string) => profile.nodeNames.has(name);
   const hasMark = (name: string) => profile.marks.includes(name as never);
-  // The default editor has always offered headings 1–3.
-  const levels = profile.headingLevels.filter(
-    (level) => profile.options.name !== "default" || level <= 3,
-  );
+  const levels = offeredHeadingLevels(profile);
   const paragraphOption: { label: string; value: string; level?: Level } = {
     label: labels.paragraph,
     value: "paragraph",
@@ -149,7 +146,11 @@ const Toolbar = ({
       option.level
         ? editor.isActive("heading", { level: option.level })
         : editor.isActive("paragraph"),
-    ) ?? paragraphOption;
+    ) ??
+    // An H1 in older content still shows as what it is.
+    (editor.isActive("heading", { level: 1 })
+      ? { label: labels.heading(1), value: "h1", level: 1 as Level }
+      : paragraphOption);
   const readTime = wordCount === 0 ? 0 : Math.max(1, Math.ceil(wordCount / 200));
 
   const selectHeading = (level?: Level) => {

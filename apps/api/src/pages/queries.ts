@@ -1,5 +1,10 @@
-import { and, count, eq, ilike } from "drizzle-orm";
-import { isReservedPageSlug } from "@frontlit/api-contract";
+import { and, count, eq, ilike, inArray, isNull } from "drizzle-orm";
+import {
+  canonicalDocsLocale,
+  isReservedPageSlug,
+  UNTRANSLATED_PAGE_SLUGS,
+} from "@frontlit/api-contract";
+import { getSiteLanguages, type SiteLanguages } from "../site/languages";
 import { db } from "../db/client";
 import {
   pages,
@@ -38,7 +43,9 @@ import {
   StaleDraftError,
 } from "../utils/draft-version";
 import {
+  draftChrome,
   draftDocument,
+  draftLocalizedChrome,
   draftReleasePage,
   getActiveRelease,
   pageRevisionFile,
@@ -54,6 +61,23 @@ export type PageStatus = "draft" | "published" | "published_with_changes";
 
 type PageRow = typeof pages.$inferSelect;
 type ReleaseEntry = LoadedRelease["pages"][number];
+
+/** A page translation rule was broken (pages i18n PRD P2). */
+export class PageTranslationError extends Error {
+  constructor(
+    readonly code:
+      | "INVALID_LOCALE"
+      | "TRANSLATION_EXISTS"
+      | "NOT_TRANSLATABLE"
+      | "SOURCE_OWNED_FIELD"
+      | "TRANSLATION_SOURCE_NOT_PUBLISHED",
+    message: string,
+    readonly status: 400 | 409 = 400,
+  ) {
+    super(message);
+    this.name = "PageTranslationError";
+  }
+}
 
 function releaseEntry(release: LoadedRelease | null, page: { id: string }) {
   return release?.pages.find((entry) => entry.pageId === page.id) ?? null;
@@ -90,42 +114,103 @@ function stableJson(value: unknown): string {
  * once for the site, not folded into each page's own status. */
 function sharedWidgetsChanged(
   release: LoadedRelease | null,
-  draft: SharedWidgetsRow,
+  settings: ChromeSettings,
 ): boolean {
   if (!release) return false;
-  return (["header", "footer"] as const).some(
-    (name) =>
-      stableJson(draft[name].settings ?? {}) !== stableJson(release.site[name] ?? {}),
+  const draft = settings.draftSharedWidgets;
+  return (
+    (["header", "footer"] as const).some(
+      (name) =>
+        stableJson(draft[name].settings ?? {}) !== stableJson(release.site[name] ?? {}),
+    ) ||
+    stableJson(draftLocalizedChrome(settings)) !==
+      stableJson(release.site.locales ?? {})
   );
 }
+
+type ChromeSettings = Pick<
+  typeof teamSettings.$inferSelect,
+  "draftSharedWidgets" | "draftLocalizedWidgets"
+>;
 
 async function getRawPageByPageId(pageId: string) {
   return db.query.pages.findFirst({ where: eq(pages.pageId, pageId) });
 }
 
+interface ViewContext {
+  release: LoadedRelease | null;
+  settings: typeof teamSettings.$inferSelect;
+  languages: SiteLanguages;
+  /** Every page of the team, for translation summaries. */
+  all: PageRow[];
+}
+
+async function viewContext(teamId: string): Promise<ViewContext> {
+  const [settings, release, languages, all] = await Promise.all([
+    getTeamSettings(teamId),
+    getActiveRelease(teamId),
+    getSiteLanguages(teamId),
+    db.query.pages.findMany({ where: eq(pages.teamId, teamId) }),
+  ]);
+  return { settings, release, languages, all };
+}
+
+/** A translation is outdated when its source's live revision isn't the one
+ * it was last brought up to date with (pages i18n PRD P2, docs D10). */
+function isOutdated(page: PageRow, release: LoadedRelease | null): boolean {
+  if (!page.translationOf) return false;
+  const source = release?.pages.find((entry) => entry.pageId === page.translationOf);
+  return Boolean(source && page.translatedFromRevisionId !== source.revisionId);
+}
+
 /** The admin view of a page: its draft (with draft chrome) plus whatever
  * the active release publishes for it. */
-function toPageView(
-  page: PageRow,
-  release: LoadedRelease | null,
-  draftSharedWidgets: SharedWidgetsRow,
-) {
+function toPageView(page: PageRow, ctx: ViewContext) {
+  const { release, settings } = ctx;
   const entry = releaseEntry(release, page);
   const content = entry?.revision.content;
+  const sourceId = page.translationOf ?? page.id;
+  const source = ctx.all.find((row) => row.id === sourceId);
   return {
     ...page,
     status: derivePageStatus(page, entry),
-    sharedWidgetsHaveChanges: sharedWidgetsChanged(release, draftSharedWidgets),
+    sharedWidgetsHaveChanges: sharedWidgetsChanged(release, settings),
     publishedAt: entry ? release!.createdAt : null,
     layout:
       entry && release
-        ? revisionLayout(entry.revision.content, entry.slug, release.site)
+        ? revisionLayout(entry.revision.content, entry.slug, release.site, page.locale)
         : [],
     title: content?.title ?? null,
     description: content?.description ?? null,
     socialImage: (content?.socialImage as Record<string, unknown> | undefined) ?? null,
     robotsAllowed: content ? content.robotsAllowed !== false : null,
-    draftLayout: hydrateSharedWidgets(page.draftLayout, draftSharedWidgets, page.slug),
+    draftLayout: hydrateSharedWidgets(
+      page.draftLayout,
+      draftChrome(settings, page.locale),
+      page.slug,
+    ),
+    // Pages i18n PRD P2/P7.
+    locale: page.locale,
+    translationOf: page.translationOf ? (source?.pageId ?? null) : null,
+    outdated: isOutdated(page, release),
+    /** This language has its own draft header or footer. */
+    hasLocalizedSharedWidgets: Boolean(
+      page.locale && settings.draftLocalizedWidgets?.[page.locale],
+    ),
+    /** The source's translations in the site's languages. */
+    translations: ctx.all
+      .filter(
+        (row) =>
+          row.translationOf === sourceId &&
+          row.locale &&
+          ctx.languages.locales.includes(row.locale),
+      )
+      .map((row) => ({
+        locale: row.locale!,
+        pageId: row.pageId,
+        status: derivePageStatus(row, releaseEntry(release, row)),
+        outdated: isOutdated(row, release),
+      })),
   };
 }
 
@@ -137,15 +222,12 @@ export async function sharedWidgetsHaveChanges(teamId: string) {
     getTeamSettings(teamId),
     getActiveRelease(teamId),
   ]);
-  return sharedWidgetsChanged(release, settings.draftSharedWidgets);
+  return sharedWidgetsChanged(release, settings);
 }
 
 async function viewPages(teamId: string, rows: PageRow[]) {
-  const [settings, release] = await Promise.all([
-    getTeamSettings(teamId),
-    getActiveRelease(teamId),
-  ]);
-  return rows.map((row) => toPageView(row, release, settings.draftSharedWidgets));
+  const ctx = await viewContext(teamId);
+  return rows.map((row) => toPageView(row, ctx));
 }
 
 export async function createPage(input: { teamId: string; name: string }) {
@@ -163,13 +245,86 @@ export async function createPage(input: { teamId: string; name: string }) {
   return view;
 }
 
+/**
+ * Creates `locale`'s translation of a page (pages i18n PRD P2): a page row
+ * with the source's slug and name, starting as a copy of the source's live
+ * content, or its draft when it isn't live.
+ */
+export async function createPageTranslation(input: {
+  teamId: string;
+  sourcePageId: string;
+  locale: string;
+}) {
+  const source = await getRawPageByPageId(input.sourcePageId);
+  if (!source || source.teamId !== input.teamId) return null;
+  const { locales } = await getSiteLanguages(input.teamId);
+  const locale = canonicalDocsLocale(input.locale);
+  if (!locale || !locales.includes(locale))
+    throw new PageTranslationError(
+      "INVALID_LOCALE",
+      `Add "${input.locale}" to the site's languages first. Enabled: ${locales.join(", ") || "none"}.`,
+    );
+  if (source.translationOf)
+    throw new PageTranslationError(
+      "NOT_TRANSLATABLE",
+      "Translate the source page, not a translation.",
+    );
+  if (UNTRANSLATED_PAGE_SLUGS.includes(source.slug))
+    throw new PageTranslationError(
+      "NOT_TRANSLATABLE",
+      `/${source.slug} isn't translated as a page: blog, changelog and help desk stay in the default language, and docs translate in Docs.`,
+    );
+  if (await getPagesGitBinding(input.teamId)) throw new PageOwnedByGitError();
+  const entry = releaseEntry(await getActiveRelease(input.teamId), source);
+  const content = entry?.revision.content;
+  try {
+    const [page] = await db
+      .insert(pages)
+      .values({
+        teamId: input.teamId,
+        name: source.name,
+        slug: source.slug,
+        locale,
+        translationOf: source.id,
+        translatedFromRevisionId: entry?.revisionId ?? null,
+        ...(content
+          ? {
+              draftLayout: revisionDraftLayout(content, source.slug),
+              draftTitle: content.title ?? null,
+              draftDescription: content.description ?? null,
+              draftSocialImage:
+                (content.socialImage as Record<string, unknown> | undefined) ?? null,
+              draftRobotsAllowed: content.robotsAllowed ?? null,
+            }
+          : {
+              draftLayout: source.draftLayout,
+              draftTitle: source.draftTitle,
+              draftDescription: source.draftDescription,
+              draftSocialImage: source.draftSocialImage,
+              draftRobotsAllowed: source.draftRobotsAllowed,
+            }),
+      })
+      .returning();
+    return getPageByPageId(page.pageId);
+  } catch (error) {
+    if (isUniqueConstraintViolation(error))
+      throw new PageTranslationError(
+        "TRANSLATION_EXISTS",
+        `This page already has a ${locale} translation.`,
+        409,
+      );
+    throw error;
+  }
+}
+
 export async function listPages(input: {
   teamId: string;
   q?: string;
   offset?: number;
   itemsPerPage?: number;
 }) {
-  const conditions = [eq(pages.teamId, input.teamId)];
+  // Translations are listed with their source (`translations`).
+  const conditions = [eq(pages.teamId, input.teamId), isNull(pages.translationOf)];
   if (input.q) conditions.push(ilike(pages.name, `%${input.q}%`));
 
   const offset = ((input.offset ?? 1) - 1) * (input.itemsPerPage ?? 20);
@@ -185,7 +340,7 @@ export async function listPages(input: {
 }
 
 export async function countPages(input: { teamId: string; q?: string }) {
-  const conditions = [eq(pages.teamId, input.teamId)];
+  const conditions = [eq(pages.teamId, input.teamId), isNull(pages.translationOf)];
   if (input.q) conditions.push(ilike(pages.name, `%${input.q}%`));
 
   const [{ value }] = await db
@@ -217,11 +372,24 @@ export async function updatePage(
     socialImage: string | Record<string, unknown> | null;
     robotsAllowed: boolean;
     expectedDraftVersion: number;
+    /** Translation only: it's up to date with its source's live content. */
+    markCurrent: boolean;
+    /** Translation only: drop this language's own header and footer. */
+    resetSharedWidgets: boolean;
   }>,
 ) {
   const existing = await getRawPageByPageId(pageId);
   if (!existing || existing.teamId !== teamId) return null;
   const { expectedDraftVersion } = patch;
+  if (
+    existing.translationOf &&
+    ((patch.name !== undefined && patch.name !== existing.name) ||
+      (patch.slug !== undefined && patch.slug !== existing.slug))
+  )
+    throw new PageTranslationError(
+      "SOURCE_OWNED_FIELD",
+      "A translation's name and URL come from its source page.",
+    );
   // Checked before the slug move below, which commits on its own.
   assertDraftVersion(existing.draftVersion, expectedDraftVersion);
 
@@ -249,7 +417,7 @@ export async function updatePage(
     (await getPagesGitBinding(teamId))
   )
     throw new PageOwnedByGitError();
-  if (requestedSlug !== undefined) {
+  if (requestedSlug !== undefined && !existing.translationOf) {
     if (existing.slug === "" || !existing.deletable) {
       throw new InvalidSlugError(
         `The ${existing.name} URL is fixed at /${existing.slug}.`,
@@ -263,15 +431,36 @@ export async function updatePage(
       throw new SlugConflictError("That slug is already in use.");
     }
   }
-  const settings = layout !== undefined ? await getTeamSettings(teamId) : null;
+  const settings =
+    layout !== undefined || patch.resetSharedWidgets
+      ? await getTeamSettings(teamId)
+      : null;
   const splitLayout =
     layout !== undefined && settings
       ? splitSubmittedLayout(
           canonicalPageLayout(layout),
-          settings.draftSharedWidgets,
+          draftChrome(settings, existing.locale),
           existing.slug,
         )
       : null;
+  const chromeUpdate =
+    settings && (splitLayout || patch.resetSharedWidgets)
+      ? chromeDraftUpdate(
+          settings,
+          existing.locale,
+          splitLayout?.sharedWidgets ?? null,
+          Boolean(patch.resetSharedWidgets),
+        )
+      : null;
+  const markCurrent =
+    patch.markCurrent && existing.translationOf
+      ? {
+          translatedFromRevisionId:
+            (await getActiveRelease(teamId))?.pages.find(
+              (entry) => entry.pageId === existing.translationOf,
+            )?.revisionId ?? null,
+        }
+      : {};
 
   // A published page's new URL goes live with a release that moves it, in
   // the same transaction as the slug change.
@@ -286,26 +475,32 @@ export async function updatePage(
         teamId,
         { summary, publishChrome: false },
         async (entries, tx) => {
+          // Translations use their source's slug (pages i18n PRD P2).
+          const moving = [existing.id, ...(await translationIds(tx, existing.id))];
           await tx
             .update(pages)
             .set({ slug, updatedAt: new Date() })
-            .where(eq(pages.id, existing.id));
+            .where(inArray(pages.id, moving));
           return entries.map((entry) =>
-            entry.pageId === existing.id ? { ...entry, slug: slug! } : entry,
+            entry.pageId && moving.includes(entry.pageId)
+              ? { ...entry, slug: slug! }
+              : entry,
           );
         },
       );
     }
     await db.transaction(async (tx) => {
-      if (splitLayout && settings) {
+      if (chromeUpdate && settings) {
         await tx
           .update(teamSettings)
-          .set({
-            draftSharedWidgets: splitLayout.sharedWidgets,
-            updatedAt: new Date(),
-          })
+          .set({ ...chromeUpdate, updatedAt: new Date() })
           .where(eq(teamSettings.id, settings.id));
       }
+      if (slug !== undefined && !moved && !existing.translationOf)
+        await tx
+          .update(pages)
+          .set({ slug, updatedAt: new Date() })
+          .where(eq(pages.translationOf, existing.id));
       const changesDraft =
         splitLayout !== null ||
         title !== undefined ||
@@ -327,6 +522,7 @@ export async function updatePage(
             ? { draftSocialImage: normalizedSocialImage }
             : {}),
           ...(robotsAllowed !== undefined ? { draftRobotsAllowed: robotsAllowed } : {}),
+          ...markCurrent,
           updatedAt: new Date(),
         })
         .where(
@@ -355,6 +551,47 @@ export async function updatePage(
     throw error;
   }
   return getPageByPageId(pageId);
+}
+
+async function translationIds(
+  executor: Pick<typeof db, "query">,
+  sourceId: string,
+): Promise<string[]> {
+  const rows = await executor.query.pages.findMany({
+    where: eq(pages.translationOf, sourceId),
+    columns: { id: true },
+  });
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The `team_settings` change for a saved header and footer (pages i18n PRD
+ * P3). A default-language page edits the default chrome. A translation
+ * keeps its own version once it differs from the default one, and
+ * `reset` drops it.
+ */
+function chromeDraftUpdate(
+  settings: ChromeSettings,
+  locale: string | null,
+  saved: SharedWidgetsRow | null,
+  reset: boolean,
+): Partial<ChromeSettings> {
+  if (!locale) return saved ? { draftSharedWidgets: saved } : {};
+  const { [locale]: own, ...others } = settings.draftLocalizedWidgets ?? {};
+  if (reset) return { draftLocalizedWidgets: others };
+  if (!saved) return {};
+  const next: Partial<SharedWidgetsRow> = {};
+  for (const name of ["header", "footer"] as const) {
+    const differs =
+      stableJson(saved[name].settings ?? {}) !==
+      stableJson(settings.draftSharedWidgets[name].settings ?? {});
+    if (own?.[name] || differs) next[name] = saved[name];
+  }
+  return {
+    draftLocalizedWidgets: Object.keys(next).length
+      ? { ...others, [locale]: next }
+      : others,
+  };
 }
 
 /** The stored draft no longer matches the block schemas (saved before a
@@ -487,11 +724,34 @@ export async function publishPage(teamId: string, pageId: string) {
   if (!existing || existing.teamId !== teamId) return null;
   if (await getPagesGitBinding(teamId)) throw new PageOwnedByGitError();
 
-  const summary = `Published ${existing.name}`;
+  if (existing.locale) {
+    const { locales } = await getSiteLanguages(teamId);
+    if (!locales.includes(existing.locale))
+      throw new PageTranslationError(
+        "INVALID_LOCALE",
+        `Add "${existing.locale}" to the site's languages to publish this translation.`,
+      );
+  }
+
+  const summary = `Published ${existing.name}${existing.locale ? ` (${existing.locale})` : ""}`;
   await publishBuilderRelease(
     teamId,
     { summary, publishChrome: true },
     async (entries, tx) => {
+      if (existing.translationOf) {
+        // A translation goes live with or after its source (P2).
+        const source = entries.find((entry) => entry.pageId === existing.translationOf);
+        if (!source)
+          throw new PageTranslationError(
+            "TRANSLATION_SOURCE_NOT_PUBLISHED",
+            "Publish the source page before its translation.",
+            409,
+          );
+        await tx
+          .update(pages)
+          .set({ translatedFromRevisionId: source.revisionId })
+          .where(eq(pages.id, existing.id));
+      }
       const next = await draftReleasePage(tx, existing);
       return [...entries.filter((entry) => entry.pageId !== existing.id), next];
     },
@@ -524,6 +784,29 @@ export async function discardPageDraft(teamId: string, pageId: string) {
             settings: release.site.footer,
           },
         },
+        draftLocalizedWidgets: Object.fromEntries(
+          Object.entries(release.site.locales ?? {}).map(([locale, chrome]) => [
+            locale,
+            {
+              ...(chrome.header
+                ? {
+                    header: {
+                      ...settings.draftSharedWidgets.header,
+                      settings: chrome.header,
+                    },
+                  }
+                : {}),
+              ...(chrome.footer
+                ? {
+                    footer: {
+                      ...settings.draftSharedWidgets.footer,
+                      settings: chrome.footer,
+                    },
+                  }
+                : {}),
+            },
+          ]),
+        ),
         updatedAt: new Date(),
       })
       .where(eq(teamSettings.id, settings.id));
@@ -547,16 +830,32 @@ export async function discardPageDraft(teamId: string, pageId: string) {
 }
 
 /** Unauthenticated, published-only read for public rendering: the page at
- * `slug` in the team's active release. */
+ * `slug` in the team's active release. With a `locale` other than the
+ * default one it's that language's translation, or the default-language
+ * page in that language's header and footer (`fallback`, pages i18n PRD P4). */
 export async function getPublishedPageBySlug(
   teamId: string,
   slug: string,
   /** Render this release instead of the active one (signed previews). */
   releaseOverride?: LoadedRelease | null,
+  locale?: string | null,
 ) {
-  const release = releaseOverride ?? (await getActiveRelease(teamId));
-  const entry = release?.pages.find((page) => page.slug === slug);
-  if (!release || !entry) return null;
+  const [release, languages] = await Promise.all([
+    releaseOverride ?? getActiveRelease(teamId),
+    getSiteLanguages(teamId),
+  ]);
+  const requested = locale ? canonicalDocsLocale(locale) : null;
+  if (locale && !requested) return null;
+  const target = requested && requested !== languages.defaultLocale ? requested : null;
+  if (target && !languages.locales.includes(target)) return null;
+  const source = release?.pages.find((page) => page.slug === slug && !page.locale);
+  if (!release || !source) return null;
+  const live = release.pages.filter(
+    (page) =>
+      page.slug === slug && page.locale && languages.locales.includes(page.locale),
+  );
+  const translated = target ? live.find((page) => page.locale === target) : undefined;
+  const entry = translated ?? source;
   const page = entry.pageId
     ? await db.query.pages.findFirst({ where: eq(pages.id, entry.pageId) })
     : undefined;
@@ -565,47 +864,65 @@ export async function getPublishedPageBySlug(
     pageId: page?.pageId ?? "",
     name: entry.name,
     slug: entry.slug,
-    layout: revisionLayout(content, entry.slug, release.site),
+    layout: revisionLayout(content, entry.slug, release.site, target),
     title: content.title ?? null,
     description: content.description ?? null,
     socialImage: (content.socialImage as Record<string, unknown> | undefined) ?? null,
     robotsAllowed: content.robotsAllowed !== false,
     publishedAt: release.createdAt,
     updatedAt: release.createdAt,
+    /** The language shown; null for the default one. */
+    locale: target,
+    /** No live translation in `locale`: this is the default-language page. */
+    fallback: Boolean(target && !translated),
+    /** Languages this page is live in, default first, for hreflang. */
+    translatedLocales: [languages.defaultLocale, ...live.map((page) => page.locale!)],
   };
 }
 
-/** Every page in the active release, for the sitemap. */
+/** Every page in the active release, for the sitemap. Translations carry
+ * their language; ones in a language the site dropped are left out. */
 export async function listPublishedPages(teamId: string) {
-  const release = await getActiveRelease(teamId);
-  return (release?.pages ?? []).map((entry) => ({
-    slug: entry.slug,
-    title: entry.revision.content.title || entry.name,
-    robotsAllowed: entry.revision.content.robotsAllowed !== false,
-    // A revision is created when its content first appears, so this only
-    // moves when the page itself changes.
-    publishedAt: entry.revision.createdAt,
-    updatedAt: entry.revision.createdAt,
-  }));
+  const [release, languages] = await Promise.all([
+    getActiveRelease(teamId),
+    getSiteLanguages(teamId),
+  ]);
+  return (release?.pages ?? [])
+    .filter((entry) => !entry.locale || languages.locales.includes(entry.locale))
+    .map((entry) => ({
+      slug: entry.slug,
+      locale: entry.locale ?? null,
+      title: entry.revision.content.title || entry.name,
+      robotsAllowed: entry.revision.content.robotsAllowed !== false,
+      // A revision is created when its content first appears, so this only
+      // moves when the page itself changes.
+      publishedAt: entry.revision.createdAt,
+      updatedAt: entry.revision.createdAt,
+    }));
 }
 
 export async function deletePage(teamId: string, pageId: string) {
   const existing = await getRawPageByPageId(pageId);
   if (!existing || existing.teamId !== teamId)
     return { ok: false as const, reason: "not_found" as const };
-  if (!existing.deletable)
+  // A translation can always go; a standard page's source can't.
+  if (!existing.deletable && !existing.translationOf)
     return { ok: false as const, reason: "not_deletable" as const };
   if (await getPagesGitBinding(teamId)) throw new PageOwnedByGitError();
   const active = await getActiveRelease(teamId);
-  if (releaseEntry(active, existing)) {
+  // Deleting a source deletes its translations (FK cascade) too.
+  const removed = [existing.id, ...(await translationIds(db, existing.id))];
+  if (active?.pages.some((entry) => entry.pageId && removed.includes(entry.pageId))) {
     // Unpublish and delete together.
-    const summary = `Deleted ${existing.name}`;
+    const summary = `Deleted ${existing.name}${existing.locale ? ` (${existing.locale})` : ""}`;
     await publishBuilderRelease(
       teamId,
       { summary, publishChrome: false },
       async (entries, tx) => {
         await tx.delete(pages).where(eq(pages.id, existing.id));
-        return entries.filter((entry) => entry.pageId !== existing.id);
+        return entries.filter(
+          (entry) => !entry.pageId || !removed.includes(entry.pageId),
+        );
       },
     );
   } else {

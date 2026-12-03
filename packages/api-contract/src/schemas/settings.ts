@@ -12,6 +12,10 @@ export const teamSettingsSchema = z.object({
   themeId: themeReferenceSchema.nullable(),
   codeInjectionHead: z.string().nullable(),
   codeInjectionBody: z.string().nullable(),
+  /** The site's default language (pages i18n PRD P1). Docs share it. */
+  defaultLocale: z.string(),
+  /** Translation languages, without the default one. */
+  locales: z.array(z.string()),
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
 });
@@ -25,6 +29,9 @@ export const updateTeamSettingsBodySchema = z.object({
   // deliberate trust boundary, not an unbounded one.
   codeInjectionHead: z.string().max(16_384).nullable().optional(),
   codeInjectionBody: z.string().max(16_384).nullable().optional(),
+  /** Changing the default language needs a site without translations. */
+  defaultLocale: z.string().max(20).optional(),
+  locales: z.array(z.string().max(20)).max(50).optional(),
 });
 
 /** What `apps/sites` reads for a tenant's site shell — branding and
@@ -50,6 +57,10 @@ export const publicTeamSettingsSchema = z.object({
   /** Host the site's links, canonical URLs and feeds point at; null while
    * the site has no public host. */
   canonicalHost: z.string().nullable(),
+  /** The site's languages (pages i18n PRD P1): the default one and the
+   * translation languages, in canonical codes. */
+  defaultLocale: z.string().optional(),
+  locales: z.array(z.string()).optional(),
   /** Pre-launch: robots disallow everything and pages are noindex. */
   hideFromSearch: z.boolean(),
   /** robots.txt disallows AI training crawlers. */

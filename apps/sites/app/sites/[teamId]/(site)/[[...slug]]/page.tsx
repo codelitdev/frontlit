@@ -6,10 +6,14 @@ import { organizationAndWebsiteJsonLd, serializeJsonLd } from "@frontlit/site-se
 import { API_PUBLIC_URL } from "@/lib/config";
 import { loadSiteTheme } from "@/lib/load-site-theme";
 import { SitePageRenderer } from "@/components/site-page-renderer";
-import { toSiteBranding } from "@frontlit/api-contract";
+import { DocsLangScope } from "@/components/docs-lang-scope";
+import { canonicalDocsLocale, toSiteBranding } from "@frontlit/api-contract";
+import { localizedPath, samePathLinks, siteLocales } from "@/lib/site-languages";
 
 interface Props {
-  params: Promise<{ teamId: string; slug?: string[] }>;
+  /** `locale` is set on `/<locale>/…`, which the proxy rewrites to
+   * `localized/[locale]` (pages i18n PRD P4). */
+  params: Promise<{ teamId: string; slug?: string[]; locale?: string }>;
 }
 
 export function generateStaticParams() {
@@ -17,33 +21,69 @@ export function generateStaticParams() {
 }
 
 async function loadPage(params: Props["params"]) {
-  const { teamId, slug } = await params;
-  const page = await getPageBySlug(teamId, (slug ?? []).join("/"));
-  return { teamId, page };
+  const { teamId, slug, locale: segment } = await params;
+  const path = (slug ?? []).join("/");
+  const settings = await getSettings(teamId);
+  const { defaultLocale } = siteLocales(settings);
+  let locale: string | null = null;
+  if (segment) {
+    // Only the site's translation languages are served under a prefix;
+    // anything else goes to the default-language URL.
+    locale = canonicalDocsLocale(segment);
+    if (
+      !locale ||
+      locale === defaultLocale ||
+      !settings?.locales?.includes(locale) ||
+      segment !== segment.toLowerCase()
+    )
+      redirect(`/${path}`);
+  }
+  const page = await getPageBySlug(teamId, path, locale);
+  return { teamId, page, path, locale, settings, defaultLocale };
 }
 
 export async function generateMetadata(
   { params }: Props,
   parent: ResolvingMetadata,
 ): Promise<Metadata> {
-  const { teamId, page } = await loadPage(params);
+  const { teamId, page, locale, settings, defaultLocale } = await loadPage(params);
   if (!page) return {};
 
-  const [settings, previous] = await Promise.all([getSettings(teamId), parent]);
-  return pageMetadata({
+  const [previous, host] = await Promise.all([parent, getCanonicalHost(teamId)]);
+  const url = (code: string | null) =>
+    `https://${host}${localizedPath(code, defaultLocale, `/${page.slug}`)}`;
+  const metadata = pageMetadata({
     page,
     settings,
     siteName: previous.title?.absolute || "Website",
-    url: `https://${await getCanonicalHost(teamId)}/${page.slug}`,
+    // A fallback page points at the default-language original and stays
+    // out of search (P4).
+    url: url(page.fallback ? null : locale),
   });
+  const translated = page.translatedLocales ?? [];
+  return {
+    ...metadata,
+    alternates: {
+      ...metadata.alternates,
+      languages:
+        !page.fallback && translated.length > 1
+          ? Object.fromEntries([
+              ...translated.map((code) => [code, url(code)]),
+              ["x-default", url(null)],
+            ])
+          : undefined,
+    },
+    ...(page.fallback ? { robots: { index: false, follow: true } } : {}),
+  };
 }
 
 export default async function SitePage({ params }: Props) {
-  const { teamId, page } = await loadPage(params);
+  const { teamId, page, path: slugPath, locale, settings } = await loadPage(params);
   if (!page) {
-    // Redirects from site.json only apply where no page exists.
-    const path = `/${((await params).slug ?? []).join("/")}`;
-    const settings = await getSettings(teamId);
+    // Redirects from site.json only apply to default-language paths where
+    // no page exists.
+    if (locale) notFound();
+    const path = `/${slugPath}`;
     const match = settings?.redirects?.find(
       (redirect) => (redirect.from.replace(/\/+$/, "") || "/") === path,
     );
@@ -52,10 +92,21 @@ export default async function SitePage({ params }: Props) {
   }
 
   const canonicalHost = await getCanonicalHost(teamId);
-  const [settings, siteTheme] = await Promise.all([
-    getSettings(teamId),
-    loadSiteTheme(teamId),
-  ]);
+  const siteTheme = await loadSiteTheme(teamId);
+  const renderer = (
+    <SitePageRenderer
+      layout={page.layout}
+      themeId={siteTheme.themeId}
+      themeStyle={siteTheme.themeStyle}
+      pageData={{
+        teamId,
+        pageSlug: page.slug,
+        publicApiBaseUrl: API_PUBLIC_URL,
+        ...toSiteBranding(settings),
+        languageLinks: samePathLinks(settings, locale, `/${page.slug}`),
+      }}
+    />
+  );
 
   return (
     <>
@@ -74,17 +125,7 @@ export default async function SitePage({ params }: Props) {
           }}
         />
       )}
-      <SitePageRenderer
-        layout={page.layout}
-        themeId={siteTheme.themeId}
-        themeStyle={siteTheme.themeStyle}
-        pageData={{
-          teamId,
-          pageSlug: page.slug,
-          publicApiBaseUrl: API_PUBLIC_URL,
-          ...toSiteBranding(settings),
-        }}
-      />
+      {locale ? <DocsLangScope lang={locale}>{renderer}</DocsLangScope> : renderer}
     </>
   );
 }

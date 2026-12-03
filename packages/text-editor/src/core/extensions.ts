@@ -2,6 +2,7 @@ import {
   Extension,
   getSchema,
   Node,
+  textblockTypeInputRule,
   type AnyExtension,
   type Extensions,
 } from "@tiptap/core";
@@ -107,6 +108,29 @@ const AnchoredHeading = Heading.extend({
       ...this.parent?.(),
       id: { default: null, rendered: false },
     };
+  },
+  // The page title is the only H1, so `# ` and Mod-Alt-1 don't make one.
+  // Level 1 stays in the schema so existing content still loads.
+  addKeyboardShortcuts() {
+    return Object.fromEntries(
+      this.options.levels
+        .filter((level) => level > 1)
+        .map((level) => [
+          `Mod-Alt-${level}`,
+          () => this.editor.commands.toggleHeading({ level }),
+        ]),
+    );
+  },
+  addInputRules() {
+    return this.options.levels
+      .filter((level) => level > 1)
+      .map((level) =>
+        textblockTypeInputRule({
+          find: new RegExp(`^(#{${level}})\\s$`),
+          type: this.type,
+          getAttributes: { level },
+        }),
+      );
   },
   renderHTML({ node, HTMLAttributes }) {
     const level = this.options.levels.includes(node.attrs.level)

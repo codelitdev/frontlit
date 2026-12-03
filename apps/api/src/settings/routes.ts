@@ -10,6 +10,7 @@ import {
   InvalidSiteThemeReferenceError,
   updateTeamSettings,
 } from "./queries";
+import { SiteLanguagesError, updateSiteLanguages } from "../site/languages";
 import { omitInternal, serializeDates } from "../utils/public";
 import {
   deleteEspConfig,
@@ -26,7 +27,13 @@ const s = initServer();
 
 function toPublicSettings<T extends Record<string, unknown>>(settings: T) {
   return serializeDates(
-    omitInternal(settings, "teamId", "draftSharedWidgets", "activeReleaseId"),
+    omitInternal(
+      settings,
+      "teamId",
+      "draftSharedWidgets",
+      "draftLocalizedWidgets",
+      "activeReleaseId",
+    ),
   );
 }
 
@@ -45,9 +52,18 @@ const impl = s.router(
       },
       update: async ({ body, req }) => {
         try {
-          const settings = await updateTeamSettings((req as any).teamId, body);
+          const { defaultLocale, locales, ...rest } = body;
+          const teamId = (req as any).teamId;
+          await updateSiteLanguages(teamId, { defaultLocale, locales });
+          const settings = await updateTeamSettings(teamId, rest);
           return { status: 200, body: toPublicSettings(settings) };
         } catch (error) {
+          if (error instanceof SiteLanguagesError) {
+            return {
+              status: 400,
+              body: { error: error.message, code: error.code },
+            };
+          }
           if (error instanceof InvalidSiteThemeReferenceError) {
             return { status: 400, body: { error: error.message } };
           }

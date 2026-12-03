@@ -8,7 +8,9 @@ import { authorizeHandlers } from "../auth/authorize";
 import {
   countPages,
   createPage,
+  createPageTranslation,
   deletePage,
+  PageTranslationError,
   discardPageDraft,
   getPageByPageId,
   listPages,
@@ -30,7 +32,16 @@ router.use("/site", requireAuth, requireTeam);
 const s = initServer();
 
 function toPublicPage<T extends Record<string, unknown>>(page: T) {
-  return serializeDates(omitInternal(page, "teamId"));
+  return serializeDates(omitInternal(page, "teamId", "translatedFromRevisionId"));
+}
+
+/** Translation rules and Git ownership, as `{ error, code }`. */
+function pageErrorResponse(error: unknown) {
+  if (error instanceof PageTranslationError)
+    return { status: error.status, body: { error: error.message, code: error.code } };
+  if (error instanceof PageOwnedByGitError)
+    return { status: 409, body: { error: error.message } };
+  return null;
 }
 
 /** Thin ts-rest adapter: every handler extracts `params`/`query`/`body`
@@ -42,10 +53,23 @@ const impl = s.router(
   authorizeHandlers(
     {
       create: async ({ body, req }) => {
-        const page = await createPage({
-          teamId: (req as any).teamId,
-          ...body,
-        });
+        const teamId = (req as any).teamId;
+        if ("translationOf" in body) {
+          try {
+            const page = await createPageTranslation({
+              teamId,
+              sourcePageId: body.translationOf,
+              locale: body.locale,
+            });
+            if (!page) return { status: 404, body: { error: "Page not found" } };
+            return { status: 201, body: toPublicPage(page) };
+          } catch (error) {
+            const response = pageErrorResponse(error);
+            if (response) return response as any;
+            throw error;
+          }
+        }
+        const page = await createPage({ teamId, name: body.name });
         return { status: 201, body: toPublicPage(page) };
       },
       list: async ({ query, req }) => {
@@ -98,6 +122,8 @@ const impl = s.router(
           ) {
             return { status: 409, body: { error: error.message } };
           }
+          const response = pageErrorResponse(error);
+          if (response) return response as any;
           throw error;
         }
       },
@@ -106,8 +132,8 @@ const impl = s.router(
         try {
           page = await publishPage((req as any).teamId, params.pageId);
         } catch (error) {
-          if (error instanceof PageOwnedByGitError)
-            return { status: 409, body: { error: error.message } };
+          const response = pageErrorResponse(error);
+          if (response) return response as any;
           throw error;
         }
         if (!page) return { status: 404, body: { error: "Page not found" } };

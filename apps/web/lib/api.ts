@@ -350,6 +350,17 @@ export interface Page {
   draftRobotsAllowed?: boolean | null;
   createdAt: string | null;
   updatedAt: string | null;
+  /** A translation's language; null on default-language pages (pages i18n
+   * PRD P2). A translation shares its source's name and URL. */
+  locale?: string | null;
+  /** A translation's source page. */
+  translationOf?: string | null;
+  /** The source's live content changed since this was last published. */
+  outdated?: boolean;
+  /** This translation's language has its own header or footer draft. */
+  hasLocalizedSharedWidgets?: boolean;
+  /** The source page's translations in the site's languages. */
+  translations?: PageTranslationState[];
   /** Set while pages sync from GitHub: where this page's file lives. */
   git?: {
     path: string;
@@ -365,13 +376,22 @@ export interface Page {
   } | null;
 }
 
+export interface PageTranslationState {
+  locale: string;
+  pageId: string;
+  status: PageStatus;
+  outdated: boolean;
+}
+
 export function listPages(
   params: { q?: string; offset?: number; itemsPerPage?: number } = {},
 ) {
   return unwrap<Paginated<Page>>(client.pages.list({ query: params }));
 }
 
-export function createPage(input: { name: string }) {
+export function createPage(
+  input: { name: string } | { translationOf: string; locale: string },
+) {
   return unwrap<Page>(client.pages.create({ body: input }));
 }
 
@@ -389,6 +409,8 @@ export function updatePage(
     description: string;
     socialImage: Record<string, unknown>;
     robotsAllowed: boolean;
+    markCurrent: true;
+    resetSharedWidgets: true;
   }>,
   expectedDraftVersion: number,
 ) {
@@ -1646,6 +1668,9 @@ export interface TeamSettings {
   themeId: string | null;
   codeInjectionHead: string | null;
   codeInjectionBody: string | null;
+  /** The site's languages (pages i18n PRD P1); docs share them. */
+  defaultLocale: string;
+  locales: string[];
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -1662,6 +1687,8 @@ export function updateTeamSettings(
     themeId: string | null;
     codeInjectionHead: string | null;
     codeInjectionBody: string | null;
+    defaultLocale: string;
+    locales: string[];
   }>,
 ) {
   return unwrap<TeamSettings>(client.settings.update({ body: patch }));

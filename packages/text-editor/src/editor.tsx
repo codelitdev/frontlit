@@ -368,11 +368,6 @@ const Editor: EditorType = Object.assign(
           unavailable,
           labels,
           insertImage: () => openFileDialog(),
-          // The default editor has always offered headings 1–3.
-          headingLevels:
-            profile.options.name === "default"
-              ? profile.headingLevels.filter((level) => level <= 3)
-              : undefined,
         }),
       [profile, ui, unavailable, openFileDialog, labels],
     );

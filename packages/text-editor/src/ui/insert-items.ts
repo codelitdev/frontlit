@@ -103,10 +103,18 @@ export interface InsertItemOptions {
   unavailable?: Record<string, string>;
   /** Inserts an image the host way (picker or file upload). */
   insertImage?(editor: Editor, range?: Range): void;
-  /** Heading levels offered (default: the profile's, at most 1–3 in the default menu). */
+  /** Heading levels offered (default: `offeredHeadingLevels`). */
   headingLevels?: readonly number[];
   /** Translated entry text, laid over the English defaults. */
   labels?: Partial<TextEditorLabels>;
+}
+
+/** Heading levels the menus offer. The page title is the H1, so content
+ * headings start at 2; the default editor stops at 3. */
+export function offeredHeadingLevels(profile: Profile): number[] {
+  return profile.headingLevels.filter(
+    (level) => level > 1 && (profile.options.name !== "default" || level <= 3),
+  );
 }
 
 /** Section names the labels translate; other groups keep the block's own name. */
@@ -133,7 +141,7 @@ export function getInsertItems(
     },
   ];
   if (has("heading"))
-    for (const level of options.headingLevels ?? profile.headingLevels)
+    for (const level of options.headingLevels ?? offeredHeadingLevels(profile))
       items.push({
         name: "heading",
         label: labels.heading(level),

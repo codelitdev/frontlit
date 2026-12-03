@@ -4,10 +4,8 @@
  * translation replaces it, and an untranslated page falls back to the
  * default-language text, flagged so the site can show a notice and noindex.
  */
-import { eq } from "drizzle-orm";
 import { docsLocaleSegment } from "@frontlit/api-contract";
-import { db } from "../db/client";
-import { documentationSettings } from "../db/schema";
+import { getSiteLanguages } from "../site/languages";
 import { mapLinkHrefs } from "./file-links";
 import { readDocumentation } from "./publications";
 
@@ -20,12 +18,9 @@ export async function readLocalizedDocumentation(
 ) {
   const [live, settings] = await Promise.all([
     readDocumentation(teamId, expected, { locale: "*" }),
-    db.query.documentationSettings.findFirst({
-      where: eq(documentationSettings.teamId, teamId),
-    }),
+    getSiteLanguages(teamId),
   ]);
-  const defaultLocale = settings?.defaultLocale ?? "en";
-  const locales = settings?.locales ?? [];
+  const { defaultLocale, locales } = settings;
   const locale = requested && requested !== defaultLocale ? requested : null;
   if (locale && !locales.includes(locale)) return null;
 

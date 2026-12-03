@@ -94,13 +94,14 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  // Docs translations live under `/<locale>/docs` (docs i18n PRD D3). Only
-  // docs are localized: `/fr` and `/fr/pricing` go to the default-language
-  // URL. Locale codes are reserved page slugs, so nothing else lives there.
+  // Translations live under `/<locale>/…`: docs (docs i18n PRD D3) and
+  // pages (pages i18n PRD P4). Blog, changelog and the help desk aren't
+  // translated, so their localized paths go to the default-language URL.
+  // Locale codes are reserved page slugs, so nothing else lives there.
   const pathname = request.nextUrl.pathname;
-  const [, localeSegment, docsSegment] = pathname.split("/");
+  const [, localeSegment, firstSegment] = pathname.split("/");
   const localized = Boolean(localeSegment && isDocsLocaleSegment(localeSegment));
-  if (localized && docsSegment?.replace(/\.md$/, "") !== "docs") {
+  if (localized && UNLOCALIZED_SECTIONS.has(firstSegment?.replace(/\.md$/, "") ?? "")) {
     const url = request.nextUrl.clone();
     url.pathname = pathname.slice(localeSegment!.length + 1) || "/";
     return NextResponse.redirect(url, 307);
@@ -193,6 +194,9 @@ function embedHost(request: NextRequest) {
   if (route === "chat") response.headers.set("Cache-Control", "private, no-store");
   return response;
 }
+
+/** First path segments with no translated version. */
+const UNLOCALIZED_SECTIONS = new Set(["blog", "changelog", "help", "_preview"]);
 
 export const config = {
   matcher: [

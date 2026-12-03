@@ -1,3 +1,4 @@
+import { isDocsLocaleSegment } from "@frontlit/api-contract";
 /**
  * Response headers for an optional HTTP cache or CDN in front of the public
  * sites (docs/site-delivery.md §5). Standard headers only, so any cache can
@@ -26,7 +27,12 @@ export function isPrivatePath(pathname: string): boolean {
 /** Edge tags for a public path: the Layer 1 tag names (§4.3), derived from
  * the URL so the edge never needs page IDs. */
 export function edgeTags(teamId: string, pathname: string): string[] {
-  const path = pathname.replace(/\/+$/, "") || "/";
+  // A translation shares its source's tags (pages i18n PRD P4).
+  const [, prefix = ""] = pathname.split("/");
+  const unprefixed = isDocsLocaleSegment(prefix)
+    ? pathname.slice(prefix.length + 1)
+    : pathname;
+  const path = unprefixed.replace(/\/+$/, "") || "/";
   // Every route renders settings (title, theme, canonical host) or chrome.
   const tags = [`team:${teamId}`, `shell:${teamId}`];
   const [first = ""] = path.slice(1).split("/");

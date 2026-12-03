@@ -73,6 +73,18 @@ export interface PageData extends Record<string, unknown> {
   teamId?: string;
   pageSlug?: string;
   publicApiBaseUrl?: string;
+  /** The site's languages, each linking to the current page in it (pages
+   * i18n PRD P5). The footer lists them when there are two or more. */
+  languageLinks?: LanguageLink[];
+}
+
+export interface LanguageLink {
+  /** BCP 47 code, for `hreflang` and `lang`. */
+  locale: string;
+  /** The language's own name, e.g. "Français". */
+  label: string;
+  href: string;
+  current: boolean;
 }
 
 export interface WidgetProps<T extends WidgetDefaultSettings = WidgetDefaultSettings> {

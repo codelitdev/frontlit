@@ -6,7 +6,18 @@ import { useRouter } from "next/navigation";
 import { FilePlus2, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError } from "@/lib/api-client";
-import { createPage, deletePage, listPages, type Page } from "@/lib/api";
+import {
+  createPage,
+  deletePage,
+  getTeamSettings,
+  listPages,
+  type Page,
+} from "@/lib/api";
+import { docsLocaleName, UNTRANSLATED_PAGE_SLUGS } from "@frontlit/api-contract";
+import {
+  translationChipClass,
+  translationStatusLabel,
+} from "@/components/content/documentation-languages";
 import {
   filterPages,
   getPageStatusCounts,
@@ -66,6 +77,8 @@ export default function PagesPage() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<PagesFilter>("all");
   const [query, setQuery] = useState("");
+  const [locales, setLocales] = useState<string[]>([]);
+  const [translating, setTranslating] = useState<string | null>(null);
 
   const [newPageOpen, setNewPageOpen] = useState(false);
   const [newPageName, setNewPageName] = useState("");
@@ -73,6 +86,9 @@ export default function PagesPage() {
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
+    getTeamSettings()
+      .then((settings) => setLocales(settings.locales))
+      .catch(() => setLocales([]));
     listPages({ itemsPerPage: 500 })
       .then(({ items }) => setPages(items))
       .catch((error) => {
@@ -116,6 +132,20 @@ export default function PagesPage() {
       toast.error(message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  /** Adds `locale`'s translation, a copy of the page, and opens it. */
+  async function addTranslation(page: Page, locale: string) {
+    setTranslating(`${page.pageId}:${locale}`);
+    try {
+      const created = await createPage({ translationOf: page.pageId, locale });
+      router.push(`/editor/pages/${created.pageId}`);
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : "Failed to add the translation.",
+      );
+      setTranslating(null);
     }
   }
 
@@ -258,13 +288,69 @@ export default function PagesPage() {
                       <PageSummary page={page} />
                     </div>
                   )}
+                  {locales.length > 0 &&
+                    !UNTRANSLATED_PAGE_SLUGS.includes(page.slug) && (
+                      <div className="flex shrink-0 flex-wrap items-center gap-1">
+                        {locales.map((locale) => {
+                          const state = page.translations?.find(
+                            (item) => item.locale === locale,
+                          );
+                          const label = translationStatusLabel(state);
+                          const name = `${docsLocaleName(locale)}: ${label}`;
+                          const text = (
+                            <>
+                              {locale}
+                              <span className="font-medium normal-case">{label}</span>
+                            </>
+                          );
+                          const className = translationChipClass(state);
+                          if (state)
+                            return canEdit ? (
+                              <Link
+                                key={locale}
+                                href={`/editor/pages/${state.pageId}`}
+                                className={className}
+                                aria-label={`${name}. Open translation`}
+                                title={name}
+                              >
+                                {text}
+                              </Link>
+                            ) : (
+                              <span key={locale} className={className} title={name}>
+                                {text}
+                              </span>
+                            );
+                          return canEdit ? (
+                            <button
+                              key={locale}
+                              type="button"
+                              className={cn(className, "hover:bg-muted")}
+                              disabled={translating !== null}
+                              onClick={() => addTranslation(page, locale)}
+                              aria-label={`${name}. Add translation`}
+                              title={`${name}. Add translation`}
+                            >
+                              {text}
+                            </button>
+                          ) : (
+                            <span key={locale} className={className} title={name}>
+                              {text}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
                   <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
                     {relativeUpdatedAt(page.updatedAt)}
                   </span>
                   {canEdit && page.deletable && (
                     <DeleteConfirm
                       title={`Delete ${page.name}?`}
-                      description="This page and its published version will be permanently deleted."
+                      description={
+                        page.translations?.length
+                          ? "This page, its translations and their published versions will be permanently deleted."
+                          : "This page and its published version will be permanently deleted."
+                      }
                       onConfirm={() => handleDelete(page)}
                     />
                   )}

@@ -339,10 +339,13 @@ export function SelectField<T extends string>({
 export function ToggleField({
   label,
   value,
+  hint,
   onChange,
 }: {
   label: string;
   value?: boolean;
+  /** Short help shown under the label. */
+  hint?: string;
   onChange: (value: boolean) => void;
 }) {
   return (
@@ -350,7 +353,10 @@ export function ToggleField({
     // is positioned against an ancestor outside the settings panel, and
     // focusing it scrolls the whole builder out of place.
     <label className="relative flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/80 bg-muted/20 px-3 py-2.5 text-sm transition-colors hover:bg-muted/50">
-      <span className="text-xs font-semibold text-foreground">{label}</span>
+      <span className="flex flex-col gap-0.5">
+        <span className="text-xs font-semibold text-foreground">{label}</span>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </span>
       <input
         type="checkbox"
         className="peer sr-only"

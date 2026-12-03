@@ -23,6 +23,7 @@ import {
   type IncludedGitProposal,
 } from "./proposal-application";
 import { lockSettings } from "../authoring";
+import { writeSiteLanguages } from "../../site/languages";
 import { captureRevision, digest } from "../publications";
 import { syncApiReference } from "../openapi/service";
 import { DocsGitHubApp, getDocsGitHubAppConfig, GitHubDocsError } from "./app";
@@ -201,7 +202,9 @@ export async function captureGitManifest(
    * publication, so it exists before that publication can activate. */
   pages?: PagesManifest | null,
 ) {
-  const teamSettings = pages ? await getTeamSettings(job.teamId) : undefined;
+  // Also creates team_settings, which holds the site's languages.
+  const siteSettings = await getTeamSettings(job.teamId);
+  const teamSettings = pages ? siteSettings : undefined;
   return db.transaction(async (tx) => {
     const settings = await lockSettings(tx, job.teamId);
     if (process.env.DOCS_RESTORE_PENDING === "true")
@@ -513,11 +516,13 @@ export async function captureGitManifest(
       .set({
         requestedGeneration: generation,
         draftVersion: settings.draftVersion + 1,
-        // The repository declares its languages (D6).
-        locales: manifest.locales ?? [],
-        ...(manifest.defaultLocale ? { defaultLocale: manifest.defaultLocale } : {}),
       })
       .where(eq(settingsTable.teamId, job.teamId));
+    // The repository declares the site's languages (D6, pages i18n PRD P1).
+    await writeSiteLanguages(tx, job.teamId, {
+      defaultLocale: manifest.defaultLocale ?? settings.defaultLocale,
+      locales: manifest.locales ?? [],
+    });
     await tx
       .update(bindings)
       .set({

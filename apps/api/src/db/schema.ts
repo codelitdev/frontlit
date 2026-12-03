@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   check,
@@ -774,6 +775,16 @@ export const teamSettings = pgTable("team_settings", {
   /** The live site: every public page, sitemap and chrome read comes from
    * this release. Swapped atomically on publish, Git sync and rollback. */
   activeReleaseId: text("active_release_id"),
+  /** Site languages (pages i18n PRD P1), shared by pages and docs. `locales`
+   * are the translation languages; the default language is not in it. */
+  defaultLocale: text("default_locale").notNull().default("en"),
+  locales: jsonb("locales").$type<string[]>().notNull().default([]),
+  /** Draft header/footer per translation language (P3). A language without
+   * an entry, or without one of the two, uses `draftSharedWidgets`. */
+  draftLocalizedWidgets: jsonb("draft_localized_widgets")
+    .$type<Record<string, Partial<SharedWidgetsRow>>>()
+    .notNull()
+    .default({}),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
@@ -819,6 +830,12 @@ export type SiteReleaseSnapshot = {
   redirects?: { from: string; to: string; permanent?: boolean }[];
   /** `site.json`'s Markdown for AI agents, served in `/llms.txt`. */
   agentInstructions?: string;
+  /** Header/footer settings per translation language (pages i18n PRD P3);
+   * a missing one falls back to `header`/`footer`. */
+  locales?: Record<
+    string,
+    { header?: Record<string, unknown>; footer?: Record<string, unknown> }
+  >;
 };
 
 /** "preview": built from a pull request's head; never activated. */
@@ -914,9 +931,15 @@ export const siteReleasePages = pgTable(
     revisionId: text("revision_id")
       .notNull()
       .references(() => pageRevisions.id, { onDelete: "cascade" }),
+    /** A translation's language (pages i18n PRD P2); null for default-language pages. */
+    locale: text("locale"),
   },
   (table) => [
-    uniqueIndex("site_release_pages_slug_idx").on(table.releaseId, table.slug),
+    uniqueIndex("site_release_pages_slug_idx").on(
+      table.releaseId,
+      sql`coalesce(${table.locale}, '')`,
+      table.slug,
+    ),
     index("site_release_pages_page_idx").on(table.pageId),
   ],
 );
@@ -1417,6 +1440,15 @@ export const pages = pgTable(
     name: text("name").notNull(),
     slug: text("slug").notNull(),
     deletable: boolean("deletable").notNull().default(true),
+    /** A translation (pages i18n PRD P2): its language and source page. It
+     * uses the source's slug; default-language pages leave both null. */
+    locale: text("locale"),
+    translationOf: text("translation_of").references((): AnyPgColumn => pages.id, {
+      onDelete: "cascade",
+    }),
+    /** The source's live revision this translation was last brought up to
+     * date with; a different live revision means it's outdated. */
+    translatedFromRevisionId: text("translated_from_revision_id"),
     // Draft side — written by every builder/editor save. Publishing
     // snapshots it into a `page_revisions` row inside a new site release;
     // what's live is whatever the team's active release says.
@@ -1436,7 +1468,11 @@ export const pages = pgTable(
   },
   (table) => [
     index("pages_team_idx").on(table.teamId),
-    uniqueIndex("pages_team_slug_idx").on(table.teamId, table.slug),
+    uniqueIndex("pages_team_slug_idx").on(
+      table.teamId,
+      sql`coalesce(${table.locale}, '')`,
+      table.slug,
+    ),
     publicIdCheck("page_id", "pg"),
   ],
 );
@@ -1462,9 +1498,6 @@ export const documentationSettings = pgTable("documentation_settings", {
     }>()
     .notNull()
     .default({ enabled: true }),
-  /** Docs languages (docs i18n PRD D1). `locales` are the extra languages. */
-  defaultLocale: text("default_locale").notNull().default("en"),
-  locales: jsonb("locales").$type<string[]>().notNull().default([]),
 });
 
 /** D3 immutable publication store. Payloads are captured at admission, never

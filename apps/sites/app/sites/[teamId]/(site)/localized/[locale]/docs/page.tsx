@@ -1,3 +1,4 @@
+import { samePathLinks } from "@/lib/site-languages";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getCanonicalHost, getSettings } from "@/lib/api";
@@ -47,7 +48,11 @@ export default async function LocalizedDocsIndexPage({ params }: Props) {
     getTeamThemeStyle(teamId),
   ]);
   return (
-    <SiteChrome teamId={teamId}>
+    <SiteChrome
+      teamId={teamId}
+      locale={context.locale}
+      languageLinks={samePathLinks(await getSettings(teamId), context.locale, "/docs")}
+    >
       <DocsLangScope lang={context.lang.lang}>
         <Section theme={theme}>
           <ThemedDocumentationFeed

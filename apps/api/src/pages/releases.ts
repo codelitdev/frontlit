@@ -89,20 +89,27 @@ export function revisionDraftLayout(
   return createRequiredPageLayout("", body);
 }
 
-/** Render-ready layout for a published revision, with the release's chrome. */
+/** Render-ready layout for a published revision, with the release's chrome
+ * in `locale` (pages i18n PRD P3). */
 export function revisionLayout(
   content: PageRevisionContent,
   slug: string,
   site: SiteReleaseSnapshot,
+  locale?: string | null,
 ): WidgetInstanceRow[] {
   return hydrateSharedWidgets(
     revisionDraftLayout(content, slug),
-    chromeWidgets(site),
+    chromeWidgets(site, locale),
     slug,
   );
 }
 
-export function chromeWidgets(site: SiteReleaseSnapshot): SharedWidgetsRow {
+/** A language's header and footer: its own version, else the default one. */
+export function chromeWidgets(
+  site: SiteReleaseSnapshot,
+  locale?: string | null,
+): SharedWidgetsRow {
+  const own = locale ? site.locales?.[locale] : undefined;
   const widget = (name: "header" | "footer", settings: Record<string, unknown>) => ({
     widgetId: `shared-${name}`,
     name,
@@ -112,9 +119,45 @@ export function chromeWidgets(site: SiteReleaseSnapshot): SharedWidgetsRow {
     settings,
   });
   return {
-    header: widget("header", site.header),
-    footer: widget("footer", site.footer),
+    header: widget("header", own?.header ?? site.header),
+    footer: widget("footer", own?.footer ?? site.footer),
   };
+}
+
+type ChromeSettings = Pick<
+  typeof teamSettings.$inferSelect,
+  "draftSharedWidgets" | "draftLocalizedWidgets"
+>;
+
+/** The draft header and footer a page in `locale` edits and shows. */
+export function draftChrome(
+  settings: ChromeSettings,
+  locale?: string | null,
+): SharedWidgetsRow {
+  const own = locale ? settings.draftLocalizedWidgets?.[locale] : undefined;
+  return {
+    header: own?.header ?? settings.draftSharedWidgets.header,
+    footer: own?.footer ?? settings.draftSharedWidgets.footer,
+  };
+}
+
+/** Per-language header and footer drafts in release snapshot form. */
+export function draftLocalizedChrome(
+  settings: ChromeSettings,
+): NonNullable<SiteReleaseSnapshot["locales"]> {
+  const result: NonNullable<SiteReleaseSnapshot["locales"]> = {};
+  for (const [locale, widgets] of Object.entries(
+    settings.draftLocalizedWidgets ?? {},
+  )) {
+    const entry: {
+      header?: Record<string, unknown>;
+      footer?: Record<string, unknown>;
+    } = {};
+    if (widgets.header) entry.header = widgets.header.settings ?? {};
+    if (widgets.footer) entry.footer = widgets.footer.settings ?? {};
+    if (entry.header || entry.footer) result[locale] = entry;
+  }
+  return result;
 }
 
 export interface ReleasePage {
@@ -122,6 +165,8 @@ export interface ReleasePage {
   slug: string;
   name: string;
   revisionId: string;
+  /** A translation's language (pages i18n PRD P2); null on source pages. */
+  locale?: string | null;
 }
 
 export interface LoadedRelease {
@@ -162,6 +207,7 @@ async function loadRelease(
       slug: entry.slug,
       name: entry.name,
       revisionId: entry.revisionId,
+      locale: entry.locale,
       revision: {
         id: revision.id,
         hash: revision.hash,
@@ -301,16 +347,22 @@ export async function publishBuilderRelease(
     );
     const active = await getActiveRelease(teamId, tx);
     const current: ReleasePage[] = (active?.pages ?? []).map(
-      ({ pageId, slug, name, revisionId }) => ({ pageId, slug, name, revisionId }),
+      ({ pageId, slug, name, revisionId, locale }) => ({
+        pageId,
+        slug,
+        name,
+        revisionId,
+        locale,
+      }),
     );
-    const draftChrome = {
+    // Every language's header and footer go live together.
+    const chrome = {
       header: settings.draftSharedWidgets.header.settings ?? {},
       footer: settings.draftSharedWidgets.footer.settings ?? {},
+      locales: draftLocalizedChrome(settings),
     };
     const site: SiteReleaseSnapshot =
-      active && !options.publishChrome
-        ? active.site
-        : { ...active?.site, ...draftChrome };
+      active && !options.publishChrome ? active.site : { ...active?.site, ...chrome };
     const release = await insertRelease(tx, {
       teamId,
       source: "builder",
@@ -329,5 +381,11 @@ export async function draftReleasePage(
   page: typeof pages.$inferSelect,
 ): Promise<ReleasePage> {
   const revision = await ensureRevision(executor, page.teamId, draftDocument(page));
-  return { pageId: page.id, slug: page.slug, name: page.name, revisionId: revision.id };
+  return {
+    pageId: page.id,
+    slug: page.slug,
+    name: page.name,
+    revisionId: revision.id,
+    locale: page.locale,
+  };
 }
