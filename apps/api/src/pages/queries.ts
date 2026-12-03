@@ -1,5 +1,9 @@
 import { and, count, eq, ilike, inArray, isNull } from "drizzle-orm";
-import { canonicalDocsLocale, isReservedPageSlug } from "@frontlit/api-contract";
+import {
+  canonicalDocsLocale,
+  isReservedPageSlug,
+  UNTRANSLATED_PAGE_SLUGS,
+} from "@frontlit/api-contract";
 import { getSiteLanguages, type SiteLanguages } from "../site/languages";
 import { db } from "../db/client";
 import {
@@ -20,7 +24,6 @@ import {
   canonicalPageLayout,
   createRequiredSharedWidgetPlaceholders,
   hydrateSharedWidgets,
-  pageRequiresFrontlitContentFeed,
   repairStoredLayout,
   splitSubmittedLayout,
 } from "./shared-widgets";
@@ -266,10 +269,10 @@ export async function createPageTranslation(input: {
       "NOT_TRANSLATABLE",
       "Translate the source page, not a translation.",
     );
-  if (pageRequiresFrontlitContentFeed(source.slug))
+  if (UNTRANSLATED_PAGE_SLUGS.includes(source.slug))
     throw new PageTranslationError(
       "NOT_TRANSLATABLE",
-      `/${source.slug} lists blog or changelog entries, which aren't translated.`,
+      `/${source.slug} isn't translated as a page: blog, changelog and help desk stay in the default language, and docs translate in Docs.`,
     );
   if (await getPagesGitBinding(input.teamId)) throw new PageOwnedByGitError();
   const entry = releaseEntry(await getActiveRelease(input.teamId), source);

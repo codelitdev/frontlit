@@ -49,20 +49,25 @@ export function FooterWidget({
         <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {languages.map((language) => (
             <li key={language.locale}>
-              <PrimitiveLink
-                theme={overriddenTheme}
+              {/* A full navigation: the whole page changes language. */}
+              <a
                 href={language.href}
                 hrefLang={language.locale}
                 lang={language.locale}
                 aria-current={language.current ? "true" : undefined}
-                className={
-                  language.current
-                    ? "text-xs underline underline-offset-4"
-                    : "text-xs no-underline"
-                }
+                className="no-underline"
               >
-                {language.label}
-              </PrimitiveLink>
+                <PrimitiveLink
+                  theme={overriddenTheme}
+                  className={
+                    language.current
+                      ? "text-xs underline underline-offset-4"
+                      : "text-xs no-underline"
+                  }
+                >
+                  {language.label}
+                </PrimitiveLink>
+              </a>
             </li>
           ))}
         </ul>

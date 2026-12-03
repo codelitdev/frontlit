@@ -56,7 +56,7 @@ describe("footer logo and social links", () => {
     expect(html).toContain(
       'href="/fr/pricing" hrefLang="fr" lang="fr" aria-current="true"',
     );
-    expect(html).toContain('href="/pricing" hrefLang="en" lang="en"');
+    expect(html).toContain('<a href="/pricing" hrefLang="en" lang="en"');
     expect(render(false)).not.toContain("Français");
     expect(render(undefined, languageLinks.slice(1))).not.toContain("Français");
   });

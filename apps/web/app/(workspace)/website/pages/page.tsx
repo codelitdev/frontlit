@@ -13,7 +13,7 @@ import {
   listPages,
   type Page,
 } from "@/lib/api";
-import { docsLocaleName } from "@frontlit/api-contract";
+import { docsLocaleName, UNTRANSLATED_PAGE_SLUGS } from "@frontlit/api-contract";
 import {
   translationChipClass,
   translationStatusLabel,
@@ -52,9 +52,6 @@ const FILTERS: Array<{ value: PagesFilter; label: string }> = [
   { value: "draft", label: "Drafts" },
   { value: "changes", label: "Changes" },
 ];
-
-/** Pages that list blog or changelog entries, which aren't translated. */
-const FEED_SLUGS = ["blog", "changelog"];
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`) {
   return `${count} ${count === 1 ? singular : pluralForm}`;
@@ -291,57 +288,58 @@ export default function PagesPage() {
                       <PageSummary page={page} />
                     </div>
                   )}
-                  {locales.length > 0 && !FEED_SLUGS.includes(page.slug) && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-1">
-                      {locales.map((locale) => {
-                        const state = page.translations?.find(
-                          (item) => item.locale === locale,
-                        );
-                        const label = translationStatusLabel(state);
-                        const name = `${docsLocaleName(locale)}: ${label}`;
-                        const text = (
-                          <>
-                            {locale}
-                            <span className="font-medium normal-case">{label}</span>
-                          </>
-                        );
-                        const className = translationChipClass(state);
-                        if (state)
+                  {locales.length > 0 &&
+                    !UNTRANSLATED_PAGE_SLUGS.includes(page.slug) && (
+                      <div className="flex shrink-0 flex-wrap items-center gap-1">
+                        {locales.map((locale) => {
+                          const state = page.translations?.find(
+                            (item) => item.locale === locale,
+                          );
+                          const label = translationStatusLabel(state);
+                          const name = `${docsLocaleName(locale)}: ${label}`;
+                          const text = (
+                            <>
+                              {locale}
+                              <span className="font-medium normal-case">{label}</span>
+                            </>
+                          );
+                          const className = translationChipClass(state);
+                          if (state)
+                            return canEdit ? (
+                              <Link
+                                key={locale}
+                                href={`/editor/pages/${state.pageId}`}
+                                className={className}
+                                aria-label={`${name}. Open translation`}
+                                title={name}
+                              >
+                                {text}
+                              </Link>
+                            ) : (
+                              <span key={locale} className={className} title={name}>
+                                {text}
+                              </span>
+                            );
                           return canEdit ? (
-                            <Link
+                            <button
                               key={locale}
-                              href={`/editor/pages/${state.pageId}`}
-                              className={className}
-                              aria-label={`${name}. Open translation`}
-                              title={name}
+                              type="button"
+                              className={cn(className, "hover:bg-muted")}
+                              disabled={translating !== null}
+                              onClick={() => addTranslation(page, locale)}
+                              aria-label={`${name}. Add translation`}
+                              title={`${name}. Add translation`}
                             >
                               {text}
-                            </Link>
+                            </button>
                           ) : (
                             <span key={locale} className={className} title={name}>
                               {text}
                             </span>
                           );
-                        return canEdit ? (
-                          <button
-                            key={locale}
-                            type="button"
-                            className={cn(className, "hover:bg-muted")}
-                            disabled={translating !== null}
-                            onClick={() => addTranslation(page, locale)}
-                            aria-label={`${name}. Add translation`}
-                            title={`${name}. Add translation`}
-                          >
-                            {text}
-                          </button>
-                        ) : (
-                          <span key={locale} className={className} title={name}>
-                            {text}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
+                        })}
+                      </div>
+                    )}
                   <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
                     {relativeUpdatedAt(page.updatedAt)}
                   </span>

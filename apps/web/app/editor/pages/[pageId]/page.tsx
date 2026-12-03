@@ -28,7 +28,11 @@ import { FullScreenLoading } from "@/components/workspace/loading";
 import { SlugEditor } from "@/components/workspace/slug-editor";
 import { useEditorAccess } from "@/components/workspace/editor-access-gate";
 import { ApiError } from "@/lib/api-client";
-import { toSiteBranding, type SiteBranding } from "@frontlit/api-contract";
+import {
+  toSiteBranding,
+  UNTRANSLATED_PAGE_SLUGS,
+  type SiteBranding,
+} from "@frontlit/api-contract";
 import { DraftSaveBanner } from "@/components/workspace/draft-save-banner";
 import { useDraftAutosave } from "@/hooks/use-draft-autosave";
 import {
@@ -301,7 +305,7 @@ export default function PageEditorPage({
         extra={
           <>
             {languages.locales.length > 0 &&
-              !["blog", "changelog"].includes(page.slug) && (
+              !UNTRANSLATED_PAGE_SLUGS.includes(page.slug) && (
                 <PageLanguageSwitcher
                   page={page}
                   defaultLocale={languages.defaultLocale}

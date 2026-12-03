@@ -166,6 +166,16 @@ export function isReservedPageSlug(slug: string): boolean {
   );
 }
 
+/** Standard pages with no translations (pages i18n PRD P4): blog,
+ * changelog and the help desk stay single-language, and `/<locale>/docs`
+ * is the translated docs area, not a translation of the /docs page. */
+export const UNTRANSLATED_PAGE_SLUGS: readonly string[] = [
+  "blog",
+  "changelog",
+  "docs",
+  "help",
+];
+
 export const siteReleaseSchema = z.object({
   releaseId: z.string(),
   source: z.enum(["builder", "git", "preview"]),
