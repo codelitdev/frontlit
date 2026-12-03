@@ -5,12 +5,12 @@ import { ChatMessageList } from "@/components/chat-message-list";
 import { PaperclipIcon, SpinnerIcon } from "@/components/chat-icons";
 import { useVisitorChat } from "@/lib/use-visitor-chat";
 import {
-  resolveChatAccent,
+  chatThemeStyleTag,
+  resolveChatAccentColors,
   resolveSiteTheme,
-  siteThemeStyleTag,
 } from "@/lib/site-theme";
-import { SiteThemeProvider } from "@/lib/site-theme-context";
-import { Tabs } from "@frontlit/page-builder/primitives/server";
+import { SiteThemeProvider, useSiteThemeStyle } from "@/lib/site-theme-context";
+import { Badge, Tabs } from "@frontlit/page-builder/primitives/server";
 import { ChatFooter, ChatHeader, ChatWelcome } from "@/components/chat-chrome";
 import { BookOpen, MessageCircle } from "lucide-react";
 import { ChatDocsView, type DocsPageRef } from "@/components/chat-docs-view";
@@ -26,38 +26,16 @@ function AttachControl({
   attaching,
   disabled,
   accent,
-  border,
-  muted,
-  mutedForeground,
-  card,
   onFiles,
-  className,
 }: {
   attaching: boolean;
   disabled: boolean;
   accent: string;
-  border: string;
-  muted: string;
-  mutedForeground: string;
-  card: string;
   onFiles: (files: FileList | null) => void;
-  className: string;
 }) {
   return (
     <label
-      className={`flex shrink-0 cursor-pointer items-center justify-center border ${className} ${disabled ? "pointer-events-none opacity-50" : ""}`}
-      style={{
-        borderColor: border,
-        color: attaching ? accent : mutedForeground,
-        backgroundColor: card,
-      }}
-      onMouseEnter={(event) => {
-        if (disabled) return;
-        event.currentTarget.style.backgroundColor = muted;
-      }}
-      onMouseLeave={(event) => {
-        event.currentTarget.style.backgroundColor = card;
-      }}
+      className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted ${disabled ? "pointer-events-none opacity-50" : ""}`}
     >
       <input
         type="file"
@@ -79,21 +57,15 @@ function AttachControl({
   );
 }
 
+/** Files waiting to go with the next message; clicking one removes it. */
 function PendingFileChips({
   files,
   onRemove,
-  border,
-  muted,
-  foreground,
-  mutedForeground,
 }: {
   files: { attachmentId: string; fileName: string }[];
   onRemove: (attachmentId: string) => void;
-  border: string;
-  muted: string;
-  foreground: string;
-  mutedForeground: string;
 }) {
+  const theme = useSiteThemeStyle();
   if (files.length === 0) return null;
   return (
     <div className="mb-2 flex flex-wrap gap-1.5">
@@ -101,18 +73,18 @@ function PendingFileChips({
         <button
           key={file.attachmentId}
           type="button"
-          className="inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
-          style={{
-            borderColor: border,
-            backgroundColor: muted,
-            color: foreground,
-          }}
+          aria-label={`Remove ${file.fileName}`}
+          className="max-w-full"
           onClick={() => onRemove(file.attachmentId)}
         >
-          <PaperclipIcon className="h-3 w-3 shrink-0" />
-          <span className="truncate" style={{ color: mutedForeground }}>
-            {file.fileName} ×
-          </span>
+          <Badge
+            theme={theme}
+            variant="outline"
+            className="max-w-full gap-1 bg-muted font-normal text-muted-foreground"
+          >
+            <PaperclipIcon className="h-3 w-3 shrink-0" />
+            <span className="truncate">{file.fileName} ×</span>
+          </Badge>
         </button>
       ))}
     </div>
@@ -173,12 +145,13 @@ export function ChatPanel({
     [themeId, themeStyle],
   );
   const themeCss = useMemo(
-    () => siteThemeStyleTag(theme, "[data-chat-panel]"),
+    () => chatThemeStyleTag(theme, "[data-chat-panel]"),
     [theme],
   );
-  const color = resolveChatAccent(accentColor, theme);
-  const palette = theme.theme.colors.light;
-  const accent = { background: color, foreground: palette.primaryForeground };
+  const accent = useMemo(
+    () => resolveChatAccentColors(accentColor, theme),
+    [accentColor, theme],
+  );
 
   const chat = useVisitorChat({ apiBaseUrl, teamId, greeting });
   const {
@@ -414,7 +387,7 @@ export function ChatPanel({
       className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-sm transition enabled:hover:scale-105 enabled:active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:shadow-none"
       style={
         canSend || isSending
-          ? { backgroundColor: color, color: accent.foreground }
+          ? { backgroundColor: accent.background, color: accent.foreground }
           : undefined
       }
     >
@@ -443,13 +416,8 @@ export function ChatPanel({
     <AttachControl
       attaching={attaching}
       disabled={isSending || attaching}
-      accent={color}
-      border="transparent"
-      muted={palette.muted}
-      mutedForeground={palette.mutedForeground}
-      card="transparent"
+      accent={accent.background}
       onFiles={(files) => void attachFiles(files)}
-      className="h-8 w-8 rounded-full"
     />
   );
 
@@ -511,14 +479,7 @@ export function ChatPanel({
             className="w-full shrink-0"
             style={{ maxWidth: widthPx, width: "100%" }}
           >
-            <PendingFileChips
-              files={pendingFiles}
-              onRemove={removePendingFile}
-              border={palette.border}
-              muted={palette.muted}
-              foreground={palette.foreground}
-              mutedForeground={palette.mutedForeground}
-            />
+            <PendingFileChips files={pendingFiles} onRemove={removePendingFile} />
             <div
               className="flex items-end gap-1.5 border border-border bg-card px-2 py-1.5 shadow-lg"
               style={{ borderRadius: radiusPx }}
@@ -553,14 +514,7 @@ export function ChatPanel({
               onSubmit={onSubmit}
               className="shrink-0 border-t border-border bg-card px-3 pb-2 pt-3"
             >
-              <PendingFileChips
-                files={pendingFiles}
-                onRemove={removePendingFile}
-                border={palette.border}
-                muted={palette.muted}
-                foreground={palette.foreground}
-                mutedForeground={palette.mutedForeground}
-              />
+              <PendingFileChips files={pendingFiles} onRemove={removePendingFile} />
               <div
                 className="flex items-end gap-1.5 border border-input bg-background px-2 py-1.5 transition focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30"
                 style={{ borderRadius: radiusPx }}
