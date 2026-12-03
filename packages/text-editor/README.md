@@ -123,6 +123,10 @@ Everything below is on unless you exclude it.
 
 Paragraphs and plain text are always allowed.
 
+The page title is the document's only H1, so the editor never offers
+Heading 1: the menus, the toolbar, `# ` and Ctrl/⌘ + Alt + 1 start at
+level 2. A profile can still allow level 1, so stored H1s load and render.
+
 ### The block library
 
 Each block is a function you call inside `blocks: [...]`, so you can pass options.
