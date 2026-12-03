@@ -20,6 +20,7 @@ export * from "./image";
 export * from "./inline-code";
 export * from "./input";
 export * from "./label";
+export * from "./message-bubble";
 export * from "./link";
 export * from "./native-select";
 export * from "./popover";

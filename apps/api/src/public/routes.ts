@@ -20,6 +20,7 @@ import {
   readApiSpec,
 } from "../documentation/openapi/service";
 import { getChatbotSettings } from "../chatbot/queries";
+import { getInboxAiPolicy } from "../inbox-ai/policy";
 import { rateBotAnswer } from "../chatbot/feedback";
 import { findTeamById, findTeamByPublicId } from "../team/queries";
 import { needsHuman, runInboxAi } from "../inbox-ai/generate";
@@ -530,6 +531,7 @@ const impl = s.router(contract.public, {
         widgetStyle,
         starterQuestions,
       } = await getChatbotSettings(team.id);
+      const policy = await getInboxAiPolicy(team.id, "chatbot");
       return {
         status: 200,
         body: {
@@ -540,6 +542,7 @@ const impl = s.router(contract.public, {
           variant,
           widgetStyle,
           starterQuestions,
+          aiAnswers: policy.autoReply,
         },
       };
     },

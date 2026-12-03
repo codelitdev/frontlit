@@ -230,6 +230,7 @@ export interface PublicChatbotSettings {
   variant: ChatbotWidgetVariant;
   widgetStyle: ChatbotWidgetStyle;
   starterQuestions: string[];
+  aiAnswers: boolean;
 }
 
 export async function getChatbotSettings(
