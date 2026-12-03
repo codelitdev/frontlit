@@ -2,7 +2,7 @@ import type { WidgetConfig } from "@/embed/types";
 import { getChatbotSettings } from "./api";
 import { EMBED_ORIGIN } from "./config";
 import { loadSiteTheme } from "./load-site-theme";
-import { resolveChatAccent, resolveSiteTheme } from "./site-theme";
+import { readableTextOn, resolveChatAccent, resolveSiteTheme } from "./site-theme";
 
 /**
  * Settings the embed loader needs to draw the launcher and open the chat
@@ -35,7 +35,10 @@ export async function getWidgetConfig(teamId: string): Promise<WidgetConfig | nu
     },
     colors: {
       primary: resolveChatAccent(settings.accentColor, theme),
-      primaryForeground: light.primaryForeground,
+      // The team's own accent gets whichever text reads on it.
+      primaryForeground:
+        (settings.accentColor?.trim() && readableTextOn(settings.accentColor)) ||
+        light.primaryForeground,
       card: light.card,
       border: light.border,
       mutedForeground: light.mutedForeground,
