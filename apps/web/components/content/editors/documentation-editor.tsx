@@ -46,6 +46,7 @@ import {
 } from "@/components/content/documentation-languages";
 import { docsLocaleName, docsLocaleSegment } from "@frontlit/api-contract";
 import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 const NO_SECTION = "none";
@@ -348,6 +349,11 @@ export default function DocumentationEditor({
       </Select>
     ) : null;
   const contentDiagnostics = validateDocsContent(doc.draftContent).diagnostics;
+  const diagnostics = doc.diagnostics ?? [];
+  const checksLabel =
+    doc.publishable === false
+      ? `${diagnostics.length} ${diagnostics.length === 1 ? "issue" : "issues"}`
+      : `${diagnostics.length} ${diagnostics.length === 1 ? "warning" : "warnings"}`;
 
   return (
     <WritingEditorShell
@@ -397,6 +403,21 @@ export default function DocumentationEditor({
       discardDescription="Discard all unpublished changes on this doc? This cannot be undone."
       headerActions={
         <>
+          {diagnostics.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`${checksLabel}. Show in document settings`}
+              onClick={() => setSettingsOpen(true)}
+              data-testid="doc-checks-button"
+              className={
+                doc.publishable === false ? "text-destructive" : "text-[var(--warning)]"
+              }
+            >
+              <TriangleAlert aria-hidden />
+              {checksLabel}
+            </Button>
+          )}
           {languageSwitcher}
           <DocumentationTools
             compact
@@ -416,6 +437,34 @@ export default function DocumentationEditor({
       }
       settings={
         <div className="space-y-7">
+          {(diagnostics.length > 0 || doc.source === "git") && (
+            <section aria-labelledby="doc-checks-heading" className="space-y-2">
+              <h3 id="doc-checks-heading" className="text-sm font-semibold">
+                {diagnostics.length > 0 ? "Checks" : "Publishing"}
+              </h3>
+              {diagnostics.length > 0 && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    {doc.publishable === false
+                      ? "Resolve these before publishing."
+                      : "These don't block publishing."}
+                  </p>
+                  <ul className="list-disc space-y-1 pl-5 text-sm">
+                    {diagnostics.map((item, i) => (
+                      <li key={i}>{item.message}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {doc.source === "git" && (
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  This doc syncs from GitHub. Edits save as drafts; create a pull
+                  request to review them, and merged changes update your documentation
+                  site.
+                </p>
+              )}
+            </section>
+          )}
           {translation ? (
             <SlugEditor
               slug={doc.draftMeta.ownSlug ? (doc.draftSlug ?? doc.slug) : ""}
@@ -592,26 +641,6 @@ export default function DocumentationEditor({
               Mark as up to date
             </Button>
           </div>
-        </Banner>
-      )}
-      {doc.source === "git" && (
-        <Banner className="m-6">
-          Edits save as drafts. Create a pull request to review them in GitHub; valid
-          merged changes update your documentation site.
-        </Banner>
-      )}
-      {doc.diagnostics && doc.diagnostics.length > 0 && (
-        <Banner className="m-6">
-          <p>
-            {doc.publishable
-              ? "Saved with warnings."
-              : "Draft saved. Resolve these issues before publishing."}
-          </p>
-          <ul>
-            {doc.diagnostics.map((item, i) => (
-              <li key={i}>{item.message}</li>
-            ))}
-          </ul>
         </Banner>
       )}
       {contentDiagnostics.length > 0 ? (
