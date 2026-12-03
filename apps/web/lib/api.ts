@@ -1298,7 +1298,7 @@ export function updateInboxAiSettings(channels: {
 export type ChatbotWidgetVariant = "bubble" | "text_input";
 export type ChatbotWidgetStyle = {
   bubbleShape: "circle" | "rounded" | "square";
-  bubbleIcon: "chat" | "message" | "sparkles" | "bot";
+  bubbleIcon: "chat" | "message" | "sparkles" | "bot" | "help";
   bubbleSize: "sm" | "md" | "lg";
   inputRadius: "none" | "sm" | "md" | "lg" | "full";
   inputPlaceholder: string | null;

@@ -451,7 +451,7 @@ describe("API input validation schemas", () => {
       updateChatbotSettingsBodySchema.safeParse({
         enabled: true,
         variant: "bubble",
-        widgetStyle: { bubbleSize: "lg" },
+        widgetStyle: { bubbleSize: "lg", bubbleIcon: "help" },
       }).success,
     ).toBe(true);
     expect(

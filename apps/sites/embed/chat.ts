@@ -40,6 +40,7 @@ const ICONS: Record<string, string> = {
   message: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
   sparkles: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   bot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 5v3M9 12h.01M15 12h.01M9 16h6"/>',
+  help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3M12 17h.01"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const RADIUS: Record<string, string> = {

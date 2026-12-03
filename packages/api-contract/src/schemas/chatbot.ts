@@ -13,7 +13,7 @@ export const chatbotWidgetStyleSchema = z.object({
   /** Bubble launcher shape. */
   bubbleShape: z.enum(["circle", "rounded", "square"]).default("circle"),
   /** Icon drawn inside the bubble. */
-  bubbleIcon: z.enum(["chat", "message", "sparkles", "bot"]).default("chat"),
+  bubbleIcon: z.enum(["chat", "message", "sparkles", "bot", "help"]).default("chat"),
   /** Bubble diameter. */
   bubbleSize: z.enum(["sm", "md", "lg"]).default("md"),
   /** Corner radius of the text-input launcher. */

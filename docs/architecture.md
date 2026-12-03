@@ -753,7 +753,7 @@ questions their content answers badly.
   site-wide. An optional chatbot `accentColor` overrides the primary only.
 - **Launcher variants** (workspace `/settings/chatbot`):
     - `bubble` — classic floating button; style: shape (circle/rounded/square),
-      icon (chat/message/sparkles/bot), size (sm/md/lg).
+      icon (chat/message/sparkles/bot/help), size (sm/md/lg).
     - `text_input` — bottom bar that looks like a message field; style: corner
       radius, width, placeholder. Clicking opens the same chat panel.
       Accent color is shared. Stored as `variant` + `widget_style` jsonb on
