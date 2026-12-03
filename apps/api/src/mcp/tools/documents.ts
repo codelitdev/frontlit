@@ -1,3 +1,4 @@
+import { attachTranslationState } from "../../documentation/translations";
 import type { McpToolRegistrar } from "../tool-registry";
 import { z } from "zod";
 import {
@@ -9,6 +10,7 @@ import {
   successMessageSchema,
   textEditorContentSchema,
   createDocumentationBodySchema,
+  listDocumentationQuerySchema,
   updateDocumentationBodySchema,
   documentationValidationErrorSchema,
   EXCERPT_DESCRIPTION,
@@ -68,6 +70,9 @@ const DOCUMENTATION_ONLY_KEYS = [
   "draftMarkdown",
   "draftHash",
   "draftGitSource",
+  "locale",
+  "translationOf",
+  "translatedFromRevisionId",
 ] as const;
 
 function toPublicDocument<T extends Record<string, unknown>>(doc: T) {
@@ -238,7 +243,7 @@ export function registerDocumentTools(
     {
       description:
         kind === "doc"
-          ? `Creates a new ${humanLabel} (draft only) for the current team.${featuredImageHelp}`
+          ? `Creates a new ${humanLabel} (draft only) for the current team. To translate a page, read the source with get_${label}, then create the translation here with \`translationOf\` (the source documentId), \`locale\` and the translated title and Markdown. Do not set section or order on a translation; set \`slug\` only for a localized URL.${featuredImageHelp}`
           : `Creates a new ${humanLabel} (draft only) for the current team. Pass the body as Markdown (\`markdown\`) or TipTap JSON (\`content\`), or omit both for an empty draft. Set \`excerpt\` here too: it is the published page's meta description and social card text. Invalid Markdown returns structured diagnostics with line numbers.${featuredImageHelp}`,
       inputSchema:
         kind === "doc"
@@ -292,9 +297,24 @@ export function registerDocumentTools(
     `list_${label}s`,
     {
       description: `Lists the team's ${humanLabel}s, most recently edited first, as summaries: status (draft, published or published_with_changes) and publishedAt, without bodies. Use get_${label} for one ${humanLabel}'s content. Results are paged; total is the number of matching ${humanLabel}s.`,
-      inputSchema: { q: z.string().optional(), ...listPagingInput },
+      inputSchema:
+        kind === "doc"
+          ? {
+              q: z.string().optional(),
+              locale: listDocumentationQuerySchema.shape.locale,
+              needsTranslation: listDocumentationQuerySchema.shape.needsTranslation,
+              ...listPagingInput,
+            }
+          : { q: z.string().optional(), ...listPagingInput },
       outputSchema: z.object({
-        items: z.array(summarySchema),
+        items: z.array(
+          kind === "doc"
+            ? summarySchema.extend({
+                locale: z.string().nullable().optional(),
+                translations: documentationSchema.shape.translations,
+              })
+            : summarySchema,
+        ),
         total: z.number(),
       }),
       annotations: {
@@ -306,10 +326,17 @@ export function registerDocumentTools(
       const teamId = getTeamId(extra);
       if (!teamId) return AUTH_ERROR;
       try {
-        const [items, total] = await Promise.all([
-          listDocuments(kind, { teamId, q: args.q, ...listPaging(args) }),
-          countDocuments(kind, { teamId, q: args.q }),
+        const filters = {
+          q: args.q,
+          locale: args.locale,
+          needsTranslation: args.needsTranslation,
+        };
+        const [listed, total] = await Promise.all([
+          listDocuments(kind, { teamId, ...filters, ...listPaging(args) }),
+          countDocuments(kind, { teamId, ...filters }),
         ]);
+        const items: any[] =
+          kind === "doc" ? await attachTranslationState(listed) : listed;
         // No bodies: they make a list too large for MCP clients, which
         // truncate the result before the status fields.
         return jsonResult({
@@ -321,6 +348,11 @@ export function registerDocumentTools(
               status: deriveDocumentStatus(doc),
               publishedAt: doc.publishedAt,
               updatedAt: doc.updatedAt,
+              // Only when the team translates, so plain lists stay small.
+              ...(doc.locale ? { locale: doc.locale } : {}),
+              ...(Object.keys(doc.translations ?? {}).length
+                ? { translations: doc.translations }
+                : {}),
             }),
           ),
           total,

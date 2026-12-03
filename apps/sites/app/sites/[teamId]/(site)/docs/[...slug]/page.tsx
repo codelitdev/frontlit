@@ -1,5 +1,12 @@
 import type { Metadata, ResolvingMetadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
+import { docsLocaleName } from "@frontlit/api-contract";
+import {
+  hreflangAlternates,
+  languageOptions,
+  resolveDocsLocale,
+} from "@/lib/docs-page";
+import { docsPath } from "@/lib/docs-locale";
 import { extractDocHeadings } from "@/lib/extract-doc-headings";
 import {
   BUILD_TEAM_ID,
@@ -14,6 +21,7 @@ import { serializeJsonLd, techArticleJsonLd } from "@frontlit/site-seo";
 import { API_PUBLIC_URL } from "@/lib/config";
 import { SiteChrome } from "@/components/site-chrome";
 import { ThemedDocArticle } from "@/components/themed-docs";
+import { DocsLangScope } from "@/components/docs-lang-scope";
 import {
   ThemedApiLanding,
   ThemedApiOperation,
@@ -21,7 +29,8 @@ import {
 import { API_REFERENCE_LABEL, collectionHref, loadDocsTree } from "@/lib/docs-tree";
 
 interface Props {
-  params: Promise<{ teamId: string; slug: string[] }>;
+  /** `locale` is set on `/<locale>/docs/…` (docs i18n PRD D3). */
+  params: Promise<{ teamId: string; slug: string[]; locale?: string }>;
 }
 
 export function generateStaticParams() {
@@ -60,9 +69,11 @@ export async function generateMetadata(
   { params }: Props,
   parent: ResolvingMetadata,
 ): Promise<Metadata> {
-  const { teamId, slug: segments } = await params;
+  const { teamId, slug: segments, locale: segment } = await params;
   const slug = segments.join("/");
-  const api = await apiTarget(teamId, slug);
+  const context = await resolveDocsLocale(teamId, segment);
+  if (!context) return {};
+  const api = context.locale ? null : await apiTarget(teamId, slug);
   if (api) {
     if (!api.operation)
       return api.missing
@@ -89,11 +100,12 @@ export async function generateMetadata(
     );
   }
   const [doc, settings, previous] = await Promise.all([
-    getDocumentationBySlug(teamId, slug),
+    getDocumentationBySlug(teamId, slug, context.locale),
     getSettings(teamId),
     parent,
   ]);
   if (!doc) return {};
+  const host = await getCanonicalHost(teamId);
 
   const seo = resolveSeo(
     {
@@ -105,12 +117,21 @@ export async function generateMetadata(
     previous.title?.absolute || "Website",
   );
 
-  const url = `https://${await getCanonicalHost(teamId)}/docs/${slug}`;
-  const index = seo.robotsIndex && !settings?.hideFromSearch;
+  // A fallback page points at the default-language original and stays out
+  // of search (D4).
+  const url = `https://${host}${docsPath(
+    doc.fallback ? null : context.locale,
+    context.defaultLocale,
+    doc.fallback ? (doc.sourceSlug ?? slug) : slug,
+  )}`;
+  const index = seo.robotsIndex && !settings?.hideFromSearch && !doc.fallback;
   return {
     title: seo.title,
     description: seo.description ?? undefined,
-    alternates: { canonical: url },
+    alternates: {
+      canonical: url,
+      languages: doc.fallback ? undefined : hreflangAlternates(host, context, doc),
+    },
     openGraph: {
       url,
       type: "article",
@@ -123,9 +144,14 @@ export async function generateMetadata(
 }
 
 export default async function DocPage({ params }: Props) {
-  const { teamId, slug: segments } = await params;
+  const { teamId, slug: segments, locale: segment } = await params;
   const slug = segments.join("/");
+  const context = await resolveDocsLocale(teamId, segment);
+  if (!context) notFound();
+  const { locale, lang } = context;
   const api = await apiTarget(teamId, slug);
+  // The API reference isn't translated; it lives at /docs only.
+  if (api && locale) redirect(`/docs/${slug}`);
   if (api) {
     if (api.missing) notFound();
     const collections = await loadDocsTree(teamId);
@@ -152,10 +178,19 @@ export default async function DocPage({ params }: Props) {
     );
   }
   const [doc, collections] = await Promise.all([
-    getDocumentationBySlug(teamId, slug),
-    loadDocsTree(teamId),
+    getDocumentationBySlug(teamId, slug, locale),
+    loadDocsTree(teamId, locale),
   ]);
-  if (!doc) notFound();
+  if (!doc) {
+    // A translation with its own slug owns the source route in its language (D3).
+    const moved =
+      locale &&
+      (await loadDocsTree(teamId, locale))
+        .flatMap((c) => c.items)
+        .find((item) => item.sourceSlug === slug);
+    if (moved) permanentRedirect(`${lang.base}/${moved.slug}`);
+    notFound();
+  }
 
   const canonicalHost = await getCanonicalHost(teamId);
   const headings = doc.content ? extractDocHeadings(doc.content) : [];
@@ -175,11 +210,11 @@ export default async function DocPage({ params }: Props) {
               imageUrl: (doc.featuredImage?.url as string | undefined) ?? null,
               publishedAt: doc.publishedAt,
               updatedAt: doc.updatedAt,
-              url: `https://${canonicalHost}/docs/${slug}`,
+              url: `https://${canonicalHost}${lang.base}/${slug}`,
               breadcrumb: [
                 {
-                  name: "Help Center",
-                  url: `https://${canonicalHost}/docs`,
+                  name: lang.strings.helpCenter,
+                  url: `https://${canonicalHost}${lang.base}`,
                 },
                 ...(collection && collectionUrl
                   ? [
@@ -191,24 +226,33 @@ export default async function DocPage({ params }: Props) {
                   : []),
                 {
                   name: doc.title ?? slug,
-                  url: `https://${canonicalHost}/docs/${slug}`,
+                  url: `https://${canonicalHost}${lang.base}/${slug}`,
                 },
               ],
             }),
           ),
         }}
       />
-      <ThemedDocArticle
-        title={doc.title}
-        content={doc.content}
-        featuredImage={doc.featuredImage}
-        headings={headings}
-        collections={collections}
-        currentSlug={slug}
-        collection={collection}
-        teamId={teamId}
-        publicApiBaseUrl={API_PUBLIC_URL}
-      />
+      <DocsLangScope lang={lang.lang}>
+        <ThemedDocArticle
+          title={doc.title}
+          content={doc.content}
+          featuredImage={doc.featuredImage}
+          headings={headings}
+          collections={collections}
+          currentSlug={slug}
+          collection={collection}
+          teamId={teamId}
+          publicApiBaseUrl={API_PUBLIC_URL}
+          lang={lang}
+          languages={languageOptions(context, doc)}
+          notice={
+            doc.fallback && locale
+              ? lang.strings.notTranslated(docsLocaleName(locale))
+              : null
+          }
+        />
+      </DocsLangScope>
     </SiteChrome>
   );
 }

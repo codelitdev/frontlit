@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { canonicalDocsLocale, docsLocaleSegment } from "@frontlit/api-contract";
 import { parseStrictJson } from "./strict-json";
 import {
   DOCS_LIMITS,
@@ -37,10 +38,15 @@ const sectionsSchema = z
               .max(512),
             name: z.string().trim().min(1).max(200),
             order: z.number().int().safe(),
+            /** Section name per declared locale (docs i18n PRD D5). */
+            labels: z.record(z.string(), z.string().trim().max(200)).optional(),
           })
           .strict(),
       )
       .max(1000),
+    /** The repository declares its languages (docs i18n PRD D6). */
+    defaultLocale: z.string().max(20).optional(),
+    locales: z.array(z.string().max(20)).max(50).optional(),
   })
   .strict();
 
@@ -150,10 +156,13 @@ export async function importDocumentationTree(input: {
   }
   const metadataFile = files.find((e) => e.path === `${directory}/_sections.json`);
   let configuredSections: z.infer<typeof sectionsSchema>["sections"] = [];
+  let declared: { defaultLocale?: string; locales?: string[] } = {};
   if (metadataFile) {
     const text = await read(metadataFile);
     try {
-      configuredSections = sectionsSchema.parse(parseStrictJson(text)).sections;
+      const parsed = sectionsSchema.parse(parseStrictJson(text));
+      configuredSections = parsed.sections;
+      declared = parsed;
     } catch {
       fail(
         "INVALID_SECTIONS",
@@ -167,6 +176,17 @@ export async function importDocumentationTree(input: {
     )
       fail("INVALID_SECTIONS", "Section folders must be unique.", metadataFile.path);
   }
+  const languages = declaredLanguages(declared, metadataFile?.path);
+  for (const section of configuredSections)
+    if (section.labels)
+      section.labels = Object.fromEntries(
+        Object.entries(section.labels).flatMap(([code, label]) => {
+          const locale = canonicalDocsLocale(code);
+          return locale && languages.locales.includes(locale) && label
+            ? [[locale, label]]
+            : [];
+        }),
+      );
   const folderNames = new Map<string, string>();
   const docs = [];
   // Page problems are collected so one check reports every broken page;
@@ -176,14 +196,18 @@ export async function importDocumentationTree(input: {
     .filter((e) => e.path.endsWith(".md"))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))) {
     const markdown = await read(entry);
+    const pairing = translationPath(entry.path, directory, languages.locales);
     let parsed: ReturnType<typeof parseDocsMarkdown>;
     let resolved: ReturnType<typeof resolveDocsSourcePath>;
     try {
       parsed = parseDocsMarkdown(markdown, { file: entry.path });
+      // A translation takes its source's route (set once paired below)
+      // unless it sets a slug, so its file name needn't be a valid slug.
+      const slug = parsed.frontmatter!.slug as string | undefined;
       resolved = resolveDocsSourcePath(
-        entry.path,
+        pairing?.sourcePath ?? entry.path,
         directory,
-        parsed.frontmatter!.slug as string | undefined,
+        pairing && slug === undefined ? "translation" : slug,
       );
     } catch (error) {
       if (!(error instanceof DocsContentError)) throw error;
@@ -196,7 +220,7 @@ export async function importDocumentationTree(input: {
       continue;
     }
     const frontmatter = parsed.frontmatter!;
-    if (resolved.sectionSlug) {
+    if (resolved.sectionSlug && !pairing) {
       const name = resolved.relativePath.split("/")[0];
       const previous = folderNames.get(resolved.sectionSlug);
       if (previous && previous !== name) {
@@ -226,11 +250,57 @@ export async function importDocumentationTree(input: {
       navTitle:
         (frontmatter.nav_title as string | undefined) ?? (frontmatter.title as string),
       navOrder: (frontmatter.nav_order as number | undefined) ?? 0,
+      locale: pairing?.locale ?? null,
+      /** The source file's path, for a translation. */
+      translationOf: pairing?.sourcePath ?? null,
+      ownSlug: !!pairing && typeof frontmatter.slug === "string",
     });
   }
+  // Pair translations with their sources: order, section and (unless it
+  // sets its own) route come from the source page (D3, D5, D6).
+  const bySource = new Map(docs.filter((d) => !d.locale).map((d) => [d.sourcePath, d]));
+  const paired = new Map<string, string>();
+  for (const doc of docs.filter((d) => d.locale)) {
+    const source = bySource.get(doc.translationOf!);
+    const key = `${doc.translationOf}\0${doc.locale}`;
+    if (!source) {
+      problems.push(
+        diagnostic(
+          "ORPHAN_TRANSLATION",
+          "This translation has no source page. Add the default-language file it translates.",
+          { file: doc.sourcePath, relatedFiles: [doc.translationOf!] },
+        ),
+      );
+      continue;
+    }
+    if (paired.has(key)) {
+      problems.push(
+        diagnostic(
+          "DUPLICATE_TRANSLATION",
+          "A page has two translations in this language.",
+          { file: doc.sourcePath, relatedFiles: [paired.get(key)!] },
+        ),
+      );
+      continue;
+    }
+    paired.set(key, doc.sourcePath);
+    if (!doc.ownSlug) {
+      doc.slug = source.slug;
+      doc.route = source.route;
+    }
+    doc.sectionSlug = source.sectionSlug;
+    doc.navOrder = source.navOrder;
+    // A translation is live only alongside its source (D9.1 rule 5).
+    doc.published = doc.published && source.published;
+  }
+  // Routes are unique per language; a translation's own slug counts too.
   const routes = new Map<string, string>();
-  for (const doc of docs.filter((d) => d.published)) {
-    const previous = routes.get(doc.route);
+  const placed = new Set(paired.values());
+  for (const doc of docs.filter(
+    (d) => d.published && (!d.locale || placed.has(d.sourcePath)),
+  )) {
+    const key = `${doc.locale ?? ""}\0${doc.route}`;
+    const previous = routes.get(key);
     if (previous)
       problems.push(
         diagnostic(
@@ -243,7 +313,7 @@ export async function importDocumentationTree(input: {
           },
         ),
       );
-    else routes.set(doc.route, doc.sourcePath);
+    else routes.set(key, doc.sourcePath);
   }
   if (problems.length) throw new DocsContentError(problems);
   const sections = [...folderNames].map(([folder, name], order) => ({
@@ -260,12 +330,67 @@ export async function importDocumentationTree(input: {
     (a, b) =>
       a.order - b.order || (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0),
   );
+  // Sources first, so a translation's source is known when it is stored.
   docs.sort(
     (a, b) =>
+      Number(!!a.locale) - Number(!!b.locale) ||
       a.navOrder - b.navOrder ||
       (a.sourcePath < b.sourcePath ? -1 : a.sourcePath > b.sourcePath ? 1 : 0),
   );
-  return { commitSha: input.commitSha, directory, docs, sections, bytes };
+  return {
+    commitSha: input.commitSha,
+    directory,
+    docs,
+    sections,
+    bytes,
+    ...(languages.declared
+      ? { defaultLocale: languages.defaultLocale, locales: languages.locales }
+      : {}),
+  };
+}
+
+/** The languages `_sections.json` declares; none declared means no translations. */
+function declaredLanguages(
+  declared: { defaultLocale?: string; locales?: string[] },
+  file?: string,
+) {
+  const defaultLocale =
+    declared.defaultLocale === undefined
+      ? "en"
+      : canonicalDocsLocale(declared.defaultLocale);
+  if (!defaultLocale)
+    fail("INVALID_LOCALE", "Unsupported docs language in defaultLocale.", file);
+  const locales: string[] = [];
+  for (const code of declared.locales ?? []) {
+    const locale = canonicalDocsLocale(code);
+    if (!locale) fail("INVALID_LOCALE", `Unsupported docs language "${code}".`, file);
+    if (locale !== defaultLocale && !locales.includes(locale)) locales.push(locale);
+  }
+  return {
+    declared: declared.defaultLocale !== undefined || declared.locales !== undefined,
+    defaultLocale,
+    locales,
+  };
+}
+
+/**
+ * The source file a translation file translates, by folder (`fr/x.md`) or
+ * suffix (`x.fr.md`). Only declared locales count, so other files keep their
+ * meaning (D6). Case-insensitive: a ported `pt-BR/` folder matches `pt-BR`.
+ */
+export function translationPath(path: string, directory: string, locales: string[]) {
+  if (!locales.length || !path.startsWith(`${directory}/`)) return null;
+  const relative = path.slice(directory.length + 1);
+  const bySegment = (segment: string) =>
+    locales.find(
+      (code) => docsLocaleSegment(code) === segment.replace(/_/g, "-").toLowerCase(),
+    );
+  const [first, ...rest] = relative.split("/");
+  const folder = rest.length ? bySegment(first) : undefined;
+  if (folder) return { locale: folder, sourcePath: `${directory}/${rest.join("/")}` };
+  const suffix = /^(.+)\.([A-Za-z]{2}(?:[-_][A-Za-z]{2})?)\.md$/.exec(relative);
+  const locale = suffix && bySegment(suffix[2]);
+  return locale ? { locale, sourcePath: `${directory}/${suffix[1]}.md` } : null;
 }
 
 export type DocumentationGitManifest = Awaited<

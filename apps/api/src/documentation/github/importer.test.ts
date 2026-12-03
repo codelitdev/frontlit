@@ -225,4 +225,105 @@ describe("immutable Git documentation manifest", () => {
       fixture({ "bad.md": md("", "![local](image.png)") }),
     ).rejects.toMatchObject({ diagnostics: [{ code: "UNMANAGED_BINARY" }] });
   });
+  describe("translations (docs i18n PRD D6, I13, I14, I19)", () => {
+    const sections = (extra: object) =>
+      JSON.stringify({
+        version: 1,
+        sections: [
+          {
+            folder: "support",
+            name: "Support",
+            order: 0,
+            labels: { fr: "Assistance" },
+          },
+        ],
+        ...extra,
+      });
+    it("pairs folder and suffix translations of declared locales with their sources", async () => {
+      const manifest = await fixture({
+        "_sections.json": sections({ defaultLocale: "en", locales: ["fr", "pt_BR"] }),
+        "x.md": md("nav_order: 3\n"),
+        "fr/x.md": md("description: En français\nnav_order: 9\n"),
+        "support/z.md": md("slug: zed\n"),
+        "support/z.fr.md": md(),
+        "pt-BR/support/z.md": md("slug: zed-br\n"),
+      });
+      expect(manifest).toMatchObject({ defaultLocale: "en", locales: ["fr", "pt-BR"] });
+      expect(manifest.sections).toEqual([
+        { folder: "support", name: "Support", order: 0, labels: { fr: "Assistance" } },
+      ]);
+      const by = Object.fromEntries(manifest.docs.map((d) => [d.sourcePath, d]));
+      expect(by["docs/fr/x.md"]).toMatchObject({
+        locale: "fr",
+        translationOf: "docs/x.md",
+        slug: "x",
+        navOrder: 3,
+        ownSlug: false,
+      });
+      // The source's own slug is the translation's route unless it sets one.
+      expect(by["docs/support/z.fr.md"]).toMatchObject({
+        locale: "fr",
+        translationOf: "docs/support/z.md",
+        slug: "zed",
+        sectionSlug: "support",
+      });
+      expect(by["docs/pt-BR/support/z.md"]).toMatchObject({
+        locale: "pt-BR",
+        slug: "zed-br",
+        ownSlug: true,
+      });
+      // Sources come first, so the sync stores them before their translations.
+      expect(manifest.docs.map((d) => !!d.locale)).toEqual([
+        false,
+        false,
+        true,
+        true,
+        true,
+      ]);
+    });
+    it("reports orphan and duplicate translations", async () => {
+      const failure = await fixture({
+        "_sections.json": sections({ locales: ["fr"] }),
+        "z.md": md(),
+        "fr/y.md": md(),
+        "fr/z.md": md(),
+        "z.fr.md": md(),
+      }).catch((error) => error);
+      expect(failure.diagnostics.map((d: any) => [d.code, d.file]).sort()).toEqual([
+        ["DUPLICATE_TRANSLATION", "docs/z.fr.md"],
+        ["ORPHAN_TRANSLATION", "docs/fr/y.md"],
+      ]);
+    });
+    it("keeps routes unique per language", async () => {
+      const failure = await fixture({
+        "_sections.json": sections({ locales: ["fr"] }),
+        "a.md": md(),
+        "b.md": md(),
+        "fr/a.md": md(),
+        "fr/b.md": md("slug: a\n"),
+      }).catch((error) => error);
+      expect(failure.diagnostics.map((d: any) => [d.code, d.file])).toEqual([
+        ["DUPLICATE_ROUTE", "docs/fr/b.md"],
+      ]);
+      // The same slug in another language is fine.
+      const manifest = await fixture({
+        "_sections.json": sections({ locales: ["fr"] }),
+        "a.md": md(),
+        "b.md": md(),
+        "fr/b.md": md("slug: b\n"),
+      });
+      expect(manifest.docs).toHaveLength(3);
+    });
+    it("leaves undeclared codes alone and rejects unsupported languages", async () => {
+      const manifest = await fixture({ "fr/x.md": md(), "y.md": md() });
+      expect(manifest.docs.every((d) => d.locale === null)).toBe(true);
+      expect(manifest.sections.map((s) => s.folder)).toEqual(["fr"]);
+      expect(manifest).not.toHaveProperty("locales");
+      await expect(
+        fixture({ "_sections.json": sections({ locales: ["xx"] }), "y.md": md() }),
+      ).rejects.toMatchObject({
+        diagnostics: [expect.objectContaining({ code: "INVALID_LOCALE" })],
+      });
+    });
+  });
 });

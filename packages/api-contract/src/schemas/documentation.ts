@@ -48,6 +48,24 @@ export const documentationSchema = makeDocumentSchema(documentationMetaSchema).e
   validatedAgainstPublicationId: z.string().nullable().optional(),
   /** Set on a publish: the publication it queued. */
   publicationId: z.string().optional(),
+  // Docs translations (docs i18n PRD D9.3).
+  /** Null on default-locale pages. */
+  locale: z.string().nullable().optional(),
+  /** The default-locale page this one translates. */
+  translationOf: z.string().nullable().optional(),
+  translatedFromRevisionId: z.string().nullable().optional(),
+  /** The source page was published again after this translation was last marked current. */
+  outdated: z.boolean().optional(),
+  /** On a default-locale page: its translations by locale. */
+  translations: z
+    .record(
+      z.object({
+        documentId: z.string(),
+        status: z.string(),
+        outdated: z.boolean(),
+      }),
+    )
+    .optional(),
 });
 /** DM-VALIDATE: preserve content fields until the headless validator can reject them. */
 export const documentationContentInputSchema = textEditorContentSchema.passthrough();
@@ -87,6 +105,18 @@ export const createDocumentationBodySchema = makeCreateDocumentBodySchema(
         "Body as Markdown (CommonMark/GFM plus rich blocks). Every block, prop and limit: https://frontlit.app/schema/content.v1.json",
       ),
     gitSourcePath: z.string().min(1).max(1024).optional(),
+    translationOf: z
+      .string()
+      .optional()
+      .describe(
+        "To create a translation: the documentId of the default-language page it translates. Requires `locale`. Section and order come from that page; the body defaults to a copy of it.",
+      ),
+    locale: z
+      .string()
+      .optional()
+      .describe(
+        "Language of the translation, e.g. `fr` or `pt-BR`. Requires `translationOf`.",
+      ),
   })
   .strict();
 export const updateDocumentationBodySchema = makeUpdateDocumentBodySchema(
@@ -105,14 +135,40 @@ export const updateDocumentationBodySchema = makeUpdateDocumentBodySchema(
         "Body as Markdown (CommonMark/GFM plus rich blocks). Every block, prop and limit: https://frontlit.app/schema/content.v1.json",
       ),
     gitSourcePath: z.string().min(1).max(1024).optional(),
+    markCurrent: z
+      .boolean()
+      .optional()
+      .describe(
+        "On a translation: record that it now matches the source page's current published version. Set only after the whole translation is brought in line.",
+      ),
   })
   .strict();
+
+export const listDocumentationQuerySchema = z.object({
+  q: z.string().optional(),
+  offset: z.coerce.number().int().min(0).optional(),
+  itemsPerPage: z.coerce.number().int().min(1).optional(),
+  locale: z
+    .string()
+    .optional()
+    .describe(
+      "List this language's translations, or `all` for every page in every language. Defaults to default-language pages.",
+    ),
+  needsTranslation: z
+    .string()
+    .optional()
+    .describe(
+      "A locale: list default-language pages whose translation into it is missing or outdated.",
+    ),
+});
 
 export const documentationSectionSchema = z.object({
   sectionId: z.string(),
   name: z.string(),
   slug: z.string(),
   order: z.number(),
+  /** Translated names by locale. */
+  labels: z.record(z.string()).optional(),
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
 });
@@ -121,17 +177,21 @@ export const createDocumentationSectionBodySchema = z.object({
   expectedDocsDraftVersion: z.number().int().positive(),
   name: z.string().min(1),
   order: z.number().optional(),
+  labels: z.record(z.string().max(200)).optional(),
 });
 
 export const updateDocumentationSectionBodySchema = z.object({
   expectedDocsDraftVersion: z.number().int().positive(),
   name: z.string().optional(),
   order: z.number().optional(),
+  labels: z.record(z.string().max(200)).optional(),
 });
 
 export const searchDocumentationQuerySchema = z.object({
   q: z.string().min(1),
   k: z.coerce.number().int().min(1).max(20).optional(),
+  /** Search one translated docs language only (docs i18n PRD D7). */
+  locale: z.string().optional(),
 });
 
 export const documentationSearchResultSchema = z.object({
@@ -209,6 +269,10 @@ export const documentationSettingsSchema = z.object({
   policyEpoch: z.number().int(),
   requestedGeneration: z.number().int(),
   purgeGeneration: z.number().int(),
+  /** Docs languages (docs i18n PRD D1). */
+  defaultLocale: z.string().optional(),
+  /** Extra languages translations can be written in. */
+  locales: z.array(z.string()).optional(),
 });
 export const updateDocumentationSettingsBodySchema = z
   .object({
@@ -217,7 +281,19 @@ export const updateDocumentationSettingsBodySchema = z
       .object({
         enabled: z.boolean(),
       })
-      .strict(),
+      .strict()
+      .optional(),
+    defaultLocale: z
+      .string()
+      .optional()
+      .describe("Can change only while no translations exist."),
+    locales: z
+      .array(z.string())
+      .max(20)
+      .optional()
+      .describe(
+        'Extra languages, e.g. ["fr", "pt-BR"]. Removing one unpublishes its translations on the next publication and keeps their drafts.',
+      ),
   })
   .strict();
 
@@ -293,6 +369,12 @@ export const documentationExpectedIdentitySchema = z.object({
   expectedPublicationId: z.string().optional(),
   expectedPolicyEpoch: z.coerce.number().int().nonnegative().optional(),
 });
+
+/** Public snapshot: one language's view of the live docs (docs i18n PRD D3–D5). */
+export const documentationSnapshotQuerySchema =
+  documentationExpectedIdentitySchema.extend({
+    locale: z.string().optional(),
+  });
 
 export const documentationHistoryQuerySchema = z
   .object({

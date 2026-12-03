@@ -1,3 +1,4 @@
+import { docsLang } from "@/lib/docs-locale";
 import {
   getApiReference,
   getDocumentationSnapshot,
@@ -10,6 +11,8 @@ import {
 export type DocsNavItem = {
   documentId: string;
   slug: string;
+  /** Docs translations: the default-language route of this page. */
+  sourceSlug?: string;
   title: string | null;
   excerpt: string | null;
   featuredImage?: Record<string, unknown> | null;
@@ -22,6 +25,8 @@ export type DocsCollection = {
   sectionId: string | null;
   name: string;
   slug: string | null;
+  /** `/docs` or `/fr/docs`: where this collection's pages live. */
+  base: string;
   items: DocsNavItem[];
   /** Set for the API reference (docs/openapi-support.md): its own landing
    * page and its operations grouped by tag. */
@@ -32,6 +37,7 @@ function toNavItem(doc: PublicDocument<DocumentationMeta>): DocsNavItem {
   return {
     documentId: doc.documentId,
     slug: doc.slug,
+    sourceSlug: (doc as { sourceSlug?: string }).sourceSlug ?? doc.slug,
     title:
       typeof doc.meta.frontmatter?.nav_title === "string" &&
       doc.meta.frontmatter.nav_title.trim()
@@ -45,6 +51,7 @@ function toNavItem(doc: PublicDocument<DocumentationMeta>): DocsNavItem {
 export function buildDocsTree(
   sections: DocumentationSection[],
   items: PublicDocument<DocumentationMeta>[],
+  lang = docsLang(null),
 ): DocsCollection[] {
   const bySection = new Map<string, PublicDocument<DocumentationMeta>[]>();
   const unsectioned: PublicDocument<DocumentationMeta>[] = [];
@@ -66,13 +73,15 @@ export function buildDocsTree(
     sectionId: section.sectionId,
     name: section.name,
     slug: section.slug,
+    base: lang.base,
     items: (bySection.get(section.sectionId) ?? []).map(toNavItem),
   }));
   if (unsectioned.length > 0) {
     collections.push({
       sectionId: null,
-      name: "More",
+      name: lang.strings.more,
       slug: null,
+      base: lang.base,
       items: unsectioned.map(toNavItem),
     });
   }
@@ -100,17 +109,21 @@ export function apiCollection(reference: PublicApiReference): DocsCollection {
     sectionId: `api:${reference.mount}`,
     name: API_REFERENCE_LABEL,
     slug: reference.mount,
+    base: "/docs",
     items: groups.flatMap((group) => group.items),
     api: { href: `/docs/${reference.mount}`, groups },
   };
 }
 
-export async function loadDocsTree(teamId: string): Promise<DocsCollection[]> {
-  const [{ sections, items }, reference] = await Promise.all([
-    getDocumentationSnapshot(teamId),
+export async function loadDocsTree(
+  teamId: string,
+  locale?: string | null,
+): Promise<DocsCollection[]> {
+  const [{ sections, items, defaultLocale }, reference] = await Promise.all([
+    getDocumentationSnapshot(teamId, locale),
     getApiReference(teamId),
   ]);
-  const collections = buildDocsTree(sections, items);
+  const collections = buildDocsTree(sections, items, docsLang(locale, defaultLocale));
   if (!reference) return collections;
   const more = collections.findIndex((collection) => collection.sectionId === null);
   collections.splice(
@@ -123,5 +136,5 @@ export async function loadDocsTree(teamId: string): Promise<DocsCollection[]> {
 
 export function collectionHref(collection: DocsCollection): string | null {
   if (collection.api) return collection.api.href;
-  return collection.slug ? `/docs/collections/${collection.slug}` : null;
+  return collection.slug ? `${collection.base}/collections/${collection.slug}` : null;
 }

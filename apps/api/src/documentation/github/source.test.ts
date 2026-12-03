@@ -32,6 +32,8 @@ import {
   getGitHubSource,
 } from "./source";
 import { submitGitProposal } from "./proposals";
+import { readLocalizedDocumentation } from "../localized";
+import { attachTranslationState } from "../translations";
 import { processGitSync } from "./worker";
 import { enableGitPages, previewGitPages } from "../../pages/git-source";
 import { getPublishedPageBySlug } from "../../pages/queries";
@@ -966,6 +968,44 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
     );
     expect((await readDocumentation(teamId)).items).toHaveLength(1);
   });
+  it("resolves relative .md links to published routes and keeps the authored link in drafts (D13)", async () => {
+    const pages: Record<string, string> = {
+      ["1".repeat(40)]:
+        "---\ntitle: Inbox\nslug: inbox\n---\n\n## Set up email {#setup}\n\nText.\n",
+      ["2".repeat(40)]:
+        "---\ntitle: A\n---\n\nSee [inbox](../inbox.md#setup) and [self](./a.md).\n",
+    };
+    app.commitTree.mockImplementation(
+      async (_t: string, _o: string, _n: string, commit: string) => [
+        { path: "docs", mode: "040000", type: "tree", sha: commit },
+        { path: "docs/inbox.md", mode: "100644", type: "blob", sha: "1".repeat(40) },
+        { path: "docs/guides/a.md", mode: "100644", type: "blob", sha: "2".repeat(40) },
+      ],
+    );
+    app.blob.mockImplementation(
+      async (_t: string, _o: string, _n: string, id: string) => Buffer.from(pages[id]),
+    );
+    await connect();
+    await publishSync();
+    const live = await readDocumentation(teamId);
+    const page = live.items.find((item) => item.slug === "guides/a")!;
+    const hrefs = JSON.stringify(page.content).match(/"href":"[^"]+"/g);
+    expect(hrefs).toEqual(['"href":"/docs/inbox#setup"', '"href":"/docs/guides/a"']);
+    expect(page.meta).not.toHaveProperty("sourcePath");
+    const draft = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, page.documentId),
+    }))!;
+    expect(JSON.stringify(draft.draftContent)).toContain("../inbox.md#setup");
+    // A broken file link and a missing anchor block the next sync.
+    pages["2".repeat(40)] =
+      "---\ntitle: A\n---\n\n[gone](./missing.md) [bad](../inbox.md#nope)\n";
+    app.branchHead.mockResolvedValue(secondSha);
+    await gitState.enqueueGitSync(teamId);
+    const failed = await processGitSync(teamId, app as unknown as DocsGitHubApp);
+    expect(failed).toMatchObject({ status: "failed" });
+    expect(JSON.stringify(failed)).toContain("BROKEN_LINK");
+    expect(JSON.stringify(failed)).toContain("BROKEN_ANCHOR");
+  });
   it("preserves a path-only draft move through upstream import and reports unpublished changes", async () => {
     await connect();
     await publishSync();
@@ -1663,5 +1703,140 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
     await gitState.enqueueGitSync(teamId);
     await publishSync();
     expect((await readDocumentation(teamId)).items).toHaveLength(0);
+  });
+  it("imports declared translations in both layouts, keeps them fresh by file and localizes their links (I13, I15, I21)", async () => {
+    const ids = { sections: "1", b: "2", a: "3", frA: "4", bFr: "5" };
+    const blobId = (key: string, version = 0) => key.repeat(39) + String(version);
+    const versions: Record<string, number> = { b: 0, bFr: 0 };
+    const text: Record<string, string> = {
+      sections: JSON.stringify({
+        version: 1,
+        sections: [
+          { folder: "guides", name: "Guides", order: 0, labels: { fr: "Guides FR" } },
+        ],
+        locales: ["fr"],
+      }),
+      b: "---\ntitle: B\n---\n\n## Setup {#setup}\n\nText.\n",
+      a: "---\ntitle: A\n---\n\nSee [B](../b.md#setup).\n",
+      frA: "---\ntitle: A fr\nslug: guides/a-fr\n---\n\nVoir [B](../b.md#setup).\n",
+      bFr: "---\ntitle: B fr\n---\n\n## Configurer {#setup}\n\nTexte.\n",
+    };
+    const blobs = () => ({
+      [blobId(ids.sections)]: text.sections,
+      [blobId(ids.b, versions.b)]: text.b,
+      [blobId(ids.a)]: text.a,
+      [blobId(ids.frA)]: text.frA,
+      [blobId(ids.bFr, versions.bFr)]: text.bFr,
+    });
+    app.commitTree.mockImplementation(
+      async (_t: string, _o: string, _n: string, commit: string) => [
+        { path: "docs", mode: "040000", type: "tree", sha: commit },
+        {
+          path: "docs/_sections.json",
+          mode: "100644",
+          type: "blob",
+          sha: blobId(ids.sections),
+        },
+        {
+          path: "docs/b.md",
+          mode: "100644",
+          type: "blob",
+          sha: blobId(ids.b, versions.b),
+        },
+        { path: "docs/guides/a.md", mode: "100644", type: "blob", sha: blobId(ids.a) },
+        {
+          path: "docs/fr/guides/a.md",
+          mode: "100644",
+          type: "blob",
+          sha: blobId(ids.frA),
+        },
+        {
+          path: "docs/b.fr.md",
+          mode: "100644",
+          type: "blob",
+          sha: blobId(ids.bFr, versions.bFr),
+        },
+      ],
+    );
+    app.blob.mockImplementation(
+      async (_t: string, _o: string, _n: string, id: string) =>
+        Buffer.from(blobs()[id]),
+    );
+    await connect();
+    await publishSync();
+    const config = await db.query.documentationSettings.findFirst({
+      where: eq(settings.teamId, teamId),
+    });
+    expect(config).toMatchObject({ defaultLocale: "en", locales: ["fr"] });
+    const french = (await readLocalizedDocumentation(teamId, undefined, "fr"))!;
+    const page = (slug: string) => french.items.find((i: any) => i.slug === slug)!;
+    expect(page("guides/a-fr")).toMatchObject({ title: "A fr", fallback: false });
+    expect(page("b")).toMatchObject({ title: "B fr", fallback: false });
+    // The French page's relative link lands on the French translation (I21).
+    expect(JSON.stringify(page("guides/a-fr").content)).toContain(
+      '"href":"/fr/docs/b#setup"',
+    );
+    const english = (await readLocalizedDocumentation(teamId, undefined, null))!;
+    expect(
+      JSON.stringify(english.items.find((i: any) => i.slug === "guides/a")!.content),
+    ).toContain('"href":"/docs/b#setup"');
+    expect(french.sections.map((s: any) => s.name)).toEqual(["Guides FR"]);
+    const outdated = async () => {
+      const rows = await db.query.documents.findMany({
+        where: eq(documents.teamId, teamId),
+      });
+      const fr = rows.find((r) => r.translationOf && r.draftTitle === "B fr")!;
+      const [state] = await attachTranslationState([fr as any]);
+      return (state as any).outdated;
+    };
+    expect(await outdated()).toBe(false);
+    // Changing the source makes the translation outdated; editing the
+    // translation file brings it current (I15).
+    text.b = "---\ntitle: B\n---\n\n## Setup {#setup}\n\nNew text.\n";
+    versions.b = 1;
+    app.branchHead.mockResolvedValue(secondSha);
+    await gitState.enqueueGitSync(teamId);
+    await publishSync();
+    expect(await outdated()).toBe(true);
+    text.bFr = "---\ntitle: B fr\n---\n\n## Configurer {#setup}\n\nNouveau texte.\n";
+    versions.bFr = 1;
+    app.branchHead.mockResolvedValue("d".repeat(40));
+    await gitState.enqueueGitSync(teamId);
+    await publishSync();
+    expect(await outdated()).toBe(false);
+    // Editing a translation proposes only its file, with the fields it owns (I16).
+    const fr = (await db.query.documents.findFirst({
+      where: and(eq(documents.teamId, teamId), eq(documents.draftTitle, "B fr")),
+    }))!;
+    await db
+      .update(bindings)
+      .set({ capabilities: { read: true, proposals: true, directCommit: false } })
+      .where(eq(bindings.teamId, teamId));
+    const saved = (await saveDocumentation(teamId, fr.documentId, {
+      expectedDraftVersion: fr.draftVersion,
+      title: "B en français",
+    }))!;
+    const [key] = await db
+      .insert(apiKeys)
+      .values({ teamId, keyHash: crypto.randomUUID(), keyPrefix: "test" })
+      .returning();
+    const captured = await submitGitProposal(
+      teamId,
+      { kind: "apikey", keyId: key.id },
+      {
+        title: "Translate B",
+        selected: [
+          { documentId: fr.documentId, expectedDraftVersion: saved.draftVersion },
+        ],
+        idempotencyKey: crypto.randomUUID(),
+      },
+    );
+    const proposal = (await db.query.documentationGitProposals.findFirst({
+      where: eq(proposals.proposalId, captured.proposalId),
+    }))!;
+    const [change] = (proposal as any).changes;
+    expect(change.target.sourcePath).toBe("docs/b.fr.md");
+    expect(change.target.markdown).toContain("title: B en français");
+    expect(change.target.markdown).not.toMatch(/^(slug|nav_order):/m);
   });
 });

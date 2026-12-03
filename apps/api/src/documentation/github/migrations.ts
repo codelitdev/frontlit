@@ -1,4 +1,4 @@
-import { gitSiteFolders, gitSiteRoot } from "@frontlit/api-contract";
+import { docsLocaleSegment, gitSiteFolders, gitSiteRoot } from "@frontlit/api-contract";
 import { and, eq, inArray } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import {
@@ -74,6 +74,11 @@ function exportDoc(row: typeof documents.$inferSelect, published: boolean) {
     published,
     indexable: row.draftMeta.indexable !== false,
   };
+  // A translation owns neither order nor, unless it set one, a slug (D6).
+  if (row.translationOf) {
+    delete fm.nav_order;
+    if (row.draftMeta.ownSlug !== true) delete fm.slug;
+  }
   delete fm.featured_image;
   if (row.draftFeaturedImage)
     fm.featured_image = {
@@ -377,7 +382,12 @@ export async function planGitMigration(
     if (!settings.activePublicationId && docs.some((d) => d.publishedAt))
       fail("MIGRATION_BOOTSTRAP_REQUIRED");
     const exported: Plan["files"] = [];
-    for (const draft of docs) {
+    // Translations follow their sources into a folder per language (D6).
+    const relativePaths = new Map<string, string>();
+    const ordered = [...docs].sort(
+      (a, b) => Number(!!a.translationOf) - Number(!!b.translationOf),
+    );
+    for (const draft of ordered) {
       // Git starts from the published state; newer editor edits stay local drafts.
       const accepted = live.find((x) => x.member.documentId === draft.documentId);
       const doc = accepted
@@ -392,9 +402,24 @@ export async function planGitMigration(
           }
         : draft;
       const unpublished = !!accepted && exportDoc(draft, true) !== exportDoc(doc, true);
-      const section = sections.find((s) => s.sectionId === doc.draftMeta.sectionId);
-      if (doc.draftMeta.sectionId && !section) fail("MIGRATION_SECTIONS_MISMATCH");
-      const path = `${directory}/${section ? `${section.slug}/` : ""}${doc.documentId}.md`;
+      let relative: string;
+      if (draft.translationOf) {
+        const source = relativePaths.get(draft.translationOf);
+        // A translation whose language was removed stays a local draft.
+        if (
+          !source ||
+          !draft.locale ||
+          !(settings.locales ?? []).includes(draft.locale)
+        )
+          continue;
+        relative = `${docsLocaleSegment(draft.locale)}/${source}`;
+      } else {
+        const section = sections.find((s) => s.sectionId === doc.draftMeta.sectionId);
+        if (doc.draftMeta.sectionId && !section) fail("MIGRATION_SECTIONS_MISMATCH");
+        relative = `${section ? `${section.slug}/` : ""}${doc.documentId}.md`;
+        relativePaths.set(doc.documentId, relative);
+      }
+      const path = `${directory}/${relative}`;
       const markdown = exportDoc(doc, !!accepted);
       exported.push({
         path,
@@ -413,7 +438,12 @@ export async function planGitMigration(
             folder: s.slug,
             name: s.name,
             order: s.order,
+            ...(Object.keys(s.labels ?? {}).length ? { labels: s.labels } : {}),
           })),
+          // The repository declares the languages from here on (D6).
+          ...(settings.locales?.length
+            ? { defaultLocale: settings.defaultLocale, locales: settings.locales }
+            : {}),
         },
         null,
         2,
@@ -820,6 +850,7 @@ export async function activateGitMigration(
             identity.documentId!,
             section?.sectionId ?? null,
             identity.draftVersion!,
+            original.translationOf,
           ),
           // Unpublished edits must differ from the imported base so sync keeps them.
           draftHash: identity.unpublished
@@ -829,6 +860,7 @@ export async function activateGitMigration(
                   identity.documentId!,
                   section?.sectionId ?? null,
                   identity.draftVersion!,
+                  original.translationOf,
                 ),
               )
             : original.draftHash,

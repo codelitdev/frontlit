@@ -16,7 +16,7 @@ import {
   documentationGitMigrationPrs as migrationPrs,
 } from "../../db/schema";
 import type { AuthzContext } from "../../auth/authorize";
-import { saveDocumentation, getDocsSettings } from "../authoring";
+import { saveDocumentation, getDocsSettings, updateDocsSettings } from "../authoring";
 import {
   bootstrapDocumentation,
   queuePublication,
@@ -391,6 +391,78 @@ describe("reviewed CMS adoption after a platform-created setup PR", () => {
         app,
       ),
     ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+  });
+  it("exports translations into a language folder with the declared languages and labels, and round-trips them (I17)", async () => {
+    const settings = await getDocsSettings(teamId);
+    await updateDocsSettings(teamId, {
+      expectedDocsDraftVersion: settings.draftVersion,
+      locales: ["fr"],
+    });
+    const [section] = await db
+      .insert(docSections)
+      .values({
+        teamId,
+        name: "Guides",
+        slug: "guides",
+        order: 0,
+        labels: { fr: "Guides FR" },
+      })
+      .returning();
+    const source = (await saveDocumentation(teamId, null, {
+      title: "Guide",
+      slug: "guide",
+      markdown: "## Setup {#setup}\n\nText.",
+      meta: { sectionId: section.sectionId },
+    }))!;
+    const french = (await saveDocumentation(teamId, null, {
+      title: "Guide fr",
+      translationOf: source.documentId,
+      locale: "fr",
+      markdown: "## Configurer {#setup}\n\nTexte.",
+    }))!;
+    const s = await bootstrapDocumentation(teamId);
+    const pub = await queuePublication(teamId, {
+      selected: [source, french].map((d) => ({
+        documentId: d.documentId,
+        expectedDraftVersion: d.draftVersion,
+      })),
+      removals: [],
+      expectedPublicationId: s.activePublicationId,
+      expectedDocsDraftVersion: s.draftVersion,
+      idempotencyKey: "translated",
+    });
+    await db
+      .update(publications)
+      .set({ nextAttemptAt: new Date(0) })
+      .where(eq(publications.publicationId, pub.publicationId));
+    expect(await processPublication(teamId, pub.publicationId)).toMatchObject({
+      status: "active",
+    });
+    const before = await readDocumentation(teamId, undefined, { locale: "*" });
+    const p = await plan();
+    const file = p.files.find((f) => f.documentId === french.documentId)!;
+    expect(file.path).toBe(`docs/fr/guides/${source.documentId}.md`);
+    expect(file.markdown).toContain("title: Guide fr");
+    expect(file.markdown).not.toMatch(/^(slug|nav_order):/m);
+    const sectionsFile = JSON.parse(p.files.find((f) => !f.documentId)!.markdown);
+    expect(sectionsFile).toMatchObject({
+      defaultLocale: "en",
+      locales: ["fr"],
+      sections: [{ folder: "guides", labels: { fr: "Guides FR" } }],
+    });
+    commit(p.files);
+    expect(
+      await verifyGitMigration(teamId, actor, p.planId, {}, config, app),
+    ).toMatchObject({ verified: true });
+    await activateGitMigration(teamId, actor, p.planId, activation(p), config, app);
+    // The first import after adoption changes nothing.
+    expect(await processGitSync(teamId, app)).toMatchObject({
+      status: "active",
+      publicationId: before.publicationId,
+    });
+    expect((await readDocumentation(teamId, undefined, { locale: "*" })).items).toEqual(
+      before.items,
+    );
   });
   it("refuses export verification and adoption during restore without consuming the reviewed plan", async () => {
     await createPublished();

@@ -11,6 +11,7 @@ export * from "./schemas/media";
 export * from "./schemas/documents";
 export * from "./schemas/featured-image";
 export * from "./content-paths";
+export * from "./locales";
 export * from "./schemas/articles";
 export * from "./schemas/documentation";
 export * from "./schemas/documentation-github";

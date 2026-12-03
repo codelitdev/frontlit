@@ -1,7 +1,19 @@
+import { canonicalDocsLocale } from "@frontlit/api-contract";
 import { publishSingleDocument, rebuildDocumentationRetrieval } from "./publications";
+import {
+  docSourcePath,
+  fileLinkTargets,
+  resolveFileLink,
+  withoutSourcePath,
+} from "./file-links";
+import {
+  rejectSourceOwnedFields,
+  requireTranslationLocale,
+  sourceActiveRevision,
+} from "./translations";
 import { reserveDocumentationValidation } from "./admission";
 import { gitDraftSource } from "./github/drafts";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { withDbTransaction } from "../db/transaction";
 import {
@@ -62,6 +74,8 @@ export async function getDocsSettings(teamId: string) {
       requestedGeneration: 0,
       purgeGeneration: 0,
       indexing: { enabled: true },
+      defaultLocale: "en",
+      locales: [] as string[],
     }
   );
 }
@@ -239,10 +253,23 @@ export async function draftReport(
       where: and(eq(documents.teamId, teamId), eq(documents.kind, "doc")),
     }));
   const route = draft.draftSlug;
+  // Routes are unique per locale. A translation without its own slug uses its
+  // source's route; one with its own slug must not take another page's route,
+  // which that page's fallback already uses in every locale (D3).
+  const translation = !!draft.translationOf;
+  const ownSlug = draft.draftMeta?.ownSlug === true;
+  const competes = (x: any) =>
+    translation
+      ? x.documentId !== draft.translationOf &&
+        (!x.translationOf ||
+          (x.locale === draft.locale && x.draftMeta?.ownSlug === true))
+      : !x.translationOf;
   if (
+    (!translation || ownSlug) &&
     rows.some(
       (x) =>
         x.documentId !== options.documentId &&
+        competes(x) &&
         ((x.draftSlug ?? x.slug) === route ||
           (!options.candidates && x.publishedAt && x.slug === route)),
     )
@@ -297,28 +324,65 @@ export async function draftReport(
         path,
         true,
       );
+  const fromPath = docSourcePath(draft);
   for (const { href, path } of links) {
     if (/^https?:|^mailto:/i.test(href)) continue;
-    const base = new URL(`/docs/${route}`, "https://docs.invalid");
-    const target = new URL(href, base);
-    if (!target.pathname.startsWith("/docs/")) continue;
-    const slug = target.pathname.slice(6).replace(/\/$/, "");
-    // Links to API reference pages aren't validated in v1.
-    if (underApiMount(slug)) continue;
-    const doc =
-      slug === route
-        ? draft
-        : rows.find(
-            (x) =>
-              (options.candidates
-                ? (x.draftSlug ?? x.slug)
-                : x.publishedAt
-                  ? x.slug
-                  : (x.draftSlug ?? x.slug)) === slug,
-          );
+    const file = resolveFileLink(href, fromPath ?? "");
+    let doc: any;
+    let target: URL;
+    if (file) {
+      // A relative `.md` link targets a file (D13); only Git-owned pages have one.
+      if (!fromPath) {
+        add(
+          "BROKEN_LINK",
+          "Links to .md files work only in Git-connected docs. Use /docs/<slug>.",
+          path,
+        );
+        continue;
+      }
+      // Anchors are checked on the page the link lands on (D6).
+      doc =
+        file.path === fromPath
+          ? draft
+          : fileLinkTargets(file.path, draft.locale)
+              .map((path) => rows.find((x) => docSourcePath(x) === path))
+              .find(Boolean);
+      target = new URL(file.hash || "#", "https://docs.invalid");
+    } else {
+      const base = new URL(`/docs/${route}`, "https://docs.invalid");
+      target = new URL(href, base);
+      if (!target.pathname.startsWith("/docs/")) continue;
+      const slug = target.pathname.slice(6).replace(/\/$/, "");
+      // Links to API reference pages aren't validated in v1.
+      if (underApiMount(slug)) continue;
+      doc =
+        slug === route
+          ? draft
+          : rows.find(
+              (x) =>
+                !x.translationOf &&
+                (options.candidates
+                  ? (x.draftSlug ?? x.slug)
+                  : x.publishedAt
+                    ? x.slug
+                    : (x.draftSlug ?? x.slug)) === slug,
+            );
+    }
     if (!doc) {
       add("BROKEN_LINK", "The target documentation page does not exist.", path);
       continue;
+    }
+    // From a translation, a link to a source page lands on that language's
+    // published translation when there is one; its anchor is checked there (D6).
+    if (draft.locale && doc !== draft && !doc.translationOf) {
+      const localized = rows.find(
+        (x) =>
+          x.translationOf === doc.documentId &&
+          x.locale === draft.locale &&
+          (options.candidates || x.publishedAt),
+      );
+      if (localized)
+        doc = localized.documentId === options.documentId ? draft : localized;
     }
     if (
       target.hash &&
@@ -344,12 +408,118 @@ async function derived(draft: any) {
         title: draft.draftTitle,
         slug: draft.draftSlug,
         description: draft.draftExcerpt,
-        ...draft.draftMeta,
+        ...withoutSourcePath(draft.draftMeta),
       },
       embeddingConfigurationVersion: "authoring-v1",
     }),
   };
 }
+/**
+ * Translation rules shared by the editor, REST and MCP (docs i18n PRD D9.1).
+ * Normalizes `patch` in place and returns what the save needs to know.
+ */
+async function prepareTranslation(
+  tx: any,
+  teamId: string,
+  settings: any,
+  existing: any,
+  patch: any,
+) {
+  const { translationOf, locale: requested, markCurrent } = patch;
+  const pinHeadingIds = (content: any) => {
+    if (!content) return content;
+    const ids = extractDocsHeadings(content).map((h) => h.id);
+    let next = 0;
+    const walk = (node: any): any =>
+      node.type === "heading"
+        ? { ...node, attrs: { ...node.attrs, id: ids[next++] } }
+        : node.content
+          ? { ...node, content: node.content.map(walk) }
+          : node;
+    return walk(content);
+  };
+  delete patch.translationOf;
+  delete patch.locale;
+  delete patch.markCurrent;
+  const creating =
+    !existing && (translationOf !== undefined || requested !== undefined);
+  if (!creating && !existing?.translationOf) {
+    if (markCurrent)
+      throw new DocsContentError([
+        diagnostic("INVALID_REQUEST", "markCurrent applies to translations only."),
+      ]);
+    return null;
+  }
+  // The create schema defaults `meta.order` to 0; only an explicit order counts.
+  if (creating && patch.meta?.order === 0) delete patch.meta.order;
+  rejectSourceOwnedFields(patch);
+  let result: { source?: any; locale?: string; markCurrent?: boolean } = {
+    markCurrent: !!markCurrent,
+  };
+  if (creating) {
+    if (!translationOf || !requested)
+      throw new DocsContentError([
+        diagnostic(
+          "INVALID_REQUEST",
+          "A translation needs both translationOf and locale.",
+        ),
+      ]);
+    const locale = requireTranslationLocale(settings, requested);
+    const source = await tx.query.documents.findFirst({
+      where: scope(teamId, translationOf),
+    });
+    if (!source || source.translationOf)
+      throw new DocsContentError([
+        diagnostic(
+          "INVALID_REFERENCE",
+          "Translations are created from a default-language documentation page.",
+          { fieldPath: "translationOf" },
+        ),
+      ]);
+    const duplicate = await tx.query.documents.findFirst({
+      where: and(
+        eq(documents.teamId, teamId),
+        eq(documents.translationOf, source.documentId),
+        eq(documents.locale, locale),
+      ),
+    });
+    if (duplicate)
+      throw new DocsContentError([
+        diagnostic(
+          "TRANSLATION_EXISTS",
+          "This page already has a translation in that language.",
+          {
+            documentId: duplicate.documentId,
+          },
+        ),
+      ]);
+    if (settings.source === "git")
+      throw new DocsContentError([
+        diagnostic(
+          "SOURCE_REQUIRES_GIT",
+          "Add translations of Git-owned docs as files in the repository.",
+        ),
+      ]);
+    // The body starts as a copy of the source (rule 3), with each heading's
+    // anchor pinned as `{#id}` so translating the text keeps links working.
+    if (patch.content === undefined)
+      patch.content = pinHeadingIds(
+        source.publishedAt ? source.content : source.draftContent,
+      );
+    result = { ...result, source, locale };
+  }
+  // A translation uses its source's route unless it sets its own slug (D3).
+  if (patch.slug !== undefined) {
+    const own = patch.slug.trim() !== "";
+    patch.meta = { ...patch.meta, ownSlug: own };
+    if (!own) patch.slug = (result.source ?? existing).slug;
+  } else if (creating) {
+    patch.slug = result.source.draftSlug ?? result.source.slug;
+    patch.meta = { ...patch.meta, ownSlug: false };
+  }
+  return result;
+}
+
 export async function saveDocumentation(
   teamId: string,
   documentId: string | null,
@@ -375,6 +545,7 @@ export async function saveDocumentation(
     if (documentId && !existing) return null;
     if (existing && patch.expectedDraftVersion !== existing.draftVersion)
       throw new DraftConflict(existing.draftVersion);
+    const translation = await prepareTranslation(tx, teamId, settings, existing, patch);
     if (settings.source === "editor" && patch.gitSourcePath !== undefined)
       throw new DocsContentError([
         diagnostic(
@@ -382,11 +553,16 @@ export async function saveDocumentation(
           "Source paths apply to Git-owned documentation.",
         ),
       ]);
-    const draft = proposed(existing, patch);
+    const draft: any = proposed(existing, patch);
+    draft.translationOf =
+      existing?.translationOf ?? translation?.source?.documentId ?? null;
+    draft.locale = existing?.locale ?? translation?.locale ?? null;
     const source =
       settings.source === "git"
         ? await gitDraftSource(tx, teamId, existing, patch.gitSourcePath)
         : null;
+    if (source?.sourcePath)
+      draft.draftMeta = { ...draft.draftMeta, sourcePath: source.sourcePath };
     const report = await draftReport(teamId, draft, {
       documentId: existing?.documentId,
       executor: tx,
@@ -402,6 +578,15 @@ export async function saveDocumentation(
           ...computed,
           draftGitSource: source,
           draftVersion: existing.draftVersion + 1,
+          ...(translation?.markCurrent
+            ? {
+                translatedFromRevisionId: await sourceActiveRevision(
+                  teamId,
+                  existing.translationOf!,
+                  tx,
+                ),
+              }
+            : {}),
           updatedAt: new Date(),
         })
         .where(
@@ -411,7 +596,27 @@ export async function saveDocumentation(
           ),
         )
         .returning();
-    else {
+    else if (translation?.source) {
+      [row] = await tx
+        .insert(documents)
+        .values({
+          teamId,
+          kind: "doc",
+          slug: translation.source.slug,
+          authorAccountId,
+          ...draft,
+          ...computed,
+          draftGitSource: source,
+          locale: translation.locale,
+          translationOf: translation.source.documentId,
+          translatedFromRevisionId: await sourceActiveRevision(
+            teamId,
+            translation.source.documentId,
+            tx,
+          ),
+        })
+        .returning();
+    } else {
       const slug = await uniqueSlug(slugify(draft.draftTitle), async (candidate) =>
         Boolean(
           await tx.query.documents.findFirst({
@@ -548,13 +753,74 @@ export async function validateDocumentation(
       ),
     ),
   );
+  // Same rule as publishing: a translation goes live with or after its source.
+  const orphans = candidates
+    .filter(
+      (row) =>
+        row.translationOf &&
+        input.selected.some((s: any) => s.documentId === row.documentId) &&
+        !candidates.some((c) => c.documentId === row.translationOf),
+    )
+    .map((row) =>
+      diagnostic(
+        "TRANSLATION_SOURCE_NOT_PUBLISHED",
+        "Publish the source page before, or together with, its translation.",
+        { documentId: row.documentId, blocksSave: false, blocksPublish: true },
+      ),
+    );
   return {
     saved: false,
-    publishable: reports.every((x) => x.publishable),
-    diagnostics: sortDiagnostics(reports.flatMap((x) => x.diagnostics)),
+    publishable: !orphans.length && reports.every((x) => x.publishable),
+    diagnostics: sortDiagnostics([
+      ...orphans,
+      ...reports.flatMap((x) => x.diagnostics),
+    ]),
     validatedAgainstPublicationId: settings.activePublicationId,
   };
 }
+/** Docs languages (docs i18n PRD D1, §8 decision 2). */
+async function docsLanguages(tx: any, teamId: string, settings: any, input: any) {
+  if (input.defaultLocale === undefined && input.locales === undefined) return {};
+  const invalid = (value: string) =>
+    new DocsContentError([
+      diagnostic("INVALID_LOCALE", `"${value}" is not a supported docs language.`, {
+        fieldPath: "locales",
+      }),
+    ]);
+  const defaultLocale =
+    input.defaultLocale === undefined
+      ? settings.defaultLocale
+      : (canonicalDocsLocale(input.defaultLocale) ??
+        (() => {
+          throw invalid(input.defaultLocale);
+        })());
+  const locales = [
+    ...new Set(
+      (input.locales ?? settings.locales ?? []).map(
+        (value: string) =>
+          canonicalDocsLocale(value) ??
+          (() => {
+            throw invalid(value);
+          })(),
+      ),
+    ),
+  ].filter((locale) => locale !== defaultLocale) as string[];
+  if (defaultLocale !== settings.defaultLocale) {
+    const translated = await tx.query.documents.findFirst({
+      where: and(eq(documents.teamId, teamId), isNotNull(documents.translationOf)),
+    });
+    if (translated)
+      throw new DocsContentError([
+        diagnostic(
+          "DEFAULT_LOCALE_LOCKED",
+          "The default language can change only while no translations exist.",
+          { fieldPath: "defaultLocale" },
+        ),
+      ]);
+  }
+  return { defaultLocale, locales };
+}
+
 export async function updateDocsSettings(teamId: string, input: any) {
   const parsed = updateDocumentationSettingsBodySchema.safeParse(input);
   if (!parsed.success)
@@ -570,12 +836,17 @@ export async function updateDocsSettings(teamId: string, input: any) {
     const settings = await lockSettings(tx, teamId);
     if (input.expectedDocsDraftVersion !== settings.draftVersion)
       throw new DraftConflict(settings.draftVersion);
+    const languages = await docsLanguages(tx, teamId, settings, input);
     const [row] = await tx
       .update(documentationSettings)
-      .set({ indexing: input.indexing, draftVersion: settings.draftVersion + 1 })
+      .set({
+        ...(input.indexing ? { indexing: input.indexing } : {}),
+        ...languages,
+        draftVersion: settings.draftVersion + 1,
+      })
       .where(eq(documentationSettings.teamId, teamId))
       .returning();
-    await rebuildDocumentationRetrieval(teamId, tx);
+    if (input.indexing) await rebuildDocumentationRetrieval(teamId, tx);
     return row;
   });
 }
@@ -602,7 +873,16 @@ export async function changeDocumentation(
         diagnostic("SOURCE_REQUIRES_GIT", "This documentation area is owned by Git."),
       ]);
     if (action === "delete") {
-      if (existing.publishedAt)
+      // Deleting a source page deletes its translations (D9.1 rule 5).
+      const translations = existing.translationOf
+        ? []
+        : await tx.query.documents.findMany({
+            where: and(
+              eq(documents.teamId, teamId),
+              eq(documents.translationOf, documentId),
+            ),
+          });
+      if (existing.publishedAt || translations.some((t: any) => t.publishedAt))
         throw new DocsContentError([
           diagnostic(
             "DOCUMENT_STILL_PUBLISHED",
@@ -610,6 +890,12 @@ export async function changeDocumentation(
             { documentId },
           ),
         ]);
+      if (translations.length)
+        await tx
+          .delete(documents)
+          .where(
+            and(eq(documents.teamId, teamId), eq(documents.translationOf, documentId)),
+          );
       await tx
         .delete(documents)
         .where(

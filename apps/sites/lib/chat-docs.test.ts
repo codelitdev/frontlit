@@ -18,6 +18,7 @@ describe("chatDocsNav", () => {
         sectionId: "s1",
         name: "Billing",
         slug: "billing",
+        base: "/docs",
         items: [
           {
             documentId: "d1",
@@ -28,11 +29,12 @@ describe("chatDocsNav", () => {
           { documentId: "d2", slug: "invoices", title: null, excerpt: null },
         ],
       },
-      { sectionId: "s2", name: "Empty", slug: "empty", items: [] },
+      { sectionId: "s2", name: "Empty", slug: "empty", base: "/docs", items: [] },
       {
         sectionId: "api:api",
         name: "API Reference",
         slug: "api",
+        base: "/docs",
         items: [{ documentId: "op", slug: "api/list", title: "List", excerpt: null }],
         api: { href: "/docs/api", groups: [] },
       },

@@ -450,6 +450,13 @@ export const documents = pgTable(
       .notNull()
       .default({}),
 
+    // Docs translations (docs i18n PRD D2). Null on default-locale pages.
+    locale: text("locale"),
+    /** Public documentId of the default-locale page this one translates. */
+    translationOf: text("translation_of"),
+    /** The source's published revision this translation was last brought in line with. */
+    translatedFromRevisionId: text("translated_from_revision_id"),
+
     authorAccountId: text("author_account_id").references(() => accounts.id, {
       onDelete: "set null",
     }),
@@ -462,6 +469,9 @@ export const documents = pgTable(
       .where(sql`${table.kind} <> 'doc'`),
     index("documents_team_kind_idx").on(table.teamId, table.kind),
     index("documents_published_idx").on(table.teamId, table.kind, table.publishedAt),
+    uniqueIndex("documents_translation_idx")
+      .on(table.teamId, table.translationOf, table.locale)
+      .where(sql`${table.translationOf} is not null`),
     publicIdCheck("document_id", "doc"),
   ],
 );
@@ -485,6 +495,8 @@ export const docSections = pgTable(
     name: text("name").notNull(),
     slug: text("slug").notNull(),
     order: integer("order").notNull().default(0),
+    /** Translated names by locale (docs i18n PRD D5). */
+    labels: jsonb("labels").$type<Record<string, string>>().notNull().default({}),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -549,6 +561,8 @@ export const searchChunks = pgTable(
      * and embedded with the chunk; not shown to visitors. */
     context: text("context").notNull().default(""),
     content: text("content").notNull(),
+    /** Docs translation locale; null for the default locale and other kinds. */
+    locale: text("locale"),
     searchText: tsvector("search_text").generatedAlwaysAs(
       sql`setweight(to_tsvector('english', coalesce(title, '') || ' ' || coalesce(heading, '')), 'A') || setweight(to_tsvector('english', content), 'B') || setweight(to_tsvector('english', context), 'C')`,
     ),
@@ -1448,6 +1462,9 @@ export const documentationSettings = pgTable("documentation_settings", {
     }>()
     .notNull()
     .default({ enabled: true }),
+  /** Docs languages (docs i18n PRD D1). `locales` are the extra languages. */
+  defaultLocale: text("default_locale").notNull().default("en"),
+  locales: jsonb("locales").$type<string[]>().notNull().default([]),
 });
 
 /** D3 immutable publication store. Payloads are captured at admission, never
@@ -1558,9 +1575,15 @@ export const documentationMemberships = pgTable(
       .notNull()
       .references(() => documentationRevisions.revisionId, { onDelete: "restrict" }),
     route: text("route").notNull(),
+    /** Null for the default locale; a translation may reuse its source's route. */
+    locale: text("locale"),
   },
   (t) => [
-    uniqueIndex("documentation_memberships_route_idx").on(t.publicationId, t.route),
+    uniqueIndex("documentation_memberships_route_idx").on(
+      t.publicationId,
+      sql`coalesce(${t.locale}, '')`,
+      t.route,
+    ),
     uniqueIndex("documentation_memberships_document_idx").on(
       t.publicationId,
       t.documentId,

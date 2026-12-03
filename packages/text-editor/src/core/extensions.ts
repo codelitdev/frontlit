@@ -100,14 +100,21 @@ export const CodeBlockTitle = Extension.create({
 /** Inline code may sit inside links, bold, italic and strike (e.g. a linked `useUpload`). */
 export const InlineCode = Code.extend({ excludes: "" });
 
-/** Headings carry an anchor ID from their text. */
+/** Headings carry an anchor ID: the explicit `{#id}` if set, otherwise one from their text. */
 const AnchoredHeading = Heading.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      id: { default: null, rendered: false },
+    };
+  },
   renderHTML({ node, HTMLAttributes }) {
     const level = this.options.levels.includes(node.attrs.level)
       ? node.attrs.level
       : this.options.levels[0];
     const id =
-      typeof node.textContent === "string" ? createId(node.textContent) : undefined;
+      node.attrs.id ??
+      (typeof node.textContent === "string" ? createId(node.textContent) : undefined);
     return [`h${level}`, { ...HTMLAttributes, id }, 0];
   },
 });

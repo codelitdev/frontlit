@@ -35,7 +35,7 @@ export interface FormatReference {
 }
 
 const NODE_SYNTAX: Record<string, string> = {
-  heading: "# Heading",
+  heading: "# Heading (optional anchor: ## Heading {#custom-id})",
   blockquote: "> Quote",
   bulletList: "- Item",
   orderedList: "1. Item",

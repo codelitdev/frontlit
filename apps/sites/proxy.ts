@@ -3,6 +3,7 @@ import { resolveHost } from "./lib/api";
 import { decideHost, lookupHost, normalizeHost } from "./lib/host";
 import { edgeCacheHeaders } from "./lib/edge-cache";
 import { EMBED_HOST } from "./lib/config";
+import { isDocsLocaleSegment } from "@frontlit/api-contract";
 import {
   isNegotiablePath,
   markdownSourcePath,
@@ -93,9 +94,20 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
+  // Docs translations live under `/<locale>/docs` (docs i18n PRD D3). Only
+  // docs are localized: `/fr` and `/fr/pricing` go to the default-language
+  // URL. Locale codes are reserved page slugs, so nothing else lives there.
+  const pathname = request.nextUrl.pathname;
+  const [, localeSegment, docsSegment] = pathname.split("/");
+  const localized = Boolean(localeSegment && isDocsLocaleSegment(localeSegment));
+  if (localized && docsSegment?.replace(/\.md$/, "") !== "docs") {
+    const url = request.nextUrl.clone();
+    url.pathname = pathname.slice(localeSegment!.length + 1) || "/";
+    return NextResponse.redirect(url, 307);
+  }
+
   // Markdown for AI agents: `<path>.md`, or `Accept: text/markdown` on a
   // page URL (which then varies on Accept).
-  const pathname = request.nextUrl.pathname;
   const negotiable = isNegotiablePath(pathname, NON_NEGOTIABLE_PATHS);
   const mdPath = markdownSourcePath(pathname);
   const markdownByAccept = negotiable && prefersMarkdown(request.headers.get("accept"));
@@ -124,7 +136,7 @@ export async function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   // Not `_sites` — a leading underscore makes Next.js treat the folder as
   // a private, non-routable segment, which would silently 404 everything.
-  url.pathname = `/sites/${decision.teamId}${request.nextUrl.pathname}`;
+  url.pathname = `/sites/${decision.teamId}${localized ? "/localized" : ""}${request.nextUrl.pathname}`;
   // Signed pull request previews: /_preview/<releaseId>/<slug>. Next treats
   // `_`-prefixed folders as private, so the route lives at release-preview.
   if (request.nextUrl.pathname.startsWith("/_preview/")) {

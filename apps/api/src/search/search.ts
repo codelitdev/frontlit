@@ -1,5 +1,5 @@
 import { and, cosineDistance, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { publicContentPath } from "@frontlit/api-contract";
+import { docsLocaleSegment, publicContentPath } from "@frontlit/api-contract";
 import { db } from "../db/client";
 import {
   documentationSettings,
@@ -79,9 +79,9 @@ export function reciprocalRankFusion<T>(lists: T[][], key: (item: T) => string) 
 
 /** What is live right now. Search only returns chunks from these, so an
  * index that lags behind a publish/unpublish never leaks old content. */
-async function liveScope(teamId: string) {
+async function liveScope(teamId: string, locale: string | null) {
   const [live, settings, release] = await Promise.all([
-    readDocumentation(teamId),
+    readDocumentation(teamId, undefined, { locale }),
     db.query.documentationSettings.findFirst({
       where: eq(documentationSettings.teamId, teamId),
     }),
@@ -105,6 +105,8 @@ async function liveScope(teamId: string) {
         inArray(searchChunks.revisionId, docRevisions),
       )!,
     );
+  // A translated docs area searches only that language's pages (docs i18n D7).
+  if (locale) return { live, conditions };
   if (settings?.activeApiSpecId && settings.indexing?.enabled !== false)
     conditions.push(
       and(
@@ -218,8 +220,10 @@ export async function searchContent(
   teamId: string,
   query: string,
   limit = 6,
+  /** A docs translation locale; default-language content when omitted. */
+  locale: string | null = null,
 ): Promise<SearchResult[]> {
-  const { live, conditions } = await liveScope(teamId);
+  const { live, conditions } = await liveScope(teamId, locale);
   if (!conditions.length || !query.trim()) return [];
   const scope = sql.join(
     conditions.map((condition) => sql`(${condition})`),
@@ -250,7 +254,7 @@ export async function searchContent(
       content: row.content,
       similarity,
       kind: row.kind,
-      url: `${origin}${publicContentPath(row.kind, row.slug, anchor)}`,
+      url: `${origin}${locale && row.kind === "doc" ? `/${docsLocaleSegment(locale)}` : ""}${publicContentPath(row.kind, row.slug, anchor)}`,
     };
     if (row.kind === "doc" && row.revisionId)
       Object.assign(result, {

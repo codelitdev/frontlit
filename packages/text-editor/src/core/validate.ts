@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { HEADING_ID_PATTERN } from "./headings";
 import {
   ContentError,
   DIAGNOSTIC_CODES as CODES,
@@ -56,6 +57,12 @@ function baseAttributes(profile: Profile): Record<string, Record<string, AttrSpe
         (v) =>
           (Number.isInteger(v) && profile.headingLevels.includes(v as never)) ||
           `Heading level must be one of: ${profile.headingLevels.join(", ")}.`,
+      ),
+      id: spec(
+        (v) =>
+          v === null ||
+          (typeof v === "string" && HEADING_ID_PATTERN.test(v)) ||
+          "Heading ID may contain only letters, digits, `-` and `_`.",
       ),
     },
     orderedList: {

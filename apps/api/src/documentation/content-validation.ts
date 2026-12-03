@@ -81,6 +81,7 @@ export function documentationErrorStatus(
         "DRAFT_ALREADY_CREATED",
         "IMPROVEMENT_MERGED",
         "DOCUMENT_STILL_PUBLISHED",
+        "TRANSLATION_EXISTS",
         "STALE_DOCS_DRAFT",
         "SOURCE_REQUIRES_GIT",
         "STALE_PUBLICATION",

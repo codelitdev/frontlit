@@ -12,7 +12,7 @@
       "[text](https://… or /path or mailto:…)"
     ],
     "nodes": [
-      "# Heading",
+      "# Heading (optional anchor: ## Heading {#custom-id})",
       "> Quote",
       "- Item",
       "1. Item",

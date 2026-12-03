@@ -13,7 +13,7 @@ export function SettingRow({
   title: string;
   badge?: string;
   description: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-4 px-6 py-5 sm:flex-row sm:items-center">

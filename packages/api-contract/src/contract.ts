@@ -89,11 +89,13 @@ import {
   documentationPurgeSchema,
   documentationLiveIdentitySchema,
   documentationExpectedIdentitySchema,
+  documentationSnapshotQuerySchema,
   documentationPublishBodySchema,
   documentationVersionBodySchema,
   documentationValidationBodySchema,
   documentationValidationReportSchema,
   documentationSettingsSchema,
+  listDocumentationQuerySchema,
   updateDocumentationSettingsBodySchema,
   createDocumentationBodySchema,
   createDocumentationSectionBodySchema,
@@ -770,6 +772,10 @@ const baseDocumentationContract = makeDocumentContract(
 );
 const documentationContract = c.router({
   ...baseDocumentationContract,
+  list: {
+    ...baseDocumentationContract.list,
+    query: listDocumentationQuerySchema,
+  },
   discardDraft: {
     ...baseDocumentationContract.discardDraft,
     body: documentationVersionBodySchema,
@@ -1067,6 +1073,14 @@ const publicDocumentationSchema = makePublicDocumentSchema(
   policyEpoch: z.number(),
   revisionId: z.string(),
   revisionHash: z.string(),
+  /** Snapshot only (docs i18n): the language this item is shown in. */
+  locale: z.string().nullable().optional(),
+  /** Shown in the default language because no translation is published. */
+  fallback: z.boolean().optional(),
+  /** The default-language page's route; differs when a translation has its own slug. */
+  sourceSlug: z.string().optional(),
+  /** Route of this page in every language it is published in, by locale. */
+  alternates: z.record(z.string()).optional(),
 });
 const publicProductUpdateSchema = makePublicDocumentSchema(productUpdateMetaSchema);
 
@@ -1190,11 +1204,14 @@ const publicContract = c.router(
     getDocumentationSnapshot: {
       method: "GET",
       path: "/public/:teamId/content/documentation/snapshot",
-      query: documentationExpectedIdentitySchema,
+      query: documentationSnapshotQuerySchema,
       responses: {
         200: documentationLiveIdentitySchema.extend({
           items: z.array(publicDocumentationSchema),
           sections: z.array(documentationSectionSchema),
+          defaultLocale: z.string(),
+          /** Extra languages readers can browse at /<locale>/docs. */
+          locales: z.array(z.string()),
         }),
         404: errorSchema,
         409: documentationValidationErrorSchema,

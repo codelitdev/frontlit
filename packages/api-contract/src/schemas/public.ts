@@ -49,6 +49,10 @@ export const sitemapEntrySchema = z.object({
   /** Page or document title, for link lists like `/llms.txt`. */
   title: z.string().nullable().optional(),
   lastmod: z.string().nullable(),
+  /** Docs translations: the language of this URL (docs i18n PRD D8). */
+  locale: z.string().nullable().optional(),
+  /** hreflang → path for every language of this page, plus `x-default`. */
+  alternates: z.record(z.string()).optional(),
 });
 
 export const sitemapResponseSchema = z.object({

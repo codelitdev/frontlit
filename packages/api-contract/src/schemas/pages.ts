@@ -1,3 +1,4 @@
+import { isDocsLocaleSegment } from "../locales";
 import { z } from "zod";
 import { expectedDraftVersionSchema } from "./common";
 
@@ -125,8 +126,13 @@ export const RESERVED_PAGE_SLUGS = [
   "schema",
 ] as const;
 
+/** Also reserved: docs language prefixes (`/fr`, `/pt-br`), so enabling a
+ * docs language never collides with a page (docs i18n PRD D3). */
 export function isReservedPageSlug(slug: string): boolean {
-  return (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug);
+  return (
+    (RESERVED_PAGE_SLUGS as readonly string[]).includes(slug) ||
+    isDocsLocaleSegment(slug.split("/")[0])
+  );
 }
 
 export const siteReleaseSchema = z.object({

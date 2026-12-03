@@ -20,6 +20,8 @@ import {
   type SitemapEntry,
 } from "./api";
 import { loadDocsTree } from "./docs-tree";
+import { resolveDocsLocale } from "./docs-page";
+import { docsLocaleName, isDocsLocaleSegment } from "@frontlit/api-contract";
 
 /**
  * Markdown versions of public pages for AI agents (`Accept: text/markdown`
@@ -104,8 +106,8 @@ async function changelogFeed(teamId: string) {
     .join("\n\n");
 }
 
-async function docsIndex(teamId: string) {
-  const collections = await loadDocsTree(teamId);
+async function docsIndex(teamId: string, locale: string | null = null) {
+  const collections = await loadDocsTree(teamId, locale);
   return collections
     .map((collection) => {
       const items = collection.api
@@ -120,7 +122,7 @@ async function docsIndex(teamId: string) {
           ]
         : collection.items.map(
             (item) =>
-              `- [${item.title || item.slug}](${markdownUrl(`/docs/${item.slug}`)})${item.excerpt ? `: ${item.excerpt}` : ""}`,
+              `- [${item.title || item.slug}](${markdownUrl(`${collection.base}/${item.slug}`)})${item.excerpt ? `: ${item.excerpt}` : ""}`,
           );
       return [`## ${collection.name}`, items.join("\n")].join("\n\n");
     })
@@ -203,7 +205,15 @@ async function docMarkdown(teamId: string, slug: string): Promise<string | null>
       "Full schemas: [OpenAPI spec](/openapi.json)",
     );
   }
-  const doc = await getDocumentationBySlug(teamId, slug);
+  return localizedDocMarkdown(teamId, slug, null);
+}
+
+async function localizedDocMarkdown(
+  teamId: string,
+  slug: string,
+  locale: string | null,
+) {
+  const doc = await getDocumentationBySlug(teamId, slug, locale);
   if (!doc) return null;
   return document(
     doc.title || slug,
@@ -212,8 +222,12 @@ async function docMarkdown(teamId: string, slug: string): Promise<string | null>
   );
 }
 
-async function collectionMarkdown(teamId: string, sectionSlug: string) {
-  const collection = (await loadDocsTree(teamId)).find(
+async function collectionMarkdown(
+  teamId: string,
+  sectionSlug: string,
+  locale: string | null = null,
+) {
+  const collection = (await loadDocsTree(teamId, locale)).find(
     (item) => item.slug === sectionSlug,
   );
   if (!collection) return null;
@@ -222,7 +236,7 @@ async function collectionMarkdown(teamId: string, sectionSlug: string) {
     collection.items
       .map(
         (item) =>
-          `- [${item.title || item.slug}](${markdownUrl(`/docs/${item.slug}`)})${item.excerpt ? `: ${item.excerpt}` : ""}`,
+          `- [${item.title || item.slug}](${markdownUrl(`${collection.base}/${item.slug}`)})${item.excerpt ? `: ${item.excerpt}` : ""}`,
       )
       .join("\n"),
   );
@@ -235,6 +249,20 @@ export async function renderMarkdown(
 ): Promise<string | null> {
   const segments = path.split("/").filter(Boolean).map(decodeURIComponent);
   const [first = "", ...rest] = segments;
+  // `/<locale>/docs/…`: a translated docs area (docs i18n PRD D8).
+  if (isDocsLocaleSegment(first) && rest[0] === "docs") {
+    const context = await resolveDocsLocale(teamId, first);
+    if (!context) return null;
+    const [, ...docPath] = rest;
+    if (docPath.length === 0)
+      return document(
+        context.lang.strings.helpCenter,
+        await docsIndex(teamId, context.locale),
+      );
+    if (docPath[0] === "collections" && docPath.length === 2)
+      return collectionMarkdown(teamId, docPath[1]!, context.locale);
+    return localizedDocMarkdown(teamId, docPath.join("/"), context.locale);
+  }
   if (first === "docs") {
     if (rest.length === 0)
       return pageMarkdown(teamId, "docs", "Docs", () => docsIndex(teamId));
@@ -271,9 +299,15 @@ export function buildLlmsTxt(
   // A builder page at /changelog also comes back as the changelog entry;
   // list each path once.
   const seen = new Set<string>();
-  const of = (kind: SitemapEntry["kind"]) =>
+  const of = (kind: SitemapEntry["kind"], locale: string | null = null) =>
     entries
-      .filter((e) => e.kind === kind && !seen.has(e.path) && seen.add(e.path))
+      .filter(
+        (e) =>
+          e.kind === kind &&
+          (e.locale ?? null) === locale &&
+          !seen.has(e.path) &&
+          seen.add(e.path),
+      )
       .map((e) => ({
         title: e.title || e.path,
         url: `https://${host}${markdownUrl(e.path)}`,
@@ -284,6 +318,18 @@ export function buildLlmsTxt(
     { title: "Blog", links: of("blog") },
     { title: "Changelog", links: of("changelog") },
   ];
+  // Translated docs, one section per language (docs i18n PRD D8).
+  const locales = [
+    ...new Set(entries.map((e) => e.locale).filter(Boolean)),
+  ] as string[];
+  sections.splice(
+    2,
+    0,
+    ...locales.map((locale) => ({
+      title: `Docs (${docsLocaleName(locale)})`,
+      links: of("doc", locale),
+    })),
+  );
   if (hasOpenApi)
     sections.push({
       title: "API",

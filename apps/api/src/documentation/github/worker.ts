@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { withoutSourcePath } from "../file-links";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { DocsContentError, hashDocsContent } from "@frontlit/text-editor/docs";
 import { db } from "../../db/client";
@@ -184,7 +185,7 @@ export async function authoringHash(snapshot: any) {
       title: snapshot.draftTitle,
       slug: snapshot.draftSlug,
       description: snapshot.draftExcerpt,
-      ...snapshot.draftMeta,
+      ...withoutSourcePath(snapshot.draftMeta),
     },
     embeddingConfigurationVersion: "authoring-v1",
   });
@@ -296,6 +297,7 @@ export async function captureGitManifest(
       name: string;
       slug: string;
       order: number;
+      labels: Record<string, string>;
     }[] = [];
     for (const section of manifest.sections) {
       const existing = previousSections.find((s) => s.slug === section.folder);
@@ -304,6 +306,7 @@ export async function captureGitManifest(
         name: section.name,
         slug: section.folder,
         order: section.order,
+        labels: (section as { labels?: Record<string, string> }).labels ?? {},
         updatedAt: new Date(),
       };
       const [row] = existing
@@ -318,6 +321,7 @@ export async function captureGitManifest(
         name: row.name,
         slug: row.slug,
         order: row.order,
+        labels: row.labels,
       });
     }
     const generation = settings.requestedGeneration + 1;
@@ -354,6 +358,9 @@ export async function captureGitManifest(
         },
       })
       .returning();
+    // Translations come after their sources in the manifest (importer.ts).
+    const idByPath = new Map<string, string>();
+    const revisionById = new Map<string, string>();
     for (const doc of manifest.docs) {
       const applied = targetIdentities.get(doc.sourcePath);
       const previous = previousFiles.find(
@@ -374,11 +381,15 @@ export async function captureGitManifest(
       const existing = previousDocs.find((d) => d.documentId === documentId);
       const sectionId =
         navigation.find((s) => s.slug === doc.sectionSlug)?.sectionId ?? null;
+      const translationOf = doc.locale
+        ? (idByPath.get(doc.translationOf ?? "") ?? null)
+        : null;
       const snapshot = gitDocumentSnapshot(
         doc,
         documentId,
         sectionId,
         existing?.draftVersion ?? 1,
+        translationOf,
       );
       const draftHash = await authoringHash(snapshot);
       const draftGitSource = {
@@ -455,16 +466,35 @@ export async function captureGitManifest(
             removedAt: null,
           },
         });
+      // Editing a translation file brings it up to date with its source as
+      // of this import; an untouched file keeps what it was translated from
+      // (docs i18n PRD D9.1 rule 4).
+      const changed = !previous || previous.blobSha !== doc.blobSha;
+      await tx
+        .update(documents)
+        .set({
+          locale: translationOf ? doc.locale : null,
+          translationOf,
+          translatedFromRevisionId: translationOf
+            ? changed || !existing?.translatedFromRevisionId
+              ? (revisionById.get(translationOf) ?? null)
+              : existing.translatedFromRevisionId
+            : null,
+        })
+        .where(eq(documents.documentId, documentId));
       const revision = await captureRevision(tx as any, {
         ...snapshot,
         teamId: job.teamId,
       });
+      idByPath.set(doc.sourcePath, documentId);
+      revisionById.set(documentId, revision.revisionId);
       if (doc.published) {
         await tx.insert(memberships).values({
           publicationId: publication.publicationId,
           documentId,
           revisionId: revision.revisionId,
           route: doc.slug,
+          locale: translationOf ? doc.locale : null,
         });
       }
     }
@@ -480,7 +510,13 @@ export async function captureGitManifest(
         );
     await tx
       .update(settingsTable)
-      .set({ requestedGeneration: generation, draftVersion: settings.draftVersion + 1 })
+      .set({
+        requestedGeneration: generation,
+        draftVersion: settings.draftVersion + 1,
+        // The repository declares its languages (D6).
+        locales: manifest.locales ?? [],
+        ...(manifest.defaultLocale ? { defaultLocale: manifest.defaultLocale } : {}),
+      })
       .where(eq(settingsTable.teamId, job.teamId));
     await tx
       .update(bindings)
