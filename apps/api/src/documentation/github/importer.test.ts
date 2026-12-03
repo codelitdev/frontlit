@@ -294,6 +294,26 @@ describe("immutable Git documentation manifest", () => {
         ["ORPHAN_TRANSLATION", "docs/fr/y.md"],
       ]);
     });
+    it("keeps routes unique per language", async () => {
+      const failure = await fixture({
+        "_sections.json": sections({ locales: ["fr"] }),
+        "a.md": md(),
+        "b.md": md(),
+        "fr/a.md": md(),
+        "fr/b.md": md("slug: a\n"),
+      }).catch((error) => error);
+      expect(failure.diagnostics.map((d: any) => [d.code, d.file])).toEqual([
+        ["DUPLICATE_ROUTE", "docs/fr/b.md"],
+      ]);
+      // The same slug in another language is fine.
+      const manifest = await fixture({
+        "_sections.json": sections({ locales: ["fr"] }),
+        "a.md": md(),
+        "b.md": md(),
+        "fr/b.md": md("slug: b\n"),
+      });
+      expect(manifest.docs).toHaveLength(3);
+    });
     it("leaves undeclared codes alone and rejects unsupported languages", async () => {
       const manifest = await fixture({ "fr/x.md": md(), "y.md": md() });
       expect(manifest.docs.every((d) => d.locale === null)).toBe(true);

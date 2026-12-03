@@ -293,9 +293,14 @@ export async function importDocumentationTree(input: {
     // A translation is live only alongside its source (D9.1 rule 5).
     doc.published = doc.published && source.published;
   }
+  // Routes are unique per language; a translation's own slug counts too.
   const routes = new Map<string, string>();
-  for (const doc of docs.filter((d) => d.published && !d.locale)) {
-    const previous = routes.get(doc.route);
+  const placed = new Set(paired.values());
+  for (const doc of docs.filter(
+    (d) => d.published && (!d.locale || placed.has(d.sourcePath)),
+  )) {
+    const key = `${doc.locale ?? ""}\0${doc.route}`;
+    const previous = routes.get(key);
     if (previous)
       problems.push(
         diagnostic(
@@ -308,7 +313,7 @@ export async function importDocumentationTree(input: {
           },
         ),
       );
-    else routes.set(doc.route, doc.sourcePath);
+    else routes.set(key, doc.sourcePath);
   }
   if (problems.length) throw new DocsContentError(problems);
   const sections = [...folderNames].map(([folder, name], order) => ({
