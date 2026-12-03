@@ -50,9 +50,8 @@ export async function readLocalizedDocumentation(
     const shown = translation ?? source;
     return {
       ...shown,
-      content: translation
-        ? mapLinkHrefs(translation.content, localizeLink)
-        : shown.content,
+      // Fallback text is read in this language too, so its links localize.
+      content: locale ? mapLinkHrefs(shown.content, localizeLink) : shown.content,
       // Section and order belong to the source page (D5).
       meta: {
         ...shown.meta,

@@ -267,7 +267,12 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
       locale: "fr",
       markdown: "Voir [début](/docs/getting-started#set-up-email).\n",
     }))!;
-    await publish([s, other, fr, frInbox]);
+    const billing = (await saveDocumentation(teamId, null, {
+      title: "Billing",
+      slug: "billing",
+      markdown: "See [start](/docs/getting-started#set-up-email).\n",
+    }))!;
+    await publish([s, other, fr, frInbox, billing]);
 
     const english = (await readLocalizedDocumentation(teamId, undefined, null))!;
     expect(
@@ -277,6 +282,7 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     ).toEqual({
       "getting-started": [false, { en: "getting-started", fr: "demarrage" }],
       inbox: [false, { en: "inbox", fr: "inbox" }],
+      billing: [false, { en: "billing" }],
     });
 
     const french = (await readLocalizedDocumentation(teamId, undefined, "fr"))!;
@@ -288,6 +294,11 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
       titles: { en: "Getting started", fr: "Démarrage" },
     });
     expect(JSON.stringify(bySlug.inbox.content)).toContain(
+      "/fr/docs/demarrage#set-up-email",
+    );
+    // An untranslated page shows the English text, with links still in French.
+    expect(bySlug.billing.fallback).toBe(true);
+    expect(JSON.stringify(bySlug.billing.content)).toContain(
       "/fr/docs/demarrage#set-up-email",
     );
 
