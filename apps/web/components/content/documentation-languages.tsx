@@ -55,7 +55,8 @@ export function TranslationChips({
 }: {
   doc: DocumentationPage;
   locales: string[];
-  onAdd: (locale: string) => void;
+  /** Absent for Git-owned docs, where translations are added as files. */
+  onAdd?: (locale: string) => void;
 }) {
   if (!locales.length) return null;
   return (
@@ -88,6 +89,10 @@ export function TranslationChips({
           >
             {text}
           </Link>
+        ) : !onAdd ? (
+          <span key={locale} className={className} title={name}>
+            {text}
+          </span>
         ) : (
           <button
             key={locale}

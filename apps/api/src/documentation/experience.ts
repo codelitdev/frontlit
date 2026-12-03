@@ -64,10 +64,15 @@ export async function previewDocumentation(
     draftVersion: row.draftVersion,
     title: row.draftTitle ?? "",
     slug: row.draftSlug ?? row.slug,
-    content: rewriteFileLinks(row.draftContent, docSourcePath(row), (path) => {
-      const target = drafts.find((d) => docSourcePath(d) === path);
-      return target ? (target.draftSlug ?? target.slug) : undefined;
-    }),
+    content: rewriteFileLinks(
+      row.draftContent,
+      docSourcePath(row),
+      (path) => {
+        const target = drafts.find((d) => docSourcePath(d) === path);
+        return target ? (target.draftSlug ?? target.slug) : undefined;
+      },
+      row.locale,
+    ),
     excerpt: row.draftExcerpt,
     markdown: row.draftMarkdown,
     navigation: live.sections.map(({ sectionId, name, slug }: any) => ({

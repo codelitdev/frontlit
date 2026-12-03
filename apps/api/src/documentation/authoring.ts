@@ -1,6 +1,11 @@
 import { canonicalDocsLocale } from "@frontlit/api-contract";
 import { publishSingleDocument, rebuildDocumentationRetrieval } from "./publications";
-import { docSourcePath, resolveFileLink, withoutSourcePath } from "./file-links";
+import {
+  docSourcePath,
+  fileLinkTargets,
+  resolveFileLink,
+  withoutSourcePath,
+} from "./file-links";
 import {
   rejectSourceOwnedFields,
   requireTranslationLocale,
@@ -335,10 +340,13 @@ export async function draftReport(
         );
         continue;
       }
+      // Anchors are checked on the page the link lands on (D6).
       doc =
         file.path === fromPath
           ? draft
-          : rows.find((x) => docSourcePath(x) === file.path);
+          : fileLinkTargets(file.path, draft.locale)
+              .map((path) => rows.find((x) => docSourcePath(x) === path))
+              .find(Boolean);
       target = new URL(file.hash || "#", "https://docs.invalid");
     } else {
       const base = new URL(`/docs/${route}`, "https://docs.invalid");

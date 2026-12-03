@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { publicContentPath } from "@frontlit/api-contract";
+import { docsLocaleSegment, publicContentPath } from "@frontlit/api-contract";
 
 /**
  * Relative file links (docs i18n PRD D13): `[Inbox](./inbox.md#setup)` in a
@@ -26,6 +26,20 @@ export function resolveFileLink(
     path: posix.normalize(posix.join(posix.dirname(fromPath), decoded)),
     hash: hashAt < 0 ? "" : href.slice(hashAt),
   };
+}
+
+/**
+ * Files a link from a page in `locale` may land on: the resolved path, then,
+ * for a page in a language folder (`fr/guides/a.md` → `../b.md`), the
+ * default-language file when that folder has no translation of it (D6, D13).
+ */
+export function fileLinkTargets(path: string, locale?: string | null): string[] {
+  if (!locale) return [path];
+  const folder = `/${docsLocaleSegment(locale)}/`;
+  const at = path.indexOf(folder);
+  return at < 0
+    ? [path]
+    : [path, path.slice(0, at) + path.slice(at + folder.length - 1)];
 }
 
 /** The repository path a docs row or snapshot was imported from, if Git-owned. */
@@ -68,11 +82,16 @@ export function rewriteFileLinks<T>(
   content: T,
   fromPath: string | undefined,
   routeOf: (path: string) => string | undefined,
+  locale?: string | null,
 ): T {
   if (!fromPath) return content;
   return mapLinkHrefs(content, (href) => {
     const link = resolveFileLink(href, fromPath);
-    const slug = link && routeOf(link.path);
+    const slug =
+      link &&
+      fileLinkTargets(link.path, locale)
+        .map(routeOf)
+        .find((route) => route !== undefined && route !== null);
     return slug === undefined || slug === null
       ? href
       : publicContentPath("doc", slug) + link!.hash;

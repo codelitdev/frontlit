@@ -334,7 +334,12 @@ export default function DocumentationEditor({
         <SelectContent>
           <SelectItem value={languages.defaultLocale}>{sourceName}</SelectItem>
           {languages.locales.map((code) => (
-            <SelectItem key={code} value={code}>
+            <SelectItem
+              key={code}
+              value={code}
+              // Git-owned translations are added as files in the repository.
+              disabled={doc.source === "git" && !source.translations?.[code]}
+            >
               {docsLocaleName(code)} ·{" "}
               {translationStatusLabel(source.translations?.[code])}
             </SelectItem>

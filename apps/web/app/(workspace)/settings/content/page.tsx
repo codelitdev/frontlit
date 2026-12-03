@@ -282,6 +282,14 @@ export default function ContentSettingsPage() {
                     <DocumentationLanguagesSettings onChanged={refresh} />
                   </SettingRow>
                 )}
+                {gitOwned && languages.length > 1 && (
+                  <SettingRow
+                    icon={<Languages />}
+                    title="Languages"
+                    badge={languages.map(docsLocaleName).join(", ")}
+                    description="Declared by your repository in _sections.json. Add translations as files, like fr/guide.md or guide.fr.md."
+                  />
+                )}
                 <SettingRow
                   icon={<CircleHelp />}
                   title="Documentation gaps"

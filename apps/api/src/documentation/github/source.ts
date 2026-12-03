@@ -46,7 +46,10 @@ export function gitDocumentSnapshot(
   documentId: string,
   sectionId: string | null,
   draftVersion = 1,
+  /** The source page's documentId, for a translation (docs i18n PRD D6). */
+  translationOf: string | null = null,
 ) {
+  const translation = !!doc.locale && !!translationOf;
   return {
     documentId,
     draftVersion,
@@ -56,13 +59,16 @@ export function gitDocumentSnapshot(
     draftExcerpt: doc.description,
     draftFeaturedImage: doc.frontmatter.featured_image ?? null,
     draftMeta: {
-      sectionId,
-      order: doc.navOrder,
+      // Section and order belong to the source page (D9.1 rule 2).
+      sectionId: translation ? null : sectionId,
+      order: translation ? 0 : doc.navOrder,
       indexable: doc.indexable,
       frontmatter: doc.frontmatter,
       // Relative file links resolve against it (file-links.ts).
       sourcePath: doc.sourcePath,
+      ...(translation ? { ownSlug: !!doc.ownSlug } : {}),
     },
+    ...(translation ? { locale: doc.locale, translationOf } : {}),
   };
 }
 export async function validateGitManifest(
@@ -77,7 +83,9 @@ export async function validateGitManifest(
   }));
   const candidates = manifest.docs
     .filter((d) => d.published)
-    .map((d) => gitDocumentSnapshot(d, d.sourcePath, d.sectionSlug));
+    .map((d) =>
+      gitDocumentSnapshot(d, d.sourcePath, d.sectionSlug, 1, d.translationOf ?? null),
+    );
   const diagnostics: DocsDiagnostic[] = [];
   for (const candidate of candidates) {
     const report = await draftReport(teamId, candidate, {

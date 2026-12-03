@@ -802,7 +802,7 @@ export default function DocumentationPage() {
                                       </div>
                                     </div>
                                   )}
-                                  {!translation && (
+                                  {!translation && gitDirectory === null && (
                                     <Button
                                       type="button"
                                       variant="outline"
@@ -854,8 +854,11 @@ export default function DocumentationPage() {
                                   <TranslationChips
                                     doc={doc}
                                     locales={locales}
-                                    onAdd={(locale) =>
-                                      setTranslating({ source: doc, locale })
+                                    onAdd={
+                                      gitDirectory === null
+                                        ? (locale) =>
+                                            setTranslating({ source: doc, locale })
+                                        : undefined
                                     }
                                   />
                                 )}

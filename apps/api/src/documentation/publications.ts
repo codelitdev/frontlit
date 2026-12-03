@@ -1003,10 +1003,15 @@ export async function readDocumentation(
       options.locale === "*" || (r.member.locale ?? null) === (options.locale ?? null),
   );
   // Relative file links in Git pages resolve to the routes of this publication (D13).
+  // A translation file resolves to its source's route, which the localized
+  // read path then points at the translation in that language (D6).
   const routeByPath = new Map<string, string>();
+  const routeById = new Map(rows.map((r) => [r.member.documentId, r.member.route]));
   for (const r of rows) {
     const path = docSourcePath(r.revision.snapshot);
-    if (path) routeByPath.set(path, r.member.route);
+    const source = r.revision.snapshot.translationOf;
+    const route = source ? routeById.get(source) : r.member.route;
+    if (path && route) routeByPath.set(path, route);
   }
   const items = rows.map((r) => ({
     ...r.revision.snapshot,
@@ -1022,6 +1027,7 @@ export async function readDocumentation(
       r.revision.snapshot.draftContent,
       docSourcePath(r.revision.snapshot),
       (path) => routeByPath.get(path),
+      r.member.locale,
     ),
     excerpt: r.revision.snapshot.draftExcerpt,
     featuredImage: r.revision.snapshot.draftFeaturedImage,

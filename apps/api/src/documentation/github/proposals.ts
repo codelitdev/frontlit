@@ -258,6 +258,13 @@ export async function submitGitProposal(
           indexable: doc.draftMeta.indexable !== false,
           nav_order: doc.draftMeta.order ?? 0,
         };
+        // A translation file carries only the fields it owns: order and
+        // section come from its source, its route too unless it has a slug
+        // of its own (docs i18n PRD D6).
+        if (doc.translationOf) {
+          delete fm["nav_order"];
+          if (doc.draftMeta.ownSlug !== true) delete fm["slug"];
+        }
         if (doc.draftFeaturedImage)
           fm["featured_image"] = {
             url: doc.draftFeaturedImage.url,
