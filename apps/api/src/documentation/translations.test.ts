@@ -19,6 +19,8 @@ import {
 } from "./publications";
 import { attachTranslationState } from "./translations";
 import { readLocalizedDocumentation } from "./localized";
+import { retryDocumentationPublication } from "./experience";
+import { documentationMemberships } from "../db/schema";
 import { listDocuments } from "../documents/queries";
 
 const db = appDb as unknown as TestDb;
@@ -307,6 +309,36 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     expect(german.items.every((i: any) => i.fallback && i.locale === "de")).toBe(true);
     // A language that isn't enabled has no docs area.
     expect(await readLocalizedDocumentation(teamId, undefined, "es")).toBeNull();
+  });
+
+  it("keeps a live translation's language when a failed publication is retried", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    await publish([s, fr]);
+    const row = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, s.documentId),
+    }))!;
+    const broken = (await saveDocumentation(teamId, s.documentId, {
+      expectedDraftVersion: row.draftVersion,
+      markdown: "See [missing](/docs/missing).\n",
+    }))!;
+    const failed = (await publish([broken]))!;
+    expect(failed.status).toBe("failed");
+    const retry = (await retryDocumentationPublication(
+      teamId,
+      failed.publicationId,
+      crypto.randomUUID(),
+    ))!;
+    const members = await db.query.documentationMemberships.findMany({
+      where: eq(documentationMemberships.publicationId, retry.publicationId),
+    });
+    expect(members.map((m) => [m.documentId, m.locale]).sort()).toEqual(
+      [
+        [s.documentId, null],
+        [fr.documentId, "fr"],
+      ].sort(),
+    );
   });
 
   it("checks a translation's link anchors on the page the link lands on (D6)", async () => {

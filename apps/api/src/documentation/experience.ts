@@ -348,6 +348,7 @@ export async function retryDocumentationPublication(
           documentId: m.documentId,
           revisionId: m.revisionId,
           route: m.route,
+          locale: m.locale,
         })),
       );
     await tx
