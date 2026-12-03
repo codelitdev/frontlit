@@ -1,4 +1,5 @@
 import { readDocumentation } from "../documentation/publications";
+import { readLocalizedDocumentation } from "../documentation/localized";
 import { servedFeaturedImage } from "../documents/featured-image";
 import { searchContent } from "../search/search";
 import { DocsContentError } from "@frontlit/text-editor/docs";
@@ -6,7 +7,11 @@ import { documentationErrorBody } from "../documentation/content-validation";
 import { Router } from "express";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { eq, inArray } from "drizzle-orm";
-import { contract } from "@frontlit/api-contract";
+import {
+  canonicalDocsLocale,
+  contract,
+  docsLocaleSegment,
+} from "@frontlit/api-contract";
 import { db } from "../db/client";
 import { accounts, authUser } from "../db/schema";
 import {
@@ -440,10 +445,7 @@ const impl = s.router(contract.public, {
           teamId: team.id,
           itemsPerPage: 10_000,
         }),
-        listPublishedDocuments("doc", {
-          teamId: team.id,
-          itemsPerPage: 10_000,
-        }),
+        readLocalizedDocumentation(team.id, undefined, null),
         listPublishedDocuments("changelog", {
           teamId: team.id,
           itemsPerPage: 10_000,
@@ -471,12 +473,29 @@ const impl = s.router(contract.public, {
           title: d.title,
           lastmod: (d.updatedAt ?? d.publishedAt)?.toISOString() ?? null,
         })),
-        ...docs.map((d) => ({
-          kind: "doc" as const,
-          path: `/docs/${d.slug}`,
-          title: d.title,
-          lastmod: (d.updatedAt ?? d.publishedAt)?.toISOString() ?? null,
-        })),
+        // Each language version of a doc, with hreflang alternates (docs i18n D8).
+        ...docs!.items.flatMap((d) => {
+          const paths = Object.fromEntries(
+            Object.entries(d.alternates).map(([code, slug]) => [
+              code,
+              code === docs!.defaultLocale
+                ? `/docs/${slug}`
+                : `/${docsLocaleSegment(code)}/docs/${slug}`,
+            ]),
+          );
+          const alternates =
+            Object.keys(paths).length > 1
+              ? { ...paths, "x-default": paths[docs!.defaultLocale] }
+              : undefined;
+          return Object.entries(paths).map(([code, path]) => ({
+            kind: "doc" as const,
+            path,
+            title: d.titles[code] ?? d.title,
+            locale: code === docs!.defaultLocale ? null : code,
+            alternates,
+            lastmod: d.updatedAt ? new Date(d.updatedAt).toISOString() : null,
+          }));
+        }),
       ];
       const apiReference = await readApiReference(team.id);
       if (apiReference)
@@ -635,7 +654,12 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
-      const chunks = await searchContent(team.id, query.q, query.k);
+      const chunks = await searchContent(
+        team.id,
+        query.q,
+        query.k,
+        canonicalDocsLocale(query.locale) ?? null,
+      );
       return { status: 200, body: { items: chunks } };
     },
   },
@@ -661,16 +685,29 @@ const impl = s.router(contract.public, {
     const team = await findTeamByPublicId(params.teamId);
     if (!team) return { status: 404, body: { error: "Team not found" } };
     try {
-      const live = await readDocumentation(team.id, {
-        publicationId: query.expectedPublicationId,
-        policyEpoch: query.expectedPolicyEpoch,
-      });
+      const live = await readLocalizedDocumentation(
+        team.id,
+        {
+          publicationId: query.expectedPublicationId,
+          policyEpoch: query.expectedPolicyEpoch,
+        },
+        query.locale ? (canonicalDocsLocale(query.locale) ?? query.locale) : null,
+      );
+      if (!live) return { status: 404, body: { error: "Language not found" } };
       return {
         status: 200,
         body: {
           publicationId: live.publicationId,
           policyEpoch: live.policyEpoch,
-          items: live.items.map(toPublicDocumentationProjection),
+          defaultLocale: live.defaultLocale,
+          locales: live.locales,
+          items: live.items.map((item) => ({
+            ...toPublicDocumentationProjection(item),
+            locale: item.locale,
+            fallback: item.fallback,
+            sourceSlug: item.sourceSlug,
+            alternates: item.alternates,
+          })),
           sections: live.sections.map((s: any) => ({
             sectionId: s.sectionId as string,
             name: s.name as string,

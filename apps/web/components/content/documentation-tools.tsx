@@ -46,6 +46,7 @@ import {
   validateDocumentationPublication,
 } from "@/lib/api";
 import { siteUrl } from "@/lib/site-url";
+import { docsLocaleSegment } from "@frontlit/api-contract";
 
 type Props = {
   tab?: "history" | "publish";
@@ -66,9 +67,17 @@ type Review = {
   report: Awaited<ReturnType<typeof validateDocumentationPublication>>;
 };
 
-export function liveDocumentationUrl(hostname: string, slug: string): string {
+/** Docs route prefix of a page: `/docs`, or `/fr/docs` for a translation. */
+const docsBase = (locale?: string | null) =>
+  locale ? `/${docsLocaleSegment(locale)}/docs` : "/docs";
+
+export function liveDocumentationUrl(
+  hostname: string,
+  slug: string,
+  locale?: string | null,
+): string {
   const route = slug.split("/").map(encodeURIComponent).join("/");
-  return `${siteUrl(hostname)}/docs/${route}`;
+  return `${siteUrl(hostname)}${docsBase(locale)}/${route}`;
 }
 
 function VersionView({
@@ -327,7 +336,9 @@ export function DocumentationTools({
     .sort((a, b) => (a.locale ?? "").localeCompare(b.locale ?? ""));
   const liveDoc = showLiveAction ? docs[0] : null;
   const liveUrl =
-    liveDoc && liveHost ? liveDocumentationUrl(liveHost, liveDoc.slug) : null;
+    liveDoc && liveHost
+      ? liveDocumentationUrl(liveHost, liveDoc.slug, liveDoc.locale)
+      : null;
   return (
     <div className={tab ? "space-y-4" : "flex items-center gap-1"}>
       {!tab &&
@@ -595,11 +606,8 @@ export function DocumentationTools({
                     </Label>
                     {doc.publishedAt && doc.slug !== doc.draftSlug && (
                       <p className="mt-2 break-all text-sm text-muted-foreground">
-                        Address: {doc.locale ? `/${doc.locale.toLowerCase()}` : ""}
-                        /docs/
-                        {doc.slug} → {doc.locale ? `/${doc.locale.toLowerCase()}` : ""}
-                        /docs/
-                        {doc.draftSlug}
+                        Address: {docsBase(doc.locale)}/{doc.slug} →{" "}
+                        {docsBase(doc.locale)}/{doc.draftSlug}
                       </p>
                     )}
                   </div>

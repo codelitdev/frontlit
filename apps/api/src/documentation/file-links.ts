@@ -37,24 +37,10 @@ export function docSourcePath(doc: any): string | undefined {
   return typeof path === "string" ? path : undefined;
 }
 
-/**
- * Rewrites relative file links in TipTap content to public routes. Links whose
- * target is unknown stay as written; validation reports them before publishing.
- */
-export function rewriteFileLinks<T>(
-  content: T,
-  fromPath: string | undefined,
-  routeOf: (path: string) => string | undefined,
-): T {
-  if (!fromPath || !content) return content;
-  const resolve = (href: unknown) => {
-    if (typeof href !== "string") return href;
-    const link = resolveFileLink(href, fromPath);
-    const slug = link && routeOf(link.path);
-    return slug === undefined || slug === null
-      ? href
-      : publicContentPath("doc", slug) + link!.hash;
-  };
+/** Applies `map` to every link href (text links and cards) in TipTap content. */
+export function mapLinkHrefs<T>(content: T, map: (href: string) => string): T {
+  if (!content) return content;
+  const resolve = (href: unknown) => (typeof href === "string" ? map(href) : href);
   const walk = (node: any): any => {
     let next = node;
     if (node.marks?.some((m: any) => m.type === "link"))
@@ -72,6 +58,25 @@ export function rewriteFileLinks<T>(
     return next;
   };
   return walk(content);
+}
+
+/**
+ * Rewrites relative file links in TipTap content to public routes. Links whose
+ * target is unknown stay as written; validation reports them before publishing.
+ */
+export function rewriteFileLinks<T>(
+  content: T,
+  fromPath: string | undefined,
+  routeOf: (path: string) => string | undefined,
+): T {
+  if (!fromPath) return content;
+  return mapLinkHrefs(content, (href) => {
+    const link = resolveFileLink(href, fromPath);
+    const slug = link && routeOf(link.path);
+    return slug === undefined || slug === null
+      ? href
+      : publicContentPath("doc", slug) + link!.hash;
+  });
 }
 
 /** The source path is internal; public projections don't expose repository layout. */

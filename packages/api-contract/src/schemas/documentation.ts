@@ -190,6 +190,8 @@ export const updateDocumentationSectionBodySchema = z.object({
 export const searchDocumentationQuerySchema = z.object({
   q: z.string().min(1),
   k: z.coerce.number().int().min(1).max(20).optional(),
+  /** Search one translated docs language only (docs i18n PRD D7). */
+  locale: z.string().optional(),
 });
 
 export const documentationSearchResultSchema = z.object({
@@ -367,6 +369,12 @@ export const documentationExpectedIdentitySchema = z.object({
   expectedPublicationId: z.string().optional(),
   expectedPolicyEpoch: z.coerce.number().int().nonnegative().optional(),
 });
+
+/** Public snapshot: one language's view of the live docs (docs i18n PRD D3–D5). */
+export const documentationSnapshotQuerySchema =
+  documentationExpectedIdentitySchema.extend({
+    locale: z.string().optional(),
+  });
 
 export const documentationHistoryQuerySchema = z
   .object({

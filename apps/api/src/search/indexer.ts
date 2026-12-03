@@ -57,6 +57,8 @@ export interface IndexSource {
   context: string;
   chunks: ExtractedChunk[];
   hash: string;
+  /** Docs translations: their locale (docs i18n PRD D7). */
+  locale?: string | null;
 }
 
 function digest(value: unknown) {
@@ -77,7 +79,7 @@ export async function desiredSources(teamId: string): Promise<IndexSource[]> {
   const docsSettings = await db.query.documentationSettings.findFirst({
     where: eq(documentationSettings.teamId, teamId),
   });
-  const live = await readDocumentation(teamId);
+  const live = await readDocumentation(teamId, undefined, { locale: "*" });
   if (live.indexing.enabled) {
     const sections = new Map(
       live.sections.map((section: any) => [section.sectionId, section.name]),
@@ -87,7 +89,13 @@ export async function desiredSources(teamId: string): Promise<IndexSource[]> {
       const context = chunkContext({
         label: "Docs",
         title: item.title,
-        section: sections.get(item.meta?.sectionId) ?? null,
+        // Translations sit in their source page's section.
+        section:
+          sections.get(
+            item.meta?.sectionId ??
+              live.items.find((x: any) => x.documentId === item.translationOf)?.meta
+                ?.sectionId,
+          ) ?? null,
         summary: item.excerpt ?? item.meta?.description ?? null,
       });
       sources.push(
@@ -100,6 +108,7 @@ export async function desiredSources(teamId: string): Promise<IndexSource[]> {
             title: item.title,
             context,
             chunks: item._chunks ?? [],
+            locale: item.locale,
           },
           item.revisionId,
         ),
@@ -258,6 +267,7 @@ export async function syncSearchChunks(teamId: string) {
           anchor: chunk.anchor,
           context: item.context,
           content: chunk.content,
+          locale: item.locale ?? null,
         })),
       );
     });

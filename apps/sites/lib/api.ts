@@ -200,6 +200,10 @@ export interface SitemapEntry {
   path: string;
   title?: string | null;
   lastmod: string | null;
+  /** Docs translations: this URL's language (docs i18n PRD D8). */
+  locale?: string | null;
+  /** hreflang → path of each language version, plus x-default. */
+  alternates?: Record<string, string>;
 }
 
 export async function getSitemap(teamId: string): Promise<SitemapEntry[]> {
@@ -297,31 +301,57 @@ export interface DocumentationSection {
   order: number;
 }
 
+/** A docs page as shown in one language (docs i18n PRD D3–D5). */
+export type PublicDocumentation = PublicDocument<DocumentationMeta> & {
+  locale?: string | null;
+  /** Default-language text shown because the page isn't translated yet. */
+  fallback?: boolean;
+  /** The default-language route; differs when a translation has its own slug. */
+  sourceSlug?: string;
+  /** Route per published language, by locale. */
+  alternates?: Record<string, string>;
+};
+
 export interface DocumentationSnapshot {
   publicationId: string | null;
   policyEpoch: number;
-  items: PublicDocument<DocumentationMeta>[];
+  items: PublicDocumentation[];
   sections: DocumentationSection[];
+  defaultLocale: string;
+  locales: string[];
 }
 const EMPTY_DOCS: DocumentationSnapshot = {
   publicationId: null,
   policyEpoch: 0,
   items: [],
   sections: [],
+  defaultLocale: "en",
+  locales: [],
 };
 
 /** One publication snapshot per render, so a docs page's body, navigation
  * and collections always agree (docs-management.md §23.3). */
 export async function getDocumentationSnapshot(
   teamId: string,
+  /** A translation locale: that language's view, with fallbacks. Null when
+   * the language isn't enabled. */
+  locale?: string | null,
 ): Promise<DocumentationSnapshot> {
   "use cache";
   cached(teamId, siteTags.docs(teamId));
   if (isPlaceholderTeam(teamId)) return EMPTY_DOCS;
   const result = await unwrapOrNull<DocumentationSnapshot>(
-    client.getDocumentationSnapshot({ params: { teamId }, query: {} }),
+    client.getDocumentationSnapshot({
+      params: { teamId },
+      query: locale ? { locale } : {},
+    }),
   );
-  return result ?? EMPTY_DOCS;
+  return result ?? (locale ? { ...EMPTY_DOCS, locales: [] } : EMPTY_DOCS);
+}
+
+/** Whether `locale` is a docs language this team publishes in. */
+export async function hasDocsLocale(teamId: string, locale: string) {
+  return (await getDocumentationSnapshot(teamId)).locales.includes(locale);
 }
 export async function listDocumentationSections(
   teamId: string,
@@ -342,10 +372,12 @@ export async function listDocumentation(
 export async function getDocumentationBySlug(
   teamId: string,
   slug: string,
-): Promise<PublicDocument<DocumentationMeta> | null> {
+  locale?: string | null,
+): Promise<PublicDocumentation | null> {
   return (
-    (await getDocumentationSnapshot(teamId)).items.find((doc) => doc.slug === slug) ??
-    null
+    (await getDocumentationSnapshot(teamId, locale)).items.find(
+      (doc) => doc.slug === slug,
+    ) ?? null
   );
 }
 

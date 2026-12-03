@@ -1,5 +1,5 @@
 import { SiteLink as Link } from "@/components/site-link";
-import { BookOpen, Braces, ChevronRight, Folder } from "lucide-react";
+import { BookOpen, Braces, ChevronRight, Folder, Languages } from "lucide-react";
 import { TextRenderer } from "@frontlit/text-editor/renderer";
 import type { TextEditorContent } from "@frontlit/text-editor";
 import {
@@ -20,6 +20,73 @@ import type { ThemeStyle } from "@frontlit/page-builder/models";
 import { DocsSearch } from "@/components/docs-search";
 import { collectionHref, type DocsCollection, type DocsNavItem } from "@/lib/docs-tree";
 import { ApiNavGroups } from "@/components/api-reference/api-nav";
+import { countLabel, DEFAULT_DOCS_LANG, type DocsLang } from "@/lib/docs-locale";
+
+/** Search strings for the client component (functions can't cross over). */
+function searchProps(lang: DocsLang) {
+  return {
+    locale: lang.locale,
+    placeholder: lang.strings.search,
+    label: lang.strings.searchLabel,
+    noMatches: lang.strings.noMatches,
+  };
+}
+
+/** One language of the current page, for the switcher (docs i18n PRD D8). */
+export type DocsLanguageOption = {
+  code: string;
+  name: string;
+  href: string;
+  current: boolean;
+};
+
+/** A no-JavaScript language menu: links to this page in each language. */
+export function DocsLanguageSwitcher({
+  options,
+  label,
+  theme,
+}: {
+  options: DocsLanguageOption[];
+  label: string;
+  theme: ThemeStyle;
+}) {
+  if (options.length < 2) return null;
+  const current = options.find((option) => option.current) ?? options[0]!;
+  return (
+    <details className="relative">
+      <summary
+        className="flex cursor-pointer list-none items-center gap-1.5 rounded-sm focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`${label}: ${current.name}`}
+      >
+        <Languages className="h-4 w-4 text-muted-foreground" />
+        <Caption theme={theme}>{current.name}</Caption>
+      </summary>
+      <PageCard theme={theme} className="absolute right-0 z-20 mt-2 min-w-40 shadow-lg">
+        <ul className="flex flex-col py-1">
+          {options.map((option) => (
+            <li key={option.code}>
+              <Link
+                href={option.href}
+                hrefLang={option.code}
+                lang={option.code}
+                aria-current={option.current ? "page" : undefined}
+                className="block px-3 py-1.5 hover:bg-muted"
+              >
+                <Text2
+                  theme={theme}
+                  component="span"
+                  className={option.current ? "font-semibold" : undefined}
+                >
+                  {option.name}
+                </Text2>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </PageCard>
+    </details>
+  );
+}
 
 export function Breadcrumb({
   items,
@@ -57,12 +124,14 @@ export async function ThemedDocumentationFeed({
   collections,
   teamId,
   publicApiBaseUrl,
+  lang = DEFAULT_DOCS_LANG,
 }: {
   title: string;
   subtitle?: string | null;
   collections: DocsCollection[];
   teamId: string;
   publicApiBaseUrl?: string;
+  lang?: DocsLang;
 }) {
   const theme = await getTeamThemeStyle(teamId);
   const hasCollections = collections.length > 0;
@@ -71,11 +140,15 @@ export async function ThemedDocumentationFeed({
       <header className="mx-auto flex w-full max-w-2xl flex-col items-center gap-4 text-center">
         <Header1 theme={theme}>{title}</Header1>
         <Subheader1 theme={theme} component="span">
-          {subtitle || "Advice and answers from the team."}
+          {subtitle || lang.strings.tagline}
         </Subheader1>
         {teamId && publicApiBaseUrl ? (
           <div className="w-full pt-2">
-            <DocsSearch teamId={teamId} publicApiBaseUrl={publicApiBaseUrl} />
+            <DocsSearch
+              teamId={teamId}
+              publicApiBaseUrl={publicApiBaseUrl}
+              {...searchProps(lang)}
+            />
           </div>
         ) : null}
       </header>
@@ -100,9 +173,7 @@ export async function ThemedDocumentationFeed({
                       <Caption theme={theme}>
                         {collection.api
                           ? `${collection.items.length} ${collection.items.length === 1 ? "endpoint" : "endpoints"}`
-                          : collection.items.length === 1
-                            ? "1 article"
-                            : `${collection.items.length} articles`}
+                          : countLabel(lang.strings, collection.items.length)}
                       </Caption>
                     </div>
                   </div>
@@ -117,7 +188,7 @@ export async function ThemedDocumentationFeed({
                             <Text2 theme={theme}>{item.title ?? item.slug}</Text2>
                           ) : (
                             <Link
-                              href={`/docs/${item.slug}`}
+                              href={`${collection.base}/${item.slug}`}
                               className="hover:underline"
                             >
                               <Text2 theme={theme}>{item.title ?? item.slug}</Text2>
@@ -145,7 +216,7 @@ export async function ThemedDocumentationFeed({
         </div>
       ) : (
         <Text2 theme={theme} className="text-center">
-          No documentation published yet.
+          {lang.strings.noDocs}
         </Text2>
       )}
     </div>
@@ -156,10 +227,12 @@ export async function ThemedDocCollection({
   collection,
   teamId,
   publicApiBaseUrl,
+  lang = DEFAULT_DOCS_LANG,
 }: {
   collection: DocsCollection;
   teamId: string;
   publicApiBaseUrl?: string;
+  lang?: DocsLang;
 }) {
   const theme = await getTeamThemeStyle(teamId);
   return (
@@ -167,7 +240,10 @@ export async function ThemedDocCollection({
       <div className="flex flex-col gap-8">
         <Breadcrumb
           theme={theme}
-          items={[{ label: "Help Center", href: "/docs" }, { label: collection.name }]}
+          items={[
+            { label: lang.strings.helpCenter, href: lang.base },
+            { label: collection.name },
+          ]}
         />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex items-start gap-3">
@@ -177,9 +253,7 @@ export async function ThemedDocCollection({
             <div>
               <Header1 theme={theme}>{collection.name}</Header1>
               <Caption theme={theme}>
-                {collection.items.length === 1
-                  ? "1 article"
-                  : `${collection.items.length} articles`}
+                {countLabel(lang.strings, collection.items.length)}
               </Caption>
             </div>
           </div>
@@ -189,17 +263,18 @@ export async function ThemedDocCollection({
                 teamId={teamId}
                 publicApiBaseUrl={publicApiBaseUrl}
                 size="sm"
+                {...searchProps(lang)}
               />
             </div>
           ) : null}
         </div>
         {collection.items.length === 0 ? (
-          <Text2 theme={theme}>No articles in this collection yet.</Text2>
+          <Text2 theme={theme}>{lang.strings.noArticles}</Text2>
         ) : (
           <ul className="flex flex-col gap-3">
             {collection.items.map((item) => (
               <li key={item.documentId}>
-                <Link href={`/docs/${item.slug}`} className="block">
+                <Link href={`${collection.base}/${item.slug}`} className="block">
                   <PageCard theme={theme} isLink>
                     <PageCardContent
                       theme={theme}
@@ -226,10 +301,12 @@ function DocsNavList({
   items,
   currentSlug,
   theme,
+  base,
 }: {
   items: DocsNavItem[];
   currentSlug: string;
   theme: ThemeStyle;
+  base: string;
 }) {
   return (
     <ul className="flex flex-col gap-1">
@@ -238,7 +315,7 @@ function DocsNavList({
         return (
           <li key={item.documentId}>
             <Link
-              href={`/docs/${item.slug}`}
+              href={`${base}/${item.slug}`}
               className={
                 isCurrent
                   ? "font-medium text-foreground"
@@ -268,10 +345,12 @@ export function DocsSidebarFrame({
   theme,
   layout = "viewport",
   children,
+  browseLabel = DEFAULT_DOCS_LANG.strings.browse,
 }: {
   theme: ThemeStyle;
   layout?: "viewport" | "container";
   children: React.ReactNode;
+  browseLabel?: string;
 }) {
   const wide = layout === "container";
   return (
@@ -286,7 +365,7 @@ export function DocsSidebarFrame({
         className={`inline-flex cursor-pointer rounded-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${wide ? "@3xl:hidden" : "lg:hidden"}`}
       >
         <Text2 theme={theme} component="span" className="font-medium">
-          Browse articles
+          {browseLabel}
         </Text2>
       </label>
       <div
@@ -308,19 +387,21 @@ export function DocsSidebar({
   theme,
   teamId,
   publicApiBaseUrl,
+  lang = DEFAULT_DOCS_LANG,
 }: {
   collections: DocsCollection[];
   currentSlug: string;
   theme: ThemeStyle;
   teamId: string;
   publicApiBaseUrl?: string;
+  lang?: DocsLang;
 }) {
   return (
     <nav aria-label="Documentation" className="flex flex-col gap-6">
-      <Link href="/docs" className="flex items-center gap-2 hover:underline">
+      <Link href={lang.base} className="flex items-center gap-2 hover:underline">
         <BookOpen className="h-4 w-4" />
         <Text2 theme={theme} className="font-semibold">
-          Help Center
+          {lang.strings.helpCenter}
         </Text2>
       </Link>
       {collections.map((collection) => {
@@ -364,6 +445,7 @@ export function DocsSidebar({
                   items={collection.items}
                   currentSlug={currentSlug}
                   theme={theme}
+                  base={collection.base}
                 />
               </div>
             )}
@@ -384,6 +466,9 @@ export async function ThemedDocArticle({
   collection,
   teamId,
   publicApiBaseUrl,
+  lang = DEFAULT_DOCS_LANG,
+  languages = [],
+  notice,
 }: {
   title: string | null;
   content: TextEditorContent | null;
@@ -394,6 +479,11 @@ export async function ThemedDocArticle({
   collection: DocsCollection | null;
   teamId: string;
   publicApiBaseUrl?: string;
+  lang?: DocsLang;
+  /** This page in each docs language, for the switcher. */
+  languages?: DocsLanguageOption[];
+  /** E.g. "not available in Français yet" on a fallback page. */
+  notice?: string | null;
 }) {
   const [theme, siteHosts] = await Promise.all([
     getTeamThemeStyle(teamId),
@@ -416,7 +506,7 @@ export async function ThemedDocArticle({
           ? featuredImage.title
           : "";
   const crumbs = [
-    { label: "Help Center", href: "/docs" },
+    { label: lang.strings.helpCenter, href: lang.base },
     ...(collection
       ? [
           {
@@ -433,27 +523,43 @@ export async function ThemedDocArticle({
       <div className="flex flex-col gap-8">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <Breadcrumb theme={theme} items={crumbs} />
-          {teamId && publicApiBaseUrl ? (
-            <div className="w-full lg:max-w-xs">
-              <DocsSearch
-                teamId={teamId}
-                publicApiBaseUrl={publicApiBaseUrl}
-                size="sm"
-              />
-            </div>
-          ) : null}
+          <div className="flex w-full items-center gap-4 lg:w-auto">
+            <DocsLanguageSwitcher
+              options={languages}
+              label={lang.strings.language}
+              theme={theme}
+            />
+            {teamId && publicApiBaseUrl ? (
+              <div className="w-full lg:w-72">
+                <DocsSearch
+                  teamId={teamId}
+                  publicApiBaseUrl={publicApiBaseUrl}
+                  size="sm"
+                  {...searchProps(lang)}
+                />
+              </div>
+            ) : null}
+          </div>
         </div>
         <div className="grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)_200px]">
-          <DocsSidebarFrame theme={theme}>
+          <DocsSidebarFrame theme={theme} browseLabel={lang.strings.browse}>
             <DocsSidebar
               collections={collections}
               currentSlug={currentSlug}
               theme={theme}
               teamId={teamId}
               publicApiBaseUrl={publicApiBaseUrl}
+              lang={lang}
             />
           </DocsSidebarFrame>
           <article className="flex min-w-0 flex-col gap-8">
+            {notice && (
+              <PageCard theme={theme} role="note">
+                <PageCardContent theme={theme}>
+                  <Text2 theme={theme}>{notice}</Text2>
+                </PageCardContent>
+              </PageCard>
+            )}
             {imageUrl && (
               <div className="overflow-hidden rounded-lg">
                 <Image
@@ -477,10 +583,10 @@ export async function ThemedDocArticle({
             )}
           </article>
           {headings.length > 0 ? (
-            <nav aria-label="On this page" className="hidden lg:block">
+            <nav aria-label={lang.strings.onThisPage} className="hidden lg:block">
               <div className="sticky top-24 flex flex-col gap-3">
                 <Text2 theme={theme} className="font-semibold">
-                  On this page
+                  {lang.strings.onThisPage}
                 </Text2>
                 <ul className="flex flex-col gap-2">
                   {headings.map((heading) => (

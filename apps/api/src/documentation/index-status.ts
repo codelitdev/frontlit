@@ -34,7 +34,7 @@ export async function attachDocumentIndex<
   }
 
   if (kind === "doc" && teamId && docs.every((doc) => "documentId" in doc)) {
-    const live = await readDocumentation(teamId);
+    const live = await readDocumentation(teamId, undefined, { locale: "*" });
     const translated = await attachTranslationState(docs as any[]);
     return (translated as T[]).map((doc) => ({
       ...doc,

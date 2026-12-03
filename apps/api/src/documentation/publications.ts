@@ -968,7 +968,8 @@ export async function processPublication(teamId?: string, publicationId?: string
 export async function readDocumentation(
   teamId: string,
   expected?: { publicationId?: string | null; policyEpoch?: number },
-  /** One language's pages; the default language when omitted (docs i18n PRD). */
+  /** One language's pages, the default language when omitted, or `*` for
+   * every language (docs i18n PRD). */
   options: { locale?: string | null } = {},
 ) {
   if (process.env.DOCS_RESTORE_PENDING === "true")
@@ -997,7 +998,10 @@ export async function readDocumentation(
     : null;
   const rows = (
     publication ? await candidateRows(publication.publicationId) : []
-  ).filter((r) => (r.member.locale ?? null) === (options.locale ?? null));
+  ).filter(
+    (r) =>
+      options.locale === "*" || (r.member.locale ?? null) === (options.locale ?? null),
+  );
   // Relative file links in Git pages resolve to the routes of this publication (D13).
   const routeByPath = new Map<string, string>();
   for (const r of rows) {
@@ -1011,6 +1015,8 @@ export async function readDocumentation(
     revisionHash: r.revision.hash,
     _chunks: r.revision.chunks,
     slug: r.member.route,
+    locale: (r.member.locale ?? null) as string | null,
+    translationOf: (r.revision.snapshot.translationOf ?? null) as string | null,
     title: r.revision.snapshot.draftTitle,
     content: rewriteFileLinks(
       r.revision.snapshot.draftContent,

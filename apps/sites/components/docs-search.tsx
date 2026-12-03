@@ -27,10 +27,19 @@ export function DocsSearch({
   teamId,
   publicApiBaseUrl,
   size = "lg",
+  locale = null,
+  placeholder = "Search for articles…",
+  label = "Search documentation",
+  noMatches = "No matching articles.",
 }: {
   teamId: string;
   publicApiBaseUrl: string;
   size?: "sm" | "lg";
+  /** A translated docs area searches only its own language. */
+  locale?: string | null;
+  placeholder?: string;
+  label?: string;
+  noMatches?: string;
 }) {
   const theme = useSiteThemeStyle();
   const listId = useId();
@@ -50,7 +59,7 @@ export function DocsSearch({
     const handle = window.setTimeout(async () => {
       try {
         const res = await fetch(
-          `${publicApiBaseUrl}/public/${teamId}/content/documentation/search?q=${encodeURIComponent(q)}&k=8`,
+          `${publicApiBaseUrl}/public/${teamId}/content/documentation/search?q=${encodeURIComponent(q)}&k=8${locale ? `&locale=${encodeURIComponent(locale)}` : ""}`,
         );
         if (!res.ok) {
           setHits([]);
@@ -72,7 +81,7 @@ export function DocsSearch({
       }
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [publicApiBaseUrl, query, teamId]);
+  }, [publicApiBaseUrl, query, teamId, locale]);
 
   return (
     <div className="relative w-full">
@@ -85,8 +94,8 @@ export function DocsSearch({
           onChange={(event) => setQuery(event.target.value)}
           onFocus={() => hits.length > 0 && setOpen(true)}
           onBlur={() => window.setTimeout(() => setOpen(false), 150)}
-          placeholder="Search for articles…"
-          aria-label="Search documentation"
+          placeholder={placeholder}
+          aria-label={label}
           aria-controls={listId}
           role="combobox"
           aria-autocomplete="list"
@@ -103,14 +112,14 @@ export function DocsSearch({
             {status === "empty" ? (
               <li>
                 <PageCardContent theme={theme}>
-                  <Text2 theme={theme}>No matching articles.</Text2>
+                  <Text2 theme={theme}>{noMatches}</Text2>
                 </PageCardContent>
               </li>
             ) : (
               hits.map((hit) => (
                 <li key={`${hit.kind ?? "doc"}:${hit.documentId}`}>
                   <Link
-                    href={publicContentPath(hit.kind ?? "doc", hit.slug, hit.anchor)}
+                    href={`${locale && (hit.kind ?? "doc") === "doc" ? `/${locale.toLowerCase()}` : ""}${publicContentPath(hit.kind ?? "doc", hit.slug, hit.anchor)}`}
                     role="option"
                     className="block hover:bg-muted"
                   >

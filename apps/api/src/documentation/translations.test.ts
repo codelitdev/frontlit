@@ -17,6 +17,7 @@ import {
   readDocumentation,
 } from "./publications";
 import { attachTranslationState } from "./translations";
+import { readLocalizedDocumentation } from "./localized";
 import { listDocuments } from "../documents/queries";
 
 const db = appDb as unknown as TestDb;
@@ -234,5 +235,54 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
         where: eq(documents.documentId, fr.documentId),
       }),
     ).toBeTruthy();
+  });
+
+  it("serves each language with fallbacks, alternates and localized links (D3, D4, I10)", async () => {
+    await enable(["fr", "de"]);
+    const s = (await source())!;
+    const other = (await saveDocumentation(teamId, null, {
+      title: "Inbox",
+      slug: "inbox",
+      markdown: "See [start](/docs/getting-started#set-up-email).\n",
+    }))!;
+    const fr = (await translate(s.documentId, {
+      slug: "demarrage",
+      markdown: "## Configurer {#set-up-email}\n",
+    }))!;
+    const frInbox = (await saveDocumentation(teamId, null, {
+      title: "Boîte",
+      translationOf: other.documentId,
+      locale: "fr",
+      markdown: "Voir [début](/docs/getting-started#set-up-email).\n",
+    }))!;
+    await publish([s, other, fr, frInbox]);
+
+    const english = (await readLocalizedDocumentation(teamId, undefined, null))!;
+    expect(
+      Object.fromEntries(
+        english.items.map((i: any) => [i.slug, [i.fallback, i.alternates]]),
+      ),
+    ).toEqual({
+      "getting-started": [false, { en: "getting-started", fr: "demarrage" }],
+      inbox: [false, { en: "inbox", fr: "inbox" }],
+    });
+
+    const french = (await readLocalizedDocumentation(teamId, undefined, "fr"))!;
+    const bySlug = Object.fromEntries(french.items.map((i: any) => [i.slug, i]));
+    expect(bySlug.demarrage).toMatchObject({
+      title: "Démarrage",
+      sourceSlug: "getting-started",
+      fallback: false,
+      titles: { en: "Getting started", fr: "Démarrage" },
+    });
+    expect(JSON.stringify(bySlug.inbox.content)).toContain(
+      "/fr/docs/demarrage#set-up-email",
+    );
+
+    // German: nothing translated, so every page falls back to English.
+    const german = (await readLocalizedDocumentation(teamId, undefined, "de"))!;
+    expect(german.items.every((i: any) => i.fallback && i.locale === "de")).toBe(true);
+    // A language that isn't enabled has no docs area.
+    expect(await readLocalizedDocumentation(teamId, undefined, "es")).toBeNull();
   });
 });
