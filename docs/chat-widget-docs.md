@@ -50,7 +50,7 @@ The support suites (Intercom, Crisp, HubSpot, Help Scout, Zendesk) all put
 docs in the widget. The chat-only tools (Mintlify, Chatbase) don't host the
 docs themselves. FrontLit hosts the docs **and** runs the chat and the help
 desk, so docs inside the widget fit, and the data and endpoints already
-exist (§5.4).
+exist (§5.5).
 
 What not to copy:
 
@@ -207,7 +207,32 @@ AGENTS.md.
   `text` argument, which the starter questions and **Ask AI about …** both
   use.
 
-### 5.4 What already exists
+### 5.4 Primitives
+
+The chat components stay in `apps/sites/components` (`ChatPanel`, the
+header, composer, message list, Docs view, citation list). What changes is
+what they're built from: per AGENTS.md, every visible text, control and
+surface in them is a page-builder primitive with the site theme. That's also
+how the design's "radius and font follow the site theme" comes for free.
+
+- **Use as-is:** `Button` (text, outline, icon sizes), `Input`, `Textarea`,
+  `Header4`, `Text2`, `Caption`, `Link`, `Badge`, `TextRenderer`.
+- **Change `Tabs`:** add an optional controlled `value` / `onValueChange`, so
+  the widget can switch tabs from code (Ask AI → Chat, citation → Docs).
+  Existing uses keep working uncontrolled. Needed in PR 1.
+- **Add `MessageBubble`** under `packages/page-builder/src/primitives`: a
+  themed surface for a visitor or assistant message. Needed in PR 4.
+- **File chips:** use `Badge` if it fits, otherwise add a small chip
+  primitive. PR 4.
+- **Not covered:** the launcher drawn by `apps/sites/embed/chat.ts`. It's
+  plain TypeScript on the customer's page with no React, kept small for page
+  speed, so it can't use primitives and stays as it is.
+
+Staging: everything new in PRs 1–3 is built from primitives from the start.
+PR 4 moves the existing chat parts onto primitives together with the design
+refresh, since those parts are being redesigned anyway.
+
+### 5.5 What already exists
 
 | Need | Already there |
 |---|---|
