@@ -136,16 +136,27 @@ can ship separately if it grows:
 
 - **Header:** team name, a subtitle ("AI assistant · answers from our docs",
   or "AI assistant" without docs), **New conversation** and Close.
+  **New conversation** starts a fresh ticket; the old one stays open in the
+  inbox. It's hidden when the chat was opened for a signed-in user (support
+  session), whose one open ticket embedded support deliberately reopens.
 - **Footer under the composer:** "AI answers can be wrong.", **Talk to a
   person** (moved out of the header), and "Powered by FrontLit".
 - **Answers:** numbered inline citation markers, source cards under the
   answer (doc sources open in the Docs tab, web sources open in a new tab),
   and Helpful / Not helpful / **Copy answer**.
-- **Passing to a person:** when the bot can't answer, an inline card asks
-  for the visitor's email ("Send to the team" / "Keep chatting").
+- **Passing to a person:** when the bot can't answer, or the visitor clicks
+  Talk to a person, an inline card asks for their email ("Send to the team" /
+  "Keep chatting"). Only for anonymous visitors: when the chat was opened for
+  a signed-in user, we already know who they are, so it escalates straight
+  away as today. This needs `POST /public/:teamId/tickets/:id/escalate` to
+  accept an optional `email`, which sets the ticket's `requesterEmail` and
+  queues the existing `contact_sync` job.
 - **Send errors:** an inline "Couldn't send" message with **Retry**.
 - **Theming:** text on the accent switches to dark on light accents; corner
-  radius and font follow the site theme.
+  radius and font follow the site theme. **Dark mode** follows the visitor's
+  system setting (`prefers-color-scheme`) and uses the site theme's dark
+  colours. A theme without dark colours stays light. Today the widget only
+  uses the light colours (`apps/sites/lib/embed-config.ts`).
 - **Launcher icons:** add a **help** icon (a question mark in a circle) to
   today's options, which become chat, message, sparkles, bot and help
   (`chatbotWidgetStyleSchema.bubbleIcon`, the loader's icon set in
@@ -169,8 +180,12 @@ AGENTS.md.
 
 ### 5.2 Docs view
 
-- **Navigation:** fetched once when the Docs tab first opens, from
-  `GET /public/:teamId/content/documentation/sections`.
+- **Navigation:** from the same publication snapshot the docs site uses
+  (`getDocumentationSnapshot` in `apps/sites/lib/api.ts`), so the widget's
+  navigation matches the sidebar and the pages it links to. The embed page
+  reads it on the server (it's cached under the docs tag) and passes the
+  sections and page titles to `ChatPanel`; `hasDocs` is whether it has any
+  items.
 - **Search:** `GET /public/:teamId/content/documentation/search`, debounced,
   as in `apps/sites/components/docs-search.tsx`. Reuse its result shape and,
   where possible, its fetch logic.
@@ -178,9 +193,6 @@ AGENTS.md.
   client with the themed `TextRenderer`. Anchors scroll within the view.
   Links inside the page to other docs pages open in the view; other links
   open in a new tab.
-- **Has docs?** The embed page passes `hasDocs` to `ChatPanel`, from whether
-  the team has a live docs publication (cached with the other settings under
-  the `shell:<teamId>` tag).
 
 ### 5.3 Starter questions
 
@@ -199,7 +211,7 @@ AGENTS.md.
 
 | Need | Already there |
 |---|---|
-| Docs navigation | `/public/:teamId/content/documentation/sections` |
+| Docs navigation | `getDocumentationSnapshot` (same as the docs site sidebar) |
 | Docs search | `/public/:teamId/content/documentation/search`, `DocsSearch` component |
 | Docs page | `/public/:teamId/content/documentation/:slug` |
 | Themed rendering | `TextRenderer`, site theme in the embed |
@@ -242,13 +254,16 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
 
 **PR 4: Widget refresh from the design (§4.1)**
 
-9. Header, footer, answer actions, the email card for passing to a person,
-   send-error retry, theming fixes and the help launcher icon, matching
-   `docs/assets/chat-widget-design.html`. Split further if it gets large.
+9. Header (with New conversation), footer, answer actions, send-error retry,
+   theming (accent contrast, radius, font, dark mode) and the help launcher
+   icon, matching `docs/assets/chat-widget-design.html`.
+10. The email card for passing to a person, with the optional `email` on the
+   escalate endpoint and a test that it sets the requester and syncs the
+   contact. Split PR 4 further if it gets large.
 
 **PR 5: User docs**
 
-10. `frontlit/docs/developers/in-app-support.md`: the Docs tab, starter
+11. `frontlit/docs/developers/in-app-support.md`: the Docs tab, starter
    questions, and a short "Use the chat as your Help menu" section.
 
 ## 8. Acceptance criteria
@@ -271,7 +286,11 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
   phone widths, and when the chat is opened from a host page's own button
   (`launcher: false`).
 - The widget matches the interactive design in both themes and at phone
-  width.
+  width. Dark mode follows the visitor's system setting.
+- An anonymous visitor passing to a person is asked for an email, and the
+  ticket and SendLit contact get it. A signed-in user isn't asked.
+- New conversation starts a new ticket and leaves the old one open; it isn't
+  shown to signed-in users.
 - End-to-end browser smoke tests pass locally and on QA.
 
 ## 9. Later
