@@ -607,6 +607,15 @@ export interface DocumentationMeta {
   order: number;
   indexable?: boolean;
   frontmatter?: Record<string, unknown>;
+  /** Translations only: true when the translation has its own slug. */
+  ownSlug?: boolean;
+}
+
+/** One language of a source page, as listed on the source (docs i18n). */
+export interface DocumentationTranslationState {
+  documentId: string;
+  status: DocumentStatus;
+  outdated: boolean;
 }
 
 export type DocumentationIndexState = "pending" | "indexed" | "failed" | "excluded";
@@ -641,19 +650,30 @@ export interface DocumentationPage {
   draftExcerpt?: string | null;
   draftFeaturedImage?: Record<string, unknown> | null;
   draftMeta: DocumentationMeta;
+  /** Set on translations; null on default-language pages. */
+  locale?: string | null;
+  translationOf?: string | null;
+  translatedFromRevisionId?: string | null;
+  /** Translations: the source has been republished since. */
+  outdated?: boolean;
+  /** Source pages: their translations by locale. */
+  translations?: Record<string, DocumentationTranslationState>;
   createdAt: string | null;
   updatedAt: string | null;
 }
 
 export function listDocumentationPages(
-  params: { q?: string; offset?: number; itemsPerPage?: number } = {},
+  params: { q?: string; offset?: number; itemsPerPage?: number; locale?: string } = {},
 ) {
   return unwrap<Paginated<DocumentationPage>>(
     client.content.documentation.list({ query: params }),
   );
 }
 
-/** Load complete administrative selections rather than silently stopping at 500. */
+/**
+ * Load complete administrative selections rather than silently stopping at 500.
+ * Includes translations; callers split them by `translationOf`.
+ */
 export async function listAllDocumentationPages() {
   const items: DocumentationPage[] = [];
   let total = 0;
@@ -662,6 +682,7 @@ export async function listAllDocumentationPages() {
     const page = await listDocumentationPages({
       offset: pageNumber,
       itemsPerPage: 500,
+      locale: "all",
     });
     total = page.total;
     if (!page.items.length && items.length < total)
@@ -678,6 +699,9 @@ export function createDocumentationPage(input: {
   title: string;
   gitSourcePath?: string;
   meta?: Partial<DocumentationMeta>;
+  translationOf?: string;
+  locale?: string;
+  markdown?: string;
 }) {
   return unwrap<DocumentationPage>(
     client.content.documentation.create({ body: input }),
@@ -700,6 +724,7 @@ export function updateDocumentationPage(
     excerpt: string | null;
     featuredImage: Record<string, unknown> | null;
     meta: Partial<DocumentationMeta>;
+    markCurrent: boolean;
   }>,
   expectedDraftVersion: number,
 ) {
@@ -757,6 +782,8 @@ export interface DocumentationSection {
   name: string;
   slug: string;
   order: number;
+  /** Section name per extra language; blank falls back to `name`. */
+  labels?: Record<string, string>;
   createdAt: string | null;
   updatedAt: string | null;
 }
@@ -783,11 +810,13 @@ export function getDocumentationSettings() {
     purgeGeneration: number;
     source: "editor" | "git";
     indexing: { enabled: boolean };
+    defaultLocale: string;
+    locales: string[];
   }>(client.content.documentationSections.getSettings());
 }
 
 export function createDocumentationSection(
-  input: { name: string; order?: number },
+  input: { name: string; order?: number; labels?: Record<string, string> },
   expectedDocsDraftVersion: number,
 ) {
   return unwrap<DocumentationSection>(
@@ -799,7 +828,7 @@ export function createDocumentationSection(
 
 export function updateDocumentationSection(
   sectionId: string,
-  patch: Partial<{ name: string; order: number }>,
+  patch: Partial<{ name: string; order: number; labels: Record<string, string> }>,
   expectedDocsDraftVersion: number,
 ) {
   return unwrap<DocumentationSection>(

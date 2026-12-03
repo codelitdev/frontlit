@@ -1,3 +1,4 @@
+import { canonicalDocsLocale } from "@frontlit/api-contract";
 import { DocsContentError, diagnostic } from "@frontlit/text-editor/docs";
 import { lockSettings, DraftConflict } from "./authoring";
 import { withDbTransaction } from "../db/transaction";
@@ -18,10 +19,27 @@ async function sectionSlugTaken(teamId: string, slug: string): Promise<boolean> 
   return Boolean(existing);
 }
 
+/** Translated Section names by canonical locale; blank labels fall back to the name. */
+function sectionLabels(labels: Record<string, string> | undefined) {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(labels ?? {})) {
+    const locale = canonicalDocsLocale(key);
+    if (!locale)
+      throw new DocsContentError([
+        diagnostic("INVALID_LOCALE", `"${key}" is not a supported docs language.`, {
+          fieldPath: `labels.${key}`,
+        }),
+      ]);
+    if (value.trim()) result[locale] = value.trim();
+  }
+  return result;
+}
+
 export async function createDocSection(input: {
   teamId: string;
   name: string;
   order?: number;
+  labels?: Record<string, string>;
   expectedDocsDraftVersion: number;
 }) {
   return withDbTransaction(async (tx) => {
@@ -37,7 +55,13 @@ export async function createDocSection(input: {
     );
     const [row] = await tx
       .insert(docSections)
-      .values({ teamId: input.teamId, name: input.name, slug, order: input.order ?? 0 })
+      .values({
+        teamId: input.teamId,
+        name: input.name,
+        slug,
+        order: input.order ?? 0,
+        labels: sectionLabels(input.labels),
+      })
       .returning();
     await tx
       .update(documentationSettings)
@@ -63,7 +87,7 @@ export async function getDocSectionBySectionId(teamId: string, sectionId: string
 export async function updateDocSection(
   teamId: string,
   sectionId: string,
-  patch: Partial<{ name: string; order: number }> & {
+  patch: Partial<{ name: string; order: number; labels: Record<string, string> }> & {
     expectedDocsDraftVersion: number;
   },
 ) {
@@ -78,6 +102,7 @@ export async function updateDocSection(
     if (settings.draftVersion !== patch.expectedDocsDraftVersion)
       throw new DraftConflict(settings.draftVersion);
     const { expectedDocsDraftVersion, ...fields } = patch;
+    if (fields.labels) fields.labels = sectionLabels(fields.labels);
     const [row] = await tx
       .update(docSections)
       .set({ ...fields, updatedAt: new Date() })

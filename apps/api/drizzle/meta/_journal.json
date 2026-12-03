@@ -176,6 +176,13 @@
       "when": 1796285257488,
       "tag": "0024_chatbot_starter_questions",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796288966700,
+      "tag": "0025_docs_locales",
+      "breakpoints": true
     }
   ]
 }

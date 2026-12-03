@@ -1,3 +1,4 @@
+import { attachTranslationState } from "./translations";
 import { readDocumentation } from "./publications";
 import type { DocumentKind } from "../db/schema";
 import { teamIndexesKind } from "./index-policy";
@@ -34,7 +35,8 @@ export async function attachDocumentIndex<
 
   if (kind === "doc" && teamId && docs.every((doc) => "documentId" in doc)) {
     const live = await readDocumentation(teamId);
-    return docs.map((doc) => ({
+    const translated = await attachTranslationState(docs as any[]);
+    return (translated as T[]).map((doc) => ({
       ...doc,
       index: !doc.publishedAt
         ? null

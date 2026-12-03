@@ -1,0 +1,238 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makeTestDb, seedTeam, type TestDb } from "../test/db";
+vi.mock("../media/service", () => ({ deleteMedia: vi.fn() }));
+vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
+import { db as appDb } from "../db/client";
+import { documents } from "../db/schema";
+import { eq } from "drizzle-orm";
+import {
+  changeDocumentation,
+  getDocsSettings,
+  saveDocumentation,
+  updateDocsSettings,
+} from "./authoring";
+import {
+  processPublication,
+  queuePublication,
+  readDocumentation,
+} from "./publications";
+import { attachTranslationState } from "./translations";
+import { listDocuments } from "../documents/queries";
+
+const db = appDb as unknown as TestDb;
+
+describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
+  let teamId: string;
+  beforeEach(async () => {
+    teamId = (await seedTeam(db)).team.id;
+  });
+  const codes = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+    } catch (error: any) {
+      return (error.diagnostics ?? []).map((d: any) => d.code);
+    }
+    throw new Error("Expected failure");
+  };
+  async function enable(locales: string[], defaultLocale?: string) {
+    const s = await getDocsSettings(teamId);
+    return updateDocsSettings(teamId, {
+      expectedDocsDraftVersion: s.draftVersion,
+      locales,
+      ...(defaultLocale ? { defaultLocale } : {}),
+    });
+  }
+  async function publish(selected: any[], removals: string[] = []) {
+    const s = await getDocsSettings(teamId);
+    const job = await queuePublication(teamId, {
+      selected: selected.map((d) => ({
+        documentId: d.documentId,
+        expectedDraftVersion: d.draftVersion,
+      })),
+      removals,
+      expectedPublicationId: s.activePublicationId,
+      expectedDocsDraftVersion: s.draftVersion,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    return processPublication(teamId, job.publicationId);
+  }
+  const source = () =>
+    saveDocumentation(teamId, null, {
+      title: "Getting started",
+      slug: "getting-started",
+      markdown: "## Set up email\n\nOpen settings.\n",
+    });
+  const translate = (sourceId: string, extra: any = {}) =>
+    saveDocumentation(teamId, null, {
+      title: "Démarrage",
+      translationOf: sourceId,
+      locale: "fr",
+      ...extra,
+    });
+
+  it("normalizes languages and locks the default once translations exist", async () => {
+    expect(await enable(["FR", "pt_br", "en"])).toMatchObject({
+      defaultLocale: "en",
+      locales: ["fr", "pt-BR"],
+    });
+    expect(await codes(() => enable(["xx"]))).toEqual(["INVALID_LOCALE"]);
+    const s = (await source())!;
+    await translate(s.documentId);
+    expect(await codes(() => enable(["fr"], "de"))).toEqual(["DEFAULT_LOCALE_LOCKED"]);
+  });
+
+  it("creates a translation as a copy of its source and refuses duplicates and source-owned fields", async () => {
+    const s = (await source())!;
+    expect(await codes(() => translate(s.documentId))).toEqual(["LOCALE_NOT_ENABLED"]);
+    await enable(["fr"]);
+    const fr = (await translate(s.documentId))!;
+    expect(fr).toMatchObject({ locale: "fr", translationOf: s.documentId });
+    expect(fr.draftMarkdown).toContain("## Set up email");
+    const again = await translate(s.documentId).catch((e) => e);
+    expect(again.diagnostics[0]).toMatchObject({
+      code: "TRANSLATION_EXISTS",
+      documentId: fr.documentId,
+    });
+    expect(
+      await codes(() =>
+        saveDocumentation(teamId, fr.documentId, {
+          expectedDraftVersion: fr.draftVersion,
+          meta: { sectionId: null },
+        }),
+      ),
+    ).toEqual(["TRANSLATION_FIELD_OWNED_BY_SOURCE"]);
+    expect(await codes(() => translate(fr.documentId, { locale: "fr" }))).toEqual([
+      "INVALID_REFERENCE",
+    ]);
+    // Default-language lists don't show translations; `locale` does.
+    expect((await listDocuments("doc", { teamId })).map((d) => d.documentId)).toEqual([
+      s.documentId,
+    ]);
+    expect(
+      (await listDocuments("doc", { teamId, locale: "fr" })).map((d) => d.documentId),
+    ).toEqual([fr.documentId]);
+  });
+
+  it("publishes a translation at its source's route per locale, with its own slug when set", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId, {
+      markdown: "## Configurer {#set-up-email}\n",
+    }))!;
+    expect(await codes(() => publish([fr]))).toEqual([
+      "TRANSLATION_SOURCE_NOT_PUBLISHED",
+    ]);
+    expect((await publish([s, fr]))?.status).toBe("active");
+    const live = await readDocumentation(teamId);
+    expect(live.items.map((i: any) => i.slug)).toEqual(["getting-started"]);
+    const french = await readDocumentation(teamId, undefined, { locale: "fr" });
+    expect(french.items.map((i: any) => [i.slug, i.title])).toEqual([
+      ["getting-started", "Démarrage"],
+    ]);
+    // An own slug moves the French page; it may not take another page's route.
+    const current = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, fr.documentId),
+    }))!;
+    const moved = (await saveDocumentation(teamId, fr.documentId, {
+      expectedDraftVersion: current.draftVersion,
+      slug: "demarrage",
+    }))!;
+    expect((await publish([moved]))?.status).toBe("active");
+    expect(
+      (await readDocumentation(teamId, undefined, { locale: "fr" })).items[0].slug,
+    ).toBe("demarrage");
+  });
+
+  it("marks a translation outdated when its source is republished, until markCurrent", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    await publish([s, fr]);
+    const [fresh] = await attachTranslationState([
+      (await db.query.documents.findFirst({
+        where: eq(documents.documentId, fr.documentId),
+      }))!,
+    ]);
+    expect((fresh as any).outdated).toBe(true); // created before the source was published
+    let row = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, fr.documentId),
+    }))!;
+    row = (await saveDocumentation(teamId, fr.documentId, {
+      expectedDraftVersion: row.draftVersion,
+      markCurrent: true,
+    }))!;
+    const [current] = await attachTranslationState([row as any]);
+    expect((current as any).outdated).toBe(false);
+    const edited = (await saveDocumentation(teamId, s.documentId, {
+      expectedDraftVersion: (await db.query.documents.findFirst({
+        where: eq(documents.documentId, s.documentId),
+      }))!.draftVersion,
+      markdown: "## Set up email\n\nOpen the settings page.\n",
+    }))!;
+    await publish([edited]);
+    const [after] = await attachTranslationState([
+      (await db.query.documents.findFirst({
+        where: eq(documents.documentId, fr.documentId),
+      }))!,
+    ]);
+    expect((after as any).outdated).toBe(true);
+    const [sourceState] = await attachTranslationState([
+      (await db.query.documents.findFirst({
+        where: eq(documents.documentId, s.documentId),
+      }))!,
+    ]);
+    expect((sourceState as any).translations.fr).toMatchObject({
+      documentId: fr.documentId,
+      outdated: true,
+    });
+    expect(
+      (await listDocuments("doc", { teamId, needsTranslation: "fr" })).map(
+        (d) => d.documentId,
+      ),
+    ).toEqual([s.documentId]);
+  });
+
+  it("drops translations with their source or language and deletes them with the source", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    await publish([s, fr]);
+    await publish([], [s.documentId]);
+    expect(
+      (await readDocumentation(teamId, undefined, { locale: "fr" })).items,
+    ).toEqual([]);
+    const row = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, s.documentId),
+    }))!;
+    await changeDocumentation(teamId, s.documentId, row.draftVersion, "delete");
+    expect(
+      await db.query.documents.findFirst({
+        where: eq(documents.documentId, fr.documentId),
+      }),
+    ).toBeUndefined();
+  });
+
+  it("unpublishes a removed language's translations and keeps their drafts", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    await publish([s, fr]);
+    await enable([]);
+    const again = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, s.documentId),
+    }))!;
+    const edited = (await saveDocumentation(teamId, s.documentId, {
+      expectedDraftVersion: again.draftVersion,
+      title: "Getting started!",
+    }))!;
+    await publish([edited]);
+    expect(
+      (await readDocumentation(teamId, undefined, { locale: "fr" })).items,
+    ).toEqual([]);
+    expect(
+      await db.query.documents.findFirst({
+        where: eq(documents.documentId, fr.documentId),
+      }),
+    ).toBeTruthy();
+  });
+});

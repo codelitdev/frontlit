@@ -118,6 +118,10 @@ export async function captureRevision(tx: Executor, row: any, live = false) {
     draftExcerpt: live ? row.excerpt : row.draftExcerpt,
     draftFeaturedImage: live ? row.featuredImage : row.draftFeaturedImage,
     draftMeta: live ? row.meta : row.draftMeta,
+    // A translation names its language and source page (docs i18n PRD D2).
+    ...(row.translationOf
+      ? { locale: row.locale, translationOf: row.translationOf }
+      : {}),
   };
   validateDocumentationFeaturedImage(snapshot.draftFeaturedImage);
   const markdown = serializeDocsMarkdown(snapshot.draftContent);
@@ -206,6 +210,60 @@ export async function bootstrapDocumentation(teamId: string, executor?: Executor
     return updated;
   };
   return executor ? run(executor) : withDbTransaction(run);
+}
+
+/**
+ * Routes for a publication's pages (docs i18n PRD D3, D9.1 rule 5). A
+ * translation uses its source's route unless it has its own slug; it leaves
+ * the publication when its source isn't in it or its language was removed.
+ * Publishing a translation without its source fails.
+ */
+export function translationRoutes(
+  captured: { documentId: string; revisionId: string; snapshot: any }[],
+  settings: { locales?: string[] | null },
+  selectedIds: string[] = [],
+) {
+  const sources = new Map(
+    captured
+      .filter((c) => !c.snapshot.translationOf)
+      .map((c) => [c.documentId, c.snapshot.draftSlug as string]),
+  );
+  const result: {
+    documentId: string;
+    revisionId: string;
+    route: string;
+    locale: string | null;
+  }[] = [];
+  for (const c of captured) {
+    const s = c.snapshot;
+    if (!s.translationOf) {
+      result.push({ ...c, route: s.draftSlug, locale: null });
+      continue;
+    }
+    const sourceRoute = sources.get(s.translationOf);
+    if (!sourceRoute) {
+      if (selectedIds.includes(c.documentId))
+        publicationError(
+          "TRANSLATION_SOURCE_NOT_PUBLISHED",
+          "Publish the source page before, or together with, its translation.",
+        );
+      continue;
+    }
+    if (!(settings.locales ?? []).includes(s.locale)) continue;
+    const route = s.draftMeta?.ownSlug ? s.draftSlug : sourceRoute;
+    if (route !== sourceRoute && [...sources.values()].includes(route))
+      publicationError(
+        "DUPLICATE_ROUTE",
+        "A translation's own slug may not reuse another page's route.",
+      );
+    result.push({
+      documentId: c.documentId,
+      revisionId: c.revisionId,
+      route,
+      locale: s.locale,
+    });
+  }
+  return result;
 }
 
 export async function queuePublication(
@@ -337,34 +395,49 @@ export async function queuePublication(
       })
       .returning();
     const selectedIds = input.selected.map((x) => x.documentId);
-    const candidates: { documentId: string; revisionId: string; route: string }[] =
-      base.filter(
-        (m: any) =>
-          !selectedIds.includes(m.documentId) && !input.removals.includes(m.documentId),
-      );
+    const kept = base.filter(
+      (m: any) =>
+        !selectedIds.includes(m.documentId) && !input.removals.includes(m.documentId),
+    );
+    const captured: { documentId: string; revisionId: string; snapshot: any }[] = [];
+    for (const m of kept) {
+      const revision = await tx.query.documentationRevisions.findFirst({
+        where: eq(revisions.revisionId, m.revisionId),
+      });
+      captured.push({
+        documentId: m.documentId,
+        revisionId: m.revisionId,
+        snapshot: revision!.snapshot,
+      });
+    }
     for (const selected of input.selected) {
       const row = rows.find((r: any) => r.documentId === selected.documentId)!;
       const revision = await captureRevision(tx, row);
-      candidates.push({
+      captured.push({
         documentId: selected.documentId,
         revisionId: revision.revisionId,
-        route: revision.snapshot.draftSlug,
+        snapshot: revision.snapshot,
       });
     }
+    const candidates = translationRoutes(captured, settings, selectedIds);
     if (candidates.length > 1000)
       publicationError(
         "CANDIDATE_LIMIT",
         "A publication may contain at most 1000 documents.",
       );
-    if (new Set(candidates.map((m: any) => m.route)).size !== candidates.length)
+    if (
+      new Set(candidates.map((m) => `${m.locale ?? ""}/${m.route}`)).size !==
+      candidates.length
+    )
       publicationError("DUPLICATE_ROUTE", "Candidate routes must be unique.");
     if (candidates.length)
       await tx.insert(memberships).values(
-        candidates.map((m: any) => ({
+        candidates.map((m) => ({
           publicationId: job.publicationId,
           documentId: m.documentId,
           revisionId: m.revisionId,
           route: m.route,
+          locale: m.locale,
         })),
       );
     await tx
@@ -895,6 +968,8 @@ export async function processPublication(teamId?: string, publicationId?: string
 export async function readDocumentation(
   teamId: string,
   expected?: { publicationId?: string | null; policyEpoch?: number },
+  /** One language's pages; the default language when omitted (docs i18n PRD). */
+  options: { locale?: string | null } = {},
 ) {
   if (process.env.DOCS_RESTORE_PENDING === "true")
     publicationError(
@@ -920,7 +995,9 @@ export async function readDocumentation(
   const publication = identity.publicationId
     ? await getPublication(teamId, identity.publicationId)
     : null;
-  const rows = publication ? await candidateRows(publication.publicationId) : [];
+  const rows = (
+    publication ? await candidateRows(publication.publicationId) : []
+  ).filter((r) => (r.member.locale ?? null) === (options.locale ?? null));
   // Relative file links in Git pages resolve to the routes of this publication (D13).
   const routeByPath = new Map<string, string>();
   for (const r of rows) {
@@ -953,7 +1030,7 @@ export async function readDocumentation(
     where: eq(settingsTable.teamId, teamId),
   });
   if ((final?.policyEpoch ?? 0) !== identity.policyEpoch)
-    return readDocumentation(teamId, expected);
+    return readDocumentation(teamId, expected, options);
   return {
     ...identity,
     items,

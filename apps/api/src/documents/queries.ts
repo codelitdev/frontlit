@@ -1,3 +1,5 @@
+import { canonicalDocsLocale } from "@frontlit/api-contract";
+import { needsTranslation } from "../documentation/translations";
 import {
   readDocumentation,
   publishSingleDocument,
@@ -15,7 +17,7 @@ import {
   parseDocsMarkdown,
 } from "@frontlit/text-editor/docs";
 import { requireCompleteMarkdownBlocks } from "../documentation/content-validation";
-import { and, count, desc, eq, ilike, isNotNull, ne, sql } from "drizzle-orm";
+import { and, count, desc, eq, ilike, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { documents, type DocumentKind, type TextEditorContentRow } from "../db/schema";
 import {
@@ -163,6 +165,24 @@ export async function createDocument(
   return doc;
 }
 
+/** Docs lists show one language: default-language pages unless `locale` is set. */
+function docsConditions(
+  kind: DocumentKind,
+  input: { teamId: string; q?: string; locale?: string },
+) {
+  const conditions = [eq(documents.teamId, input.teamId), eq(documents.kind, kind)];
+  if (input.q) conditions.push(ilike(documents.draftTitle, `%${input.q}%`));
+  if (kind === "doc" && input.locale !== "all") {
+    const locale = input.locale ? canonicalDocsLocale(input.locale) : null;
+    conditions.push(
+      input.locale
+        ? eq(documents.locale, locale ?? input.locale)
+        : isNull(documents.translationOf),
+    );
+  }
+  return conditions;
+}
+
 export async function listDocuments(
   kind: DocumentKind,
   input: {
@@ -170,13 +190,22 @@ export async function listDocuments(
     q?: string;
     offset?: number;
     itemsPerPage?: number;
+    locale?: string;
+    needsTranslation?: string;
   },
 ) {
-  const conditions = [eq(documents.teamId, input.teamId), eq(documents.kind, kind)];
-  if (input.q) conditions.push(ilike(documents.draftTitle, `%${input.q}%`));
-
+  const conditions = docsConditions(kind, input);
   const offset = ((input.offset ?? 1) - 1) * (input.itemsPerPage ?? 20);
   const limit = input.itemsPerPage ?? 20;
+  // The translation worklist (docs i18n PRD D9.3).
+  if (kind === "doc" && input.needsTranslation) {
+    const locale =
+      canonicalDocsLocale(input.needsTranslation) ?? input.needsTranslation;
+    const rows = (await needsTranslation(input.teamId, locale)).filter(
+      (row) => !input.q || row.draftTitle.toLowerCase().includes(input.q.toLowerCase()),
+    );
+    return rows.slice(offset, offset + limit);
+  }
 
   return db.query.documents.findMany({
     where: and(...conditions),
@@ -188,10 +217,12 @@ export async function listDocuments(
 
 export async function countDocuments(
   kind: DocumentKind,
-  input: { teamId: string; q?: string },
+  input: { teamId: string; q?: string; locale?: string; needsTranslation?: string },
 ) {
-  const conditions = [eq(documents.teamId, input.teamId), eq(documents.kind, kind)];
-  if (input.q) conditions.push(ilike(documents.draftTitle, `%${input.q}%`));
+  if (kind === "doc" && input.needsTranslation)
+    return (await listDocuments(kind, { ...input, offset: 1, itemsPerPage: 100000 }))
+      .length;
+  const conditions = docsConditions(kind, input);
 
   const [{ value }] = await db
     .select({ value: count() })

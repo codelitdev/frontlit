@@ -94,8 +94,15 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
             q: query.q,
             offset: query.offset,
             itemsPerPage: query.itemsPerPage,
+            locale: query.locale,
+            needsTranslation: query.needsTranslation,
           }),
-          countDocuments(kind, { teamId, q: query.q }),
+          countDocuments(kind, {
+            teamId,
+            q: query.q,
+            locale: query.locale,
+            needsTranslation: query.needsTranslation,
+          }),
         ]);
         return {
           status: 200,

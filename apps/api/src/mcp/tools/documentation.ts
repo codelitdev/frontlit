@@ -339,7 +339,7 @@ export function registerDocumentationTools(server: McpToolRegistrar): void {
     "update_documentation_settings",
     {
       description:
-        "Update indexing settings using the acknowledged documentation settings version. Source ownership cannot be changed here.",
+        "Update indexing and languages (`defaultLocale`, `locales`) using the acknowledged documentation settings version. Source ownership cannot be changed here.",
       inputSchema: updateDocumentationSettingsBodySchema.shape,
       outputSchema: z.union([
         documentationSettingsSchema,

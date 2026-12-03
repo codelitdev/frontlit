@@ -7,8 +7,10 @@ import {
   CircleHelp,
   ExternalLink,
   FileText,
+  Languages,
   Search,
 } from "lucide-react";
+import { docsLocaleName } from "@frontlit/api-contract";
 import Link from "next/link";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
@@ -20,6 +22,7 @@ import { Button } from "@/components/ui/codelit/button";
 import { Card, CardContent } from "@/components/ui/codelit/card";
 import { DocumentationImprovements } from "@/components/content/documentation-improvements";
 import { DocumentationRetrievalSettings } from "@/components/content/documentation-retrieval-settings";
+import { DocumentationLanguagesSettings } from "@/components/content/documentation-languages";
 import {
   DocumentationTools,
   liveDocumentationUrl,
@@ -58,6 +61,7 @@ export default function ContentSettingsPage() {
   // undefined until loaded, null when the site has no public address yet.
   const [liveHost, setLiveHost] = useState<string | null | undefined>(undefined);
   const [indexing, setIndexing] = useState<{ enabled: boolean }>({ enabled: true });
+  const [languages, setLanguages] = useState<string[]>(["en"]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const permissions = currentTeam?.effectivePermissions ?? [];
@@ -86,6 +90,7 @@ export default function ContentSettingsPage() {
     setActivePublicationId(settings.activePublicationId);
     setNavigationPending(Boolean(settings.navigationPending));
     setIndexing(settings.indexing);
+    setLanguages([settings.defaultLocale, ...settings.locales]);
   }, []);
 
   useEffect(() => {
@@ -265,6 +270,16 @@ export default function ContentSettingsPage() {
                       onChanged={refresh}
                       triggerLabel="Configure"
                     />
+                  </SettingRow>
+                )}
+                {canManage && !gitOwned && (
+                  <SettingRow
+                    icon={<Languages />}
+                    title="Languages"
+                    badge={languages.map(docsLocaleName).join(", ")}
+                    description="Translate your docs into other languages. Each translation is published at its own address, like /fr/docs."
+                  >
+                    <DocumentationLanguagesSettings onChanged={refresh} />
                   </SettingRow>
                 )}
                 <SettingRow

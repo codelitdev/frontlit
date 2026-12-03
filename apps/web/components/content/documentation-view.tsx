@@ -40,7 +40,12 @@ import {
 } from "@/lib/docs-screen";
 import { formatSavedAt } from "@/lib/writing-editor";
 import { cn } from "@/lib/utils";
-import { workspaceContentPath } from "@frontlit/api-contract";
+import { docsLocaleName, workspaceContentPath } from "@frontlit/api-contract";
+import {
+  AddTranslationDialog,
+  TranslationChips,
+  translationStatusLabel,
+} from "@/components/content/documentation-languages";
 import { Loading } from "@/components/workspace/loading";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
 import { DeleteConfirm } from "@/components/workspace/delete-confirm";
@@ -49,6 +54,7 @@ import { DocumentIndexBadge } from "@/components/workspace/document-index-badge"
 import { Button } from "@/components/ui/codelit/button";
 import { Input } from "@/components/ui/codelit/input";
 import { Card, CardContent } from "@/components/ui/codelit/card";
+import { Badge } from "@/components/ui/codelit/badge";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import {
   Dialog,
@@ -71,6 +77,14 @@ import { DocumentationProposals } from "@/components/content/documentation-propo
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 
 const NO_SECTION = "none";
+/** Language filter: every language with chips, or one language's worklist. */
+const ALL_LANGUAGES = "all";
+type Worklist = "all" | "missing" | "outdated";
+const WORKLIST: Array<{ value: Worklist; label: string }> = [
+  { value: "all", label: "All" },
+  { value: "missing", label: "Missing" },
+  { value: "outdated", label: "Outdated" },
+];
 
 const FILTERS: Array<{ value: DocsFilter; label: string }> = [
   { value: "all", label: "All" },
@@ -103,7 +117,18 @@ export default function DocumentationPage() {
   );
   const [navigationPending, setNavigationPending] = useState(false);
   const [settingsVersion, setSettingsVersion] = useState(1);
+  // Default-language pages; translations hang off them via `translations`.
   const [docs, setDocs] = useState<DocumentationPage[]>([]);
+  const [translationRows, setTranslationRows] = useState<DocumentationPage[]>([]);
+  const [defaultLocale, setDefaultLocale] = useState("en");
+  const [locales, setLocales] = useState<string[]>([]);
+  const [language, setLanguage] = useState(ALL_LANGUAGES);
+  const [worklist, setWorklist] = useState<Worklist>("all");
+  const [translating, setTranslating] = useState<{
+    source: DocumentationPage;
+    locale: string;
+  } | null>(null);
+  const [sectionLabels, setSectionLabels] = useState<Record<string, string>>({});
   const [sections, setSections] = useState<DocumentationSection[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<DocsFilter>("all");
@@ -143,7 +168,17 @@ export default function DocumentationPage() {
     const source = settings.source === "git" ? await getDocumentationGitSource() : null;
     setGitDirectory(source ? (source.binding?.directory ?? "") : null);
     setNavigationPending(Boolean(settings.navigationPending));
-    setDocs(docResult);
+    setDefaultLocale(settings.defaultLocale);
+    setLocales(settings.locales);
+    setLanguage((current) =>
+      current === ALL_LANGUAGES ||
+      current === settings.defaultLocale ||
+      settings.locales.includes(current)
+        ? current
+        : ALL_LANGUAGES,
+    );
+    setDocs(docResult.filter((doc) => !doc.translationOf));
+    setTranslationRows(docResult.filter((doc) => doc.translationOf));
     setSections(sectionResult.items);
   }
 
@@ -156,16 +191,46 @@ export default function DocumentationPage() {
   }, []);
 
   const counts = useMemo(() => getDocStatusCounts(docs), [docs]);
-  const filteredDocs = useMemo(
-    () => filterDocs(docs, filter, titleFilter),
-    [docs, filter, titleFilter],
-  );
+  // A non-default language turns the list into that language's worklist.
+  const worklistLocale =
+    language !== ALL_LANGUAGES && language !== defaultLocale ? language : null;
+  const translationOf = (doc: DocumentationPage) =>
+    worklistLocale
+      ? translationRows.find(
+          (row) =>
+            row.translationOf === doc.documentId && row.locale === worklistLocale,
+        )
+      : undefined;
+  const filteredDocs = useMemo(() => {
+    if (!worklistLocale) return filterDocs(docs, filter, titleFilter);
+    return filterDocs(docs, "all", titleFilter).filter((doc) => {
+      const state = doc.translations?.[worklistLocale];
+      return worklist === "missing"
+        ? !state
+        : worklist === "outdated"
+          ? Boolean(state?.outdated)
+          : true;
+    });
+  }, [docs, filter, titleFilter, worklistLocale, worklist]);
+  const worklistCount = (value: Worklist) =>
+    worklistLocale
+      ? docs.filter((doc) => {
+          const state = doc.translations?.[worklistLocale];
+          return value === "missing"
+            ? !state
+            : value === "outdated"
+              ? Boolean(state?.outdated)
+              : true;
+        }).length
+      : 0;
   const groups = useMemo(
     () =>
       groupDocsBySection(filteredDocs, sections).filter(
-        (group) => group.docs.length > 0 || (filter === "all" && !titleFilter.trim()),
+        (group) =>
+          group.docs.length > 0 ||
+          (filter === "all" && !worklistLocale && !titleFilter.trim()),
       ),
-    [filteredDocs, sections, filter, titleFilter],
+    [filteredDocs, sections, filter, titleFilter, worklistLocale],
   );
 
   function openNewDoc(sectionId = NO_SECTION) {
@@ -232,6 +297,9 @@ export default function DocumentationPage() {
         docs.find((doc) => doc.documentId === documentId)!.draftVersion,
       );
       setDocs((current) => current.filter((doc) => doc.documentId !== documentId));
+      setTranslationRows((current) =>
+        current.filter((doc) => doc.translationOf !== documentId),
+      );
       toast.success("Doc deleted.");
     } catch (error) {
       toast.error(error instanceof ApiError ? error.message : "Failed to delete doc.");
@@ -241,12 +309,14 @@ export default function DocumentationPage() {
   function openAddSection() {
     setEditingSection(null);
     setSectionName("");
+    setSectionLabels({});
     setSectionDialogOpen(true);
   }
 
   function openRenameSection(section: DocumentationSection) {
     setEditingSection(section);
     setSectionName(section.name);
+    setSectionLabels(section.labels ?? {});
     setSectionDialogOpen(true);
   }
 
@@ -256,12 +326,19 @@ export default function DocumentationPage() {
     if (!name) return;
 
     setSectionSaving(true);
+    // Only enabled languages; blank labels fall back to the name.
+    const labels = Object.fromEntries(
+      locales
+        .map((code) => [code, sectionLabels[code]?.trim() ?? ""])
+        .filter(([, label]) => label),
+    );
     try {
       if (editingSection) {
         await updateDocumentationSection(
           editingSection.sectionId,
           {
             name,
+            ...(locales.length ? { labels } : {}),
           },
           settingsVersion,
         );
@@ -271,6 +348,7 @@ export default function DocumentationPage() {
           {
             name,
             order: sections.length,
+            ...(locales.length ? { labels } : {}),
           },
           settingsVersion,
         );
@@ -501,39 +579,96 @@ export default function DocumentationPage() {
         ) : (
           <>
             <div className="flex flex-col gap-3 border-b py-3 sm:flex-row sm:items-center sm:justify-between">
-              <div
-                role="tablist"
-                aria-label="Filter docs by publishing status"
-                className="flex w-fit rounded-lg bg-muted p-1"
-              >
-                {FILTERS.map((item) => {
-                  const count =
-                    item.value === "all"
-                      ? counts.all
-                      : item.value === "published"
-                        ? counts.published
-                        : item.value === "draft"
-                          ? counts.draft
-                          : counts.changes;
-
-                  return (
+              {worklistLocale ? (
+                <div
+                  role="tablist"
+                  aria-label={`Filter ${docsLocaleName(worklistLocale)} translations`}
+                  className="flex w-fit rounded-lg bg-muted p-1"
+                >
+                  {WORKLIST.map((item) => (
                     <button
                       key={item.value}
                       type="button"
                       role="tab"
-                      aria-selected={filter === item.value}
-                      onClick={() => setFilter(item.value)}
+                      aria-selected={worklist === item.value}
+                      onClick={() => setWorklist(item.value)}
                       className={cn(
                         "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
-                        filter === item.value && "bg-card text-foreground shadow-sm",
+                        worklist === item.value && "bg-card text-foreground shadow-sm",
                       )}
                     >
-                      {item.label} <span className="ml-1 tabular-nums">{count}</span>
+                      {item.label}{" "}
+                      <span className="ml-1 tabular-nums">
+                        {worklistCount(item.value)}
+                      </span>
                     </button>
-                  );
-                })}
-              </div>
-              <div className="text-sm text-muted-foreground">Grouped by section</div>
+                  ))}
+                </div>
+              ) : (
+                <div
+                  role="tablist"
+                  aria-label="Filter docs by publishing status"
+                  className="flex w-fit rounded-lg bg-muted p-1"
+                >
+                  {FILTERS.map((item) => {
+                    const count =
+                      item.value === "all"
+                        ? counts.all
+                        : item.value === "published"
+                          ? counts.published
+                          : item.value === "draft"
+                            ? counts.draft
+                            : counts.changes;
+
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        role="tab"
+                        aria-selected={filter === item.value}
+                        onClick={() => setFilter(item.value)}
+                        className={cn(
+                          "rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors",
+                          filter === item.value && "bg-card text-foreground shadow-sm",
+                        )}
+                      >
+                        {item.label} <span className="ml-1 tabular-nums">{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {locales.length > 0 ? (
+                <div className="flex items-center gap-2">
+                  <Label
+                    htmlFor="docs-language"
+                    className="text-sm text-muted-foreground"
+                  >
+                    Language
+                  </Label>
+                  <Select
+                    value={language}
+                    onValueChange={(value) => {
+                      setLanguage(value);
+                      setWorklist("all");
+                    }}
+                  >
+                    <SelectTrigger id="docs-language" className="w-48">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_LANGUAGES}>All languages</SelectItem>
+                      {[defaultLocale, ...locales].map((code) => (
+                        <SelectItem key={code} value={code}>
+                          {docsLocaleName(code)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : (
+                <div className="text-sm text-muted-foreground">Grouped by section</div>
+              )}
             </div>
 
             <section className="space-y-7 py-6">
@@ -623,44 +758,133 @@ export default function DocumentationPage() {
                             No docs in this section.
                           </div>
                         ) : (
-                          group.docs.map((doc) => (
-                            <div
-                              key={doc.documentId}
-                              className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/35 sm:px-5"
-                            >
-                              <Link
-                                href={`/editor/content/documentation/${doc.documentId}`}
-                                className="min-w-0 flex-1"
-                              >
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="truncate text-sm font-semibold group-hover:underline">
-                                    {doc.draftTitle}
-                                  </span>
-                                  {doc.status !== "published" && (
-                                    <DocumentStatusBadge status={doc.status} />
+                          group.docs.map((doc) => {
+                            if (worklistLocale) {
+                              const translation = translationOf(doc);
+                              const state = doc.translations?.[worklistLocale];
+                              return (
+                                <div
+                                  key={doc.documentId}
+                                  className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/35 sm:px-5"
+                                >
+                                  {translation ? (
+                                    <Link
+                                      href={`/editor/content/documentation/${translation.documentId}`}
+                                      className="min-w-0 flex-1"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="truncate text-sm font-semibold group-hover:underline">
+                                          {translation.draftTitle}
+                                        </span>
+                                        {state?.outdated ? (
+                                          <Badge variant="warning">Outdated</Badge>
+                                        ) : (
+                                          translation.status !== "published" && (
+                                            <DocumentStatusBadge
+                                              status={translation.status}
+                                            />
+                                          )
+                                        )}
+                                      </div>
+                                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                                        {doc.draftTitle}
+                                      </p>
+                                    </Link>
+                                  ) : (
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="truncate text-sm font-semibold">
+                                          {doc.draftTitle}
+                                        </span>
+                                        <Badge variant="outline">
+                                          {translationStatusLabel(undefined)}
+                                        </Badge>
+                                      </div>
+                                    </div>
                                   )}
-                                  <DocumentIndexBadge index={doc.index} />
+                                  {!translation && (
+                                    <Button
+                                      type="button"
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() =>
+                                        setTranslating({
+                                          source: doc,
+                                          locale: worklistLocale,
+                                        })
+                                      }
+                                    >
+                                      <Plus className="size-4" />
+                                      Add translation
+                                    </Button>
+                                  )}
                                 </div>
-                                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                                  /docs/
-                                  {doc.draftSlug ?? doc.slug}
-                                </p>
-                              </Link>
-                              <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
-                                {relativeUpdatedAt(doc.updatedAt)}
-                              </span>
-                              <DeleteConfirm
-                                disabled={Boolean(doc.publishedAt)}
-                                title={
-                                  doc.publishedAt
-                                    ? "Unpublish this document before deleting it."
-                                    : `Delete ${doc.draftTitle}?`
-                                }
-                                description="Only unpublished documentation can be deleted."
-                                onConfirm={() => handleDeleteDoc(doc.documentId)}
-                              />
-                            </div>
-                          ))
+                              );
+                            }
+                            const translationCount = Object.keys(
+                              doc.translations ?? {},
+                            ).length;
+                            const liveTranslation = Object.values(
+                              doc.translations ?? {},
+                            ).some((t) => t.status !== "draft");
+                            return (
+                              <div
+                                key={doc.documentId}
+                                className="group flex items-center gap-3 px-4 py-3 hover:bg-muted/35 sm:px-5"
+                              >
+                                <Link
+                                  href={`/editor/content/documentation/${doc.documentId}`}
+                                  className="min-w-0 flex-1"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="truncate text-sm font-semibold group-hover:underline">
+                                      {doc.draftTitle}
+                                    </span>
+                                    {doc.status !== "published" && (
+                                      <DocumentStatusBadge status={doc.status} />
+                                    )}
+                                    <DocumentIndexBadge index={doc.index} />
+                                  </div>
+                                  <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+                                    /docs/
+                                    {doc.draftSlug ?? doc.slug}
+                                  </p>
+                                </Link>
+                                {language === ALL_LANGUAGES && (
+                                  <TranslationChips
+                                    doc={doc}
+                                    locales={locales}
+                                    onAdd={(locale) =>
+                                      setTranslating({ source: doc, locale })
+                                    }
+                                  />
+                                )}
+                                <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
+                                  {relativeUpdatedAt(doc.updatedAt)}
+                                </span>
+                                <DeleteConfirm
+                                  disabled={Boolean(doc.publishedAt) || liveTranslation}
+                                  title={
+                                    doc.publishedAt || liveTranslation
+                                      ? liveTranslation
+                                        ? "Unpublish this document and its translations before deleting it."
+                                        : "Unpublish this document before deleting it."
+                                      : `Delete ${doc.draftTitle}?`
+                                  }
+                                  description={
+                                    translationCount
+                                      ? `Only unpublished documentation can be deleted. Its ${plural(translationCount, "translation")} (${Object.keys(
+                                          doc.translations ?? {},
+                                        )
+                                          .map(docsLocaleName)
+                                          .join(", ")}) will be deleted too.`
+                                      : "Only unpublished documentation can be deleted."
+                                  }
+                                  onConfirm={() => handleDeleteDoc(doc.documentId)}
+                                />
+                              </div>
+                            );
+                          })
                         )}
                       </div>
                     )}
@@ -800,6 +1024,31 @@ export default function DocumentationPage() {
                 className="mt-1"
                 disabled={sectionSaving}
               />
+              {locales.map((code) => (
+                <div key={code} className="mt-4">
+                  <Label htmlFor={`section-label-${code}`}>
+                    Name in {docsLocaleName(code)}
+                  </Label>
+                  <Input
+                    id={`section-label-${code}`}
+                    value={sectionLabels[code] ?? ""}
+                    onChange={(event) =>
+                      setSectionLabels((current) => ({
+                        ...current,
+                        [code]: event.target.value,
+                      }))
+                    }
+                    placeholder={sectionName || "Same as the name"}
+                    className="mt-1"
+                    disabled={sectionSaving}
+                  />
+                </div>
+              ))}
+              {locales.length > 0 && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Leave a language blank to use the name.
+                </p>
+              )}
             </div>
 
             <DialogFooter>
@@ -822,6 +1071,21 @@ export default function DocumentationPage() {
           </form>
         </DialogContent>
       </Dialog>
+      <AddTranslationDialog
+        key={
+          translating
+            ? `${translating.source.documentId}-${translating.locale}`
+            : "none"
+        }
+        source={translating?.source ?? null}
+        locale={translating?.locale}
+        locales={locales}
+        defaultLocale={defaultLocale}
+        open={Boolean(translating)}
+        onOpenChange={(open) => {
+          if (!open) setTranslating(null);
+        }}
+      />
     </ScrollablePage>
   );
 }

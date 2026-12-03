@@ -94,6 +94,7 @@ import {
   documentationValidationBodySchema,
   documentationValidationReportSchema,
   documentationSettingsSchema,
+  listDocumentationQuerySchema,
   updateDocumentationSettingsBodySchema,
   createDocumentationBodySchema,
   createDocumentationSectionBodySchema,
@@ -770,6 +771,10 @@ const baseDocumentationContract = makeDocumentContract(
 );
 const documentationContract = c.router({
   ...baseDocumentationContract,
+  list: {
+    ...baseDocumentationContract.list,
+    query: listDocumentationQuerySchema,
+  },
   discardDraft: {
     ...baseDocumentationContract.discardDraft,
     body: documentationVersionBodySchema,

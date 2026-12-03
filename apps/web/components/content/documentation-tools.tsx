@@ -321,7 +321,10 @@ export function DocumentationTools({
     setSelected((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
   }
   const theme = themes[0].theme;
-  const pendingDocs = docs.filter((doc) => doc.status !== "published");
+  // Grouped by language: default-language pages first, then each locale.
+  const pendingDocs = docs
+    .filter((doc) => doc.status !== "published")
+    .sort((a, b) => (a.locale ?? "").localeCompare(b.locale ?? ""));
   const liveDoc = showLiveAction ? docs[0] : null;
   const liveUrl =
     liveDoc && liveHost ? liveDocumentationUrl(liveHost, liveDoc.slug) : null;
@@ -578,6 +581,11 @@ export function DocumentationTools({
                       />
                       <span>
                         <span className="block font-medium">
+                          {doc.locale && (
+                            <span className="mr-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold uppercase text-muted-foreground">
+                              {doc.locale}
+                            </span>
+                          )}
                           {doc.draftTitle || "Untitled"}
                         </span>
                         <span className="block text-sm font-normal text-muted-foreground">
@@ -587,7 +595,11 @@ export function DocumentationTools({
                     </Label>
                     {doc.publishedAt && doc.slug !== doc.draftSlug && (
                       <p className="mt-2 break-all text-sm text-muted-foreground">
-                        Address: /docs/{doc.slug} → /docs/{doc.draftSlug}
+                        Address: {doc.locale ? `/${doc.locale.toLowerCase()}` : ""}
+                        /docs/
+                        {doc.slug} → {doc.locale ? `/${doc.locale.toLowerCase()}` : ""}
+                        /docs/
+                        {doc.draftSlug}
                       </p>
                     )}
                   </div>

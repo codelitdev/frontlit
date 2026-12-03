@@ -16,6 +16,9 @@ interface SlugEditorProps {
   /** A one-line treatment for compact editor toolbars. */
   compact?: boolean;
   helpText?: string;
+  /** Blank is a valid value (e.g. a translation using its source's slug). */
+  optional?: boolean;
+  placeholder?: string;
 }
 
 export function SlugEditor({
@@ -27,6 +30,8 @@ export function SlugEditor({
   testId,
   compact = false,
   helpText = "Changing this updates the public URL immediately.",
+  optional = false,
+  placeholder,
 }: SlugEditorProps) {
   const [value, setValue] = useState(slug);
   const [saving, setSaving] = useState(false);
@@ -39,7 +44,7 @@ export function SlugEditor({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const requestedSlug = value.trim();
-    if (!requestedSlug) {
+    if (!requestedSlug && !optional) {
       setError("Enter a slug.");
       return;
     }
@@ -97,6 +102,7 @@ export function SlugEditor({
             aria-describedby={error ? errorId : helpId}
             autoComplete="off"
             spellCheck={false}
+            placeholder={placeholder}
             data-testid={testId}
             className={cn(
               "border-0 bg-transparent shadow-none focus-visible:border-transparent focus-visible:shadow-none",
@@ -108,7 +114,7 @@ export function SlugEditor({
           type="submit"
           size="sm"
           variant="outline"
-          disabled={disabled || saving || unchanged || !value.trim()}
+          disabled={disabled || saving || unchanged || (!optional && !value.trim())}
         >
           {saving ? "Saving…" : "Save"}
         </Button>

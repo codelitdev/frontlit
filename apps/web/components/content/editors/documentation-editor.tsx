@@ -6,6 +6,7 @@ import type { TextEditorContent } from "@frontlit/text-editor";
 import {
   discardDocumentationPageDraft,
   getDocumentationPage,
+  getDocumentationSettings,
   listDocumentationSections,
   updateDocumentationPage,
   type DocsRevision,
@@ -38,6 +39,14 @@ import { useDraftAutosave } from "@/hooks/use-draft-autosave";
 
 import { DocumentationTools } from "@/components/content/documentation-tools";
 import { DocumentationProposals } from "@/components/content/documentation-proposals";
+import {
+  AddTranslationDialog,
+  docEditorPath,
+  translationStatusLabel,
+} from "@/components/content/documentation-languages";
+import { docsLocaleName, docsLocaleSegment } from "@frontlit/api-contract";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 const NO_SECTION = "none";
 
@@ -66,6 +75,14 @@ export default function DocumentationEditor({
   );
   const [publishing, setPublishing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const router = useRouter();
+  const [languages, setLanguages] = useState<{
+    defaultLocale: string;
+    locales: string[];
+  }>({ defaultLocale: "en", locales: [] });
+  // For a translation, its default-language page; otherwise the doc itself.
+  const [source, setSource] = useState<DocumentationPage | null>(null);
+  const [addingLocale, setAddingLocale] = useState<string | null>(null);
   const titleDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const descriptionDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushContentRef = useRef<() => void>(() => {});
@@ -120,6 +137,12 @@ export default function DocumentationEditor({
       setGitSourcePath(loaded.draftGitSource?.sourcePath ?? "");
     });
     listDocumentationSections().then(({ items }) => setSections(items));
+    getDocumentationSettings().then((settings) =>
+      setLanguages({
+        defaultLocale: settings.defaultLocale,
+        locales: settings.locales,
+      }),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per document
   }, [documentId]);
 
@@ -136,6 +159,18 @@ export default function DocumentationEditor({
     }, 2000);
     return () => window.clearInterval(timer);
   }, [documentId, doc?.index?.state]);
+
+  const sourceId = doc ? (doc.translationOf ?? doc.documentId) : null;
+  useEffect(() => {
+    if (!sourceId) return;
+    if (sourceId === documentId) {
+      setSource(docRef.current);
+      return;
+    }
+    getDocumentationPage(sourceId)
+      .then(setSource)
+      .catch(() => setSource(null));
+  }, [sourceId, documentId]);
 
   useEffect(
     () => () => {
@@ -227,15 +262,17 @@ export default function DocumentationEditor({
   async function handleRestoreVersion(revision: DocsRevision) {
     if (!(await flushEditor()))
       throw new Error("Save the current draft before restoring a version.");
+    const meta = revision.meta as DocumentationPage["meta"];
     await updateDocumentationPage(
       documentId,
       {
         title: revision.title,
-        slug: revision.slug,
+        // Translations don't own section or order, and blank keeps the source slug.
+        slug: docRef.current?.translationOf && !meta.ownSlug ? "" : revision.slug,
         content: revision.content,
         excerpt: revision.excerpt,
         featuredImage: revision.featuredImage,
-        meta: revision.meta,
+        meta: docRef.current?.translationOf ? { indexable: meta.indexable } : meta,
       },
       docRef.current!.draftVersion,
     );
@@ -253,23 +290,69 @@ export default function DocumentationEditor({
   async function handleSlugSave(slug: string) {
     if (!(await saveDraft({ slug })))
       throw new Error("The route could not be saved. Resolve the save error first.");
+    if (docRef.current?.translationOf && !docRef.current.draftMeta.ownSlug) return "";
     return docRef.current?.draftSlug ?? docRef.current?.slug ?? slug;
+  }
+
+  async function handleMarkCurrent() {
+    if (!(await saveDraft({ markCurrent: true }))) return;
+    toast.success("Marked as up to date");
+    if (docRef.current?.translationOf)
+      setSource(await getDocumentationPage(docRef.current.translationOf));
   }
 
   if (!doc) {
     return <FullScreenLoading label="Loading doc…" />;
   }
 
+  const translation = Boolean(doc.translationOf);
+  const sourceName = docsLocaleName(languages.defaultLocale);
   const activeSection = sections.find(
-    (section) => section.sectionId === doc.draftMeta.sectionId,
+    (section) =>
+      section.sectionId === (translation ? source : doc)?.draftMeta.sectionId,
   );
+  const docLocale = doc.locale ?? languages.defaultLocale;
+  const languageSwitcher =
+    languages.locales.length > 0 && source ? (
+      <Select
+        value={docLocale}
+        onValueChange={(value) => {
+          if (value === languages.defaultLocale)
+            return router.push(docEditorPath(source.documentId));
+          const target = source.translations?.[value];
+          if (target) router.push(docEditorPath(target.documentId));
+          else setAddingLocale(value);
+        }}
+      >
+        <SelectTrigger
+          className="h-8 w-auto gap-2"
+          aria-label="Language"
+          data-testid="doc-language-select"
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={languages.defaultLocale}>{sourceName}</SelectItem>
+          {languages.locales.map((code) => (
+            <SelectItem key={code} value={code}>
+              {docsLocaleName(code)} ·{" "}
+              {translationStatusLabel(source.translations?.[code])}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    ) : null;
   const contentDiagnostics = validateDocsContent(doc.draftContent).diagnostics;
 
   return (
     <WritingEditorShell
       backHref="/content?type=documentation"
       backLabel="Documentation"
-      contextLabel={activeSection?.name}
+      contextLabel={
+        translation
+          ? [activeSection?.name, docsLocaleName(docLocale)].filter(Boolean).join(" · ")
+          : activeSection?.name
+      }
       title={title || "Untitled doc"}
       status={doc.status}
       statusTestId="doc-status-badge"
@@ -308,31 +391,46 @@ export default function DocumentationEditor({
       onDiscardDraft={handleDiscardDraft}
       discardDescription="Discard all unpublished changes on this doc? This cannot be undone."
       headerActions={
-        <DocumentationTools
-          compact
-          historyScope="document"
-          actions={["live", "history"]}
-          docs={[doc]}
-          canPublish={canPublish}
-          reviewOpen={reviewOpen}
-          onReviewOpenChange={setReviewOpen}
-          onRestoreVersion={handleRestoreVersion}
-          onChanged={async () => {
-            const fresh = await getDocumentationPage(documentId);
-            if (autosave.adoptIfIdle(fresh)) showDoc(fresh);
-          }}
-        />
+        <>
+          {languageSwitcher}
+          <DocumentationTools
+            compact
+            historyScope="document"
+            actions={["live", "history"]}
+            docs={[doc]}
+            canPublish={canPublish}
+            reviewOpen={reviewOpen}
+            onReviewOpenChange={setReviewOpen}
+            onRestoreVersion={handleRestoreVersion}
+            onChanged={async () => {
+              const fresh = await getDocumentationPage(documentId);
+              if (autosave.adoptIfIdle(fresh)) showDoc(fresh);
+            }}
+          />
+        </>
       }
       settings={
         <div className="space-y-7">
-          <SlugEditor
-            slug={doc.draftSlug ?? doc.slug}
-            prefix="/docs/"
-            helpText="This route is saved in the draft and becomes public when you publish."
-            onSave={handleSlugSave}
-            testId="doc-slug-input"
-          />
-          {doc.draftGitSource && (
+          {translation ? (
+            <SlugEditor
+              slug={doc.draftMeta.ownSlug ? (doc.draftSlug ?? doc.slug) : ""}
+              prefix={`/${docsLocaleSegment(docLocale)}/docs/`}
+              optional
+              placeholder={source?.draftSlug ?? source?.slug ?? ""}
+              helpText={`Optional. Leave blank to use the ${sourceName} page's slug.`}
+              onSave={handleSlugSave}
+              testId="doc-slug-input"
+            />
+          ) : (
+            <SlugEditor
+              slug={doc.draftSlug ?? doc.slug}
+              prefix="/docs/"
+              helpText="This route is saved in the draft and becomes public when you publish."
+              onSave={handleSlugSave}
+              testId="doc-slug-input"
+            />
+          )}
+          {doc.draftGitSource && !translation && (
             <div>
               <Label htmlFor="doc-git-source-path">Git Markdown path</Label>
               <Input
@@ -358,29 +456,52 @@ export default function DocumentationEditor({
             disabled={saving || publishing}
           />
 
-          <div>
-            <Label htmlFor="doc-section">Section</Label>
-            <Select
-              value={doc.draftMeta.sectionId ?? NO_SECTION}
-              onValueChange={handleSectionChange}
-            >
-              <SelectTrigger
-                id="doc-section"
-                className="mt-1"
-                data-testid="doc-section-select"
+          {translation ? (
+            <div>
+              <p className="text-sm font-medium">Section</p>
+              <p
+                className="mt-1 text-sm text-muted-foreground"
+                data-testid="doc-section-inherited"
               >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NO_SECTION}>No section</SelectItem>
-                {sections.map((section) => (
-                  <SelectItem key={section.sectionId} value={section.sectionId}>
-                    {section.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+                {activeSection?.name ?? "No section"}. Set on the{" "}
+                {source ? (
+                  <Link
+                    href={docEditorPath(source.documentId)}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {sourceName} page
+                  </Link>
+                ) : (
+                  `${sourceName} page`
+                )}
+                .
+              </p>
+            </div>
+          ) : (
+            <div>
+              <Label htmlFor="doc-section">Section</Label>
+              <Select
+                value={doc.draftMeta.sectionId ?? NO_SECTION}
+                onValueChange={handleSectionChange}
+              >
+                <SelectTrigger
+                  id="doc-section"
+                  className="mt-1"
+                  data-testid="doc-section-select"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_SECTION}>No section</SelectItem>
+                  {sections.map((section) => (
+                    <SelectItem key={section.sectionId} value={section.sectionId}>
+                      {section.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between gap-3">
@@ -441,6 +562,33 @@ export default function DocumentationEditor({
           )}
         </pre>
       )}
+      {doc.outdated && (
+        <Banner variant="warning" className="m-6">
+          <div
+            className="flex flex-wrap items-center gap-x-3 gap-y-2"
+            data-testid="doc-outdated-banner"
+          >
+            <span className="flex-1">
+              The {sourceName} page changed since this translation.
+            </span>
+            {source && (
+              <Button asChild size="sm" variant="outline">
+                <Link href={docEditorPath(source.documentId)}>
+                  Open {sourceName} page
+                </Link>
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saving || publishing || conflict}
+              onClick={() => void handleMarkCurrent()}
+            >
+              Mark as up to date
+            </Button>
+          </div>
+        </Banner>
+      )}
       {doc.source === "git" && (
         <Banner className="m-6">
           Edits save as drafts. Create a pull request to review them in GitHub; valid
@@ -500,6 +648,17 @@ export default function DocumentationEditor({
           }
         />
       )}
+      <AddTranslationDialog
+        key={addingLocale ?? "none"}
+        source={source}
+        locale={addingLocale}
+        locales={languages.locales}
+        defaultLocale={languages.defaultLocale}
+        open={Boolean(addingLocale)}
+        onOpenChange={(open) => {
+          if (!open) setAddingLocale(null);
+        }}
+      />
     </WritingEditorShell>
   );
 }

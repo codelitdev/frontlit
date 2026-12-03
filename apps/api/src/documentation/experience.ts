@@ -373,6 +373,7 @@ export async function getDocsUiSettings(teamId: string) {
         name: s.name,
         slug: s.slug,
         order: s.order,
+        labels: s.labels ?? {},
       }))
       .sort((a, b) => a.sectionId.localeCompare(b.sectionId));
   return {
