@@ -437,33 +437,46 @@ export default function DocumentationEditor({
       }
       settings={
         <div className="space-y-7">
-          {(diagnostics.length > 0 || doc.source === "git") && (
-            <section aria-labelledby="doc-checks-heading" className="space-y-2">
-              <h3 id="doc-checks-heading" className="text-sm font-semibold">
-                {diagnostics.length > 0 ? "Checks" : "Publishing"}
-              </h3>
-              {diagnostics.length > 0 && (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {doc.publishable === false
-                      ? "Resolve these before publishing."
-                      : "These don't block publishing."}
-                  </p>
-                  <ul className="list-disc space-y-1 pl-5 text-sm">
-                    {diagnostics.map((item, i) => (
-                      <li key={i}>{item.message}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {doc.source === "git" && (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  This doc syncs from GitHub. Edits save as drafts; create a pull
-                  request to review them, and merged changes update your documentation
-                  site.
+          {diagnostics.length > 0 && (
+            <section
+              aria-labelledby="doc-checks-heading"
+              data-testid="doc-checks"
+              className={`flex gap-3 rounded-[0.625rem] px-4 py-3 ${
+                doc.publishable === false
+                  ? "bg-[var(--destructive-soft)]"
+                  : "bg-[var(--warning-soft)]"
+              }`}
+            >
+              <TriangleAlert
+                aria-hidden
+                className={`mt-0.5 size-4 shrink-0 ${
+                  doc.publishable === false
+                    ? "text-destructive"
+                    : "text-[var(--warning)]"
+                }`}
+              />
+              <div className="min-w-0 space-y-1.5">
+                <h3 id="doc-checks-heading" className="text-sm font-semibold">
+                  {checksLabel}
+                </h3>
+                <ul className="list-disc space-y-1 pl-4 text-sm">
+                  {diagnostics.map((item, i) => (
+                    <li key={i}>{item.message}</li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  {doc.publishable === false
+                    ? "Resolve these before publishing."
+                    : "These don't block publishing."}
                 </p>
-              )}
+              </div>
             </section>
+          )}
+          {doc.source === "git" && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              This doc syncs from GitHub. Edits save as drafts; create a pull request to
+              review them, and merged changes update your documentation site.
+            </p>
           )}
           {translation ? (
             <SlugEditor
