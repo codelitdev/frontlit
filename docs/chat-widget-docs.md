@@ -146,9 +146,11 @@ can ship separately if it grows:
 - **Send errors:** an inline "Couldn't send" message with **Retry**.
 - **Theming:** text on the accent switches to dark on light accents; corner
   radius and font follow the site theme.
-- **Launcher icons:** the design shows chat, sparkle and help. Today's
-  options are chat, message, sparkles and bot
-  (`chatbotWidgetStyleSchema.bubbleIcon`).
+- **Launcher icons:** add a **help** icon (a question mark in a circle) to
+  today's options, which become chat, message, sparkles, bot and help
+  (`chatbotWidgetStyleSchema.bubbleIcon`, the loader's icon set in
+  `apps/sites/embed/chat.ts`, and the picker on the Chatbot settings page).
+  Existing options stay.
 
 ## 5. Design
 
@@ -241,7 +243,7 @@ Ship one piece at a time, each with tests and a local end-to-end smoke test.
 **PR 4: Widget refresh from the design (§4.1)**
 
 9. Header, footer, answer actions, the email card for passing to a person,
-   send-error retry, theming fixes and launcher icons, matching
+   send-error retry, theming fixes and the help launcher icon, matching
    `docs/assets/chat-widget-design.html`. Split further if it gets large.
 
 **PR 5: User docs**
