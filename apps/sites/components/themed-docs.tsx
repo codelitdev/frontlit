@@ -62,7 +62,7 @@ export function DocsLanguageSwitcher({
         <Caption theme={theme}>{current.name}</Caption>
       </summary>
       <PageCard theme={theme} className="absolute right-0 z-20 mt-2 min-w-40 shadow-lg">
-        <ul className="flex flex-col py-1">
+        <ul className="flex flex-col p-1">
           {options.map((option) => (
             <li key={option.code}>
               <Link
@@ -70,7 +70,7 @@ export function DocsLanguageSwitcher({
                 hrefLang={option.code}
                 lang={option.code}
                 aria-current={option.current ? "page" : undefined}
-                className="block px-3 py-1.5 hover:bg-muted"
+                className="block rounded-md px-3 py-1.5 hover:bg-muted"
               >
                 <Text2
                   theme={theme}
