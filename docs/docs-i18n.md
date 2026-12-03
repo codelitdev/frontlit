@@ -104,8 +104,10 @@ translationOf: text("translation_of"),  // source page's public documentId; null
 Separate rows let translations reuse the existing draft, revision,
 publication, membership, chunk and Git file machinery. Code that treats every
 `doc` row as a navigable page must still learn about locales; §6 lists it.
-`documentation_memberships` stays unique on `(publication, route)` and
-`(publication, document)`.
+`documentation_memberships` gains a nullable `locale` (null = default), and
+its route index becomes unique on `(publication, coalesce(locale, ''), route)`.
+A translation that reuses its source's slug therefore has the same `route`
+in another locale. `(publication, document)` stays unique.
 
 ### D3. Routes: locale prefix at the root, `/<locale>/docs/…`
 
@@ -608,7 +610,7 @@ their source.
 
 | Area | Files | Change |
 | --- | --- | --- |
-| Schema and migration | `apps/api/src/db/schema.ts`, `drizzle/` | D1 settings columns; `documents.locale`, `translation_of`, `translated_from_revision_id`; `doc_sections.labels`; `search_chunks.locale`; translation instructions (phase 2). Migrations can be regenerated (AGENTS.md). |
+| Schema and migration | `apps/api/src/db/schema.ts`, `drizzle/` | D1 settings columns; `documents.locale`, `translation_of`, `translated_from_revision_id`; `documentation_memberships.locale` and its route index; `doc_sections.labels`; `search_chunks.locale`; translation instructions (phase 2). Migrations can be regenerated (AGENTS.md). |
 | Contract | `packages/api-contract/src/schemas/documentation.ts`, `contract.ts` | Fields from D9.3; new diagnostic codes. |
 | Authoring | `documents/queries.ts`, `documentation/authoring.ts`, `mcp/tools/documents.ts`, `documentation/routes.ts` | Create from source (copy body, add `{#id}`), source-owned field guard, `409 TRANSLATION_EXISTS`, `markCurrent`, list `locale`/`needsTranslation`, `translations` map, cascade delete. Link validation (`authoring.ts` ~L300) resolves `.md` hrefs against `gitSourcePath` (D13) instead of the page URL. |
 | Publication | `documentation/publications.ts`, `projections.ts`, `experience.ts`, `content-validation.ts` | Translation routes from the source route; source-published rule; source unpublish/delete removes translations; localized navigation snapshot; anchor validation per landing page. |
