@@ -1,4 +1,5 @@
 import { servedFeaturedImage } from "../documents/featured-image";
+import { docSourcePath, rewriteFileLinks } from "./file-links";
 import { getTeamSettings } from "../settings/queries";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
@@ -43,6 +44,12 @@ export async function previewDocumentation(
     documentId,
     publicationId: settings.activePublicationId,
   });
+  // Preview resolves relative file links against current drafts (D13).
+  const drafts = docSourcePath(row)
+    ? await db.query.documents.findMany({
+        where: and(eq(documents.teamId, teamId), eq(documents.kind, "doc")),
+      })
+    : [];
   const team = await db.query.teams.findFirst({ where: eq(teams.id, teamId) });
   const site = await getTeamSettings(teamId);
   const theme = site.themeId
@@ -57,7 +64,10 @@ export async function previewDocumentation(
     draftVersion: row.draftVersion,
     title: row.draftTitle ?? "",
     slug: row.draftSlug ?? row.slug,
-    content: row.draftContent,
+    content: rewriteFileLinks(row.draftContent, docSourcePath(row), (path) => {
+      const target = drafts.find((d) => docSourcePath(d) === path);
+      return target ? (target.draftSlug ?? target.slug) : undefined;
+    }),
     excerpt: row.draftExcerpt,
     markdown: row.draftMarkdown,
     navigation: live.sections.map(({ sectionId, name, slug }: any) => ({

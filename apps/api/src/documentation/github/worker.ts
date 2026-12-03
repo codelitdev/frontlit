@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { withoutSourcePath } from "../file-links";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { DocsContentError, hashDocsContent } from "@frontlit/text-editor/docs";
 import { db } from "../../db/client";
@@ -184,7 +185,7 @@ export async function authoringHash(snapshot: any) {
       title: snapshot.draftTitle,
       slug: snapshot.draftSlug,
       description: snapshot.draftExcerpt,
-      ...snapshot.draftMeta,
+      ...withoutSourcePath(snapshot.draftMeta),
     },
     embeddingConfigurationVersion: "authoring-v1",
   });

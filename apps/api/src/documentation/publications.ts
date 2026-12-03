@@ -1,4 +1,5 @@
 import { wakeDocumentationWorker } from "./worker-wake";
+import { docSourcePath, rewriteFileLinks, withoutSourcePath } from "./file-links";
 import { deliverEdgePurge, edgeDestinations, NotYetDue } from "../services/edge-purge";
 import { activateGitRelease } from "../pages/git-import";
 import {
@@ -699,7 +700,7 @@ export async function activatePublication(
     }
     for (const row of rows) {
       await tx.execute(
-        sql`update documentation_improvements set state='published', revision_id=${row.revision.revisionId}, publication_id=${publicationId}, version=version+1, updated_at=now() where team_id=${teamId} and state='draft_created' and draft_document_id=${row.member.documentId} and draft_hash=${await hashDocsContent({ content: row.revision.snapshot.draftContent, metadata: { title: row.revision.snapshot.draftTitle, slug: row.revision.snapshot.draftSlug, description: row.revision.snapshot.draftExcerpt, ...row.revision.snapshot.draftMeta }, embeddingConfigurationVersion: "authoring-v1" })}`,
+        sql`update documentation_improvements set state='published', revision_id=${row.revision.revisionId}, publication_id=${publicationId}, version=version+1, updated_at=now() where team_id=${teamId} and state='draft_created' and draft_document_id=${row.member.documentId} and draft_hash=${await hashDocsContent({ content: row.revision.snapshot.draftContent, metadata: { title: row.revision.snapshot.draftTitle, slug: row.revision.snapshot.draftSlug, description: row.revision.snapshot.draftExcerpt, ...withoutSourcePath(row.revision.snapshot.draftMeta) }, embeddingConfigurationVersion: "authoring-v1" })}`,
       );
     }
     const [updated] = await tx
@@ -920,6 +921,12 @@ export async function readDocumentation(
     ? await getPublication(teamId, identity.publicationId)
     : null;
   const rows = publication ? await candidateRows(publication.publicationId) : [];
+  // Relative file links in Git pages resolve to the routes of this publication (D13).
+  const routeByPath = new Map<string, string>();
+  for (const r of rows) {
+    const path = docSourcePath(r.revision.snapshot);
+    if (path) routeByPath.set(path, r.member.route);
+  }
   const items = rows.map((r) => ({
     ...r.revision.snapshot,
     documentId: r.member.documentId,
@@ -928,10 +935,14 @@ export async function readDocumentation(
     _chunks: r.revision.chunks,
     slug: r.member.route,
     title: r.revision.snapshot.draftTitle,
-    content: r.revision.snapshot.draftContent,
+    content: rewriteFileLinks(
+      r.revision.snapshot.draftContent,
+      docSourcePath(r.revision.snapshot),
+      (path) => routeByPath.get(path),
+    ),
     excerpt: r.revision.snapshot.draftExcerpt,
     featuredImage: r.revision.snapshot.draftFeaturedImage,
-    meta: r.revision.snapshot.draftMeta,
+    meta: withoutSourcePath(r.revision.snapshot.draftMeta),
     publishedAt: publication!.activatedAt,
     createdAt: r.revision.createdAt,
     updatedAt: r.revision.createdAt,

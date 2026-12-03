@@ -1,4 +1,5 @@
 import { publishSingleDocument, rebuildDocumentationRetrieval } from "./publications";
+import { docSourcePath, resolveFileLink, withoutSourcePath } from "./file-links";
 import { reserveDocumentationValidation } from "./admission";
 import { gitDraftSource } from "./github/drafts";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -297,25 +298,46 @@ export async function draftReport(
         path,
         true,
       );
+  const fromPath = docSourcePath(draft);
   for (const { href, path } of links) {
     if (/^https?:|^mailto:/i.test(href)) continue;
-    const base = new URL(`/docs/${route}`, "https://docs.invalid");
-    const target = new URL(href, base);
-    if (!target.pathname.startsWith("/docs/")) continue;
-    const slug = target.pathname.slice(6).replace(/\/$/, "");
-    // Links to API reference pages aren't validated in v1.
-    if (underApiMount(slug)) continue;
-    const doc =
-      slug === route
-        ? draft
-        : rows.find(
-            (x) =>
-              (options.candidates
-                ? (x.draftSlug ?? x.slug)
-                : x.publishedAt
-                  ? x.slug
-                  : (x.draftSlug ?? x.slug)) === slug,
-          );
+    const file = resolveFileLink(href, fromPath ?? "");
+    let doc: any;
+    let target: URL;
+    if (file) {
+      // A relative `.md` link targets a file (D13); only Git-owned pages have one.
+      if (!fromPath) {
+        add(
+          "BROKEN_LINK",
+          "Links to .md files work only in Git-connected docs. Use /docs/<slug>.",
+          path,
+        );
+        continue;
+      }
+      doc =
+        file.path === fromPath
+          ? draft
+          : rows.find((x) => docSourcePath(x) === file.path);
+      target = new URL(file.hash || "#", "https://docs.invalid");
+    } else {
+      const base = new URL(`/docs/${route}`, "https://docs.invalid");
+      target = new URL(href, base);
+      if (!target.pathname.startsWith("/docs/")) continue;
+      const slug = target.pathname.slice(6).replace(/\/$/, "");
+      // Links to API reference pages aren't validated in v1.
+      if (underApiMount(slug)) continue;
+      doc =
+        slug === route
+          ? draft
+          : rows.find(
+              (x) =>
+                (options.candidates
+                  ? (x.draftSlug ?? x.slug)
+                  : x.publishedAt
+                    ? x.slug
+                    : (x.draftSlug ?? x.slug)) === slug,
+            );
+    }
     if (!doc) {
       add("BROKEN_LINK", "The target documentation page does not exist.", path);
       continue;
@@ -344,7 +366,7 @@ async function derived(draft: any) {
         title: draft.draftTitle,
         slug: draft.draftSlug,
         description: draft.draftExcerpt,
-        ...draft.draftMeta,
+        ...withoutSourcePath(draft.draftMeta),
       },
       embeddingConfigurationVersion: "authoring-v1",
     }),
@@ -387,6 +409,8 @@ export async function saveDocumentation(
       settings.source === "git"
         ? await gitDraftSource(tx, teamId, existing, patch.gitSourcePath)
         : null;
+    if (source?.sourcePath)
+      draft.draftMeta = { ...draft.draftMeta, sourcePath: source.sourcePath };
     const report = await draftReport(teamId, draft, {
       documentId: existing?.documentId,
       executor: tx,

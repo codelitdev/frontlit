@@ -60,6 +60,8 @@ export function gitDocumentSnapshot(
       order: doc.navOrder,
       indexable: doc.indexable,
       frontmatter: doc.frontmatter,
+      // Relative file links resolve against it (file-links.ts).
+      sourcePath: doc.sourcePath,
     },
   };
 }

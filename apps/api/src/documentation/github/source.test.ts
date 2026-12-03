@@ -966,6 +966,44 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
     );
     expect((await readDocumentation(teamId)).items).toHaveLength(1);
   });
+  it("resolves relative .md links to published routes and keeps the authored link in drafts (D13)", async () => {
+    const pages: Record<string, string> = {
+      ["1".repeat(40)]:
+        "---\ntitle: Inbox\nslug: inbox\n---\n\n## Set up email {#setup}\n\nText.\n",
+      ["2".repeat(40)]:
+        "---\ntitle: A\n---\n\nSee [inbox](../inbox.md#setup) and [self](./a.md).\n",
+    };
+    app.commitTree.mockImplementation(
+      async (_t: string, _o: string, _n: string, commit: string) => [
+        { path: "docs", mode: "040000", type: "tree", sha: commit },
+        { path: "docs/inbox.md", mode: "100644", type: "blob", sha: "1".repeat(40) },
+        { path: "docs/guides/a.md", mode: "100644", type: "blob", sha: "2".repeat(40) },
+      ],
+    );
+    app.blob.mockImplementation(
+      async (_t: string, _o: string, _n: string, id: string) => Buffer.from(pages[id]),
+    );
+    await connect();
+    await publishSync();
+    const live = await readDocumentation(teamId);
+    const page = live.items.find((item) => item.slug === "guides/a")!;
+    const hrefs = JSON.stringify(page.content).match(/"href":"[^"]+"/g);
+    expect(hrefs).toEqual(['"href":"/docs/inbox#setup"', '"href":"/docs/guides/a"']);
+    expect(page.meta).not.toHaveProperty("sourcePath");
+    const draft = (await db.query.documents.findFirst({
+      where: eq(documents.documentId, page.documentId),
+    }))!;
+    expect(JSON.stringify(draft.draftContent)).toContain("../inbox.md#setup");
+    // A broken file link and a missing anchor block the next sync.
+    pages["2".repeat(40)] =
+      "---\ntitle: A\n---\n\n[gone](./missing.md) [bad](../inbox.md#nope)\n";
+    app.branchHead.mockResolvedValue(secondSha);
+    await gitState.enqueueGitSync(teamId);
+    const failed = await processGitSync(teamId, app as unknown as DocsGitHubApp);
+    expect(failed).toMatchObject({ status: "failed" });
+    expect(JSON.stringify(failed)).toContain("BROKEN_LINK");
+    expect(JSON.stringify(failed)).toContain("BROKEN_ANCHOR");
+  });
   it("preserves a path-only draft move through upstream import and reports unpublished changes", async () => {
     await connect();
     await publishSync();
