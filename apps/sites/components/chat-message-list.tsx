@@ -100,6 +100,8 @@ export function ChatMessageList({
   bottomRef,
   onListScroll,
   onRate,
+  onOpenDoc,
+  siteOrigin,
   className = "",
 }: {
   messages: ChatMessage[];
@@ -109,6 +111,8 @@ export function ChatMessageList({
   bottomRef: RefObject<HTMLDivElement | null>;
   onListScroll: () => void;
   onRate?: (messageId: string, rating: "up" | "down") => void;
+  onOpenDoc?: (slug: string, anchor: string | null) => void;
+  siteOrigin?: string;
   className?: string;
 }) {
   return (
@@ -191,7 +195,11 @@ export function ChatMessageList({
               {message.author === "agent" && (
                 <p className="mt-1 px-1 text-xs text-muted-foreground">Support agent</p>
               )}
-              <CitationList sources={message.sources} />
+              <CitationList
+                sources={message.sources}
+                onOpenDoc={onOpenDoc}
+                siteOrigin={siteOrigin}
+              />
               {onRate && canRate(message) && (
                 <AnswerFeedback message={message} onRate={onRate} />
               )}

@@ -4,6 +4,7 @@ import {
   docsLinkTarget,
   docsPageHits,
   docsPageUrl,
+  opensInDocsTab,
   searchSnippet,
   siteOriginFor,
   type DocsSearchHit,
@@ -127,5 +128,15 @@ describe("docsPageUrl and siteOriginFor", () => {
     expect(siteOriginFor("docs.acme.com", "https://embed.frontlit.app")).toBe(
       "https://docs.acme.com",
     );
+  });
+});
+
+describe("opensInDocsTab", () => {
+  it("opens doc citations in the widget and the rest in a new tab", () => {
+    expect(opensInDocsTab({ kind: "doc" })).toBe(true);
+    expect(opensInDocsTab({})).toBe(true);
+    expect(opensInDocsTab({ kind: "blog" })).toBe(false);
+    expect(opensInDocsTab({ kind: "api-operation" })).toBe(false);
+    expect(opensInDocsTab({ kind: "doc", url: "https://example.com" })).toBe(false);
   });
 });
