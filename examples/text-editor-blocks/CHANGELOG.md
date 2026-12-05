@@ -1,5 +1,12 @@
 # @frontlit/text-editor-blocks-example
 
+## 0.1.4
+
+### Patch Changes
+
+- Updated dependencies [fe5b783]
+  - @frontlit/text-editor@0.3.1
+
 ## 0.1.3
 
 ### Patch Changes

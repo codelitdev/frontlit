@@ -1,5 +1,26 @@
 # @frontlit/page-builder
 
+## 0.5.0
+
+### Minor Changes
+
+- 0eb17f5: New `@frontlit/page-builder/consent` subpath: a cookie consent banner and preferences dialog built from the page-builder primitives (so they follow the theme), and code injection that waits for consent. It follows CookieConsent v3's markup, cookie shape and API names, with the categories `necessary`, `preferences`, `analytics` and `marketing`.
+
+  - `ConsentProvider` takes a `config` (`revision`, the categories in use, `cookie.name`, `policyUrl`, `necessaryCookies`, `onFirstConsent`/`onConsent`/`onChange`), a `theme` and `labels`. It shows nothing when no categories are in use, opens the preferences from any `#cookie-settings` link, sends Google Consent Mode v2 signals, and on withdrawal clears the category's `autoClear` cookies and reloads.
+  - `InjectedCode` takes the site's `snippets` (`CodeSnippet`: `id`, `name`, `code`, `location` head|body, `category`) and adds each where it belongs, in order: scripts execute, injected nodes carry `data-code-injection`, unchanged snippets aren't injected twice, and a snippet's untagged scripts, iframes, images and third-party links wait for its `category`. `type="text/plain"` plus `data-category` (with `data-src`, `data-type`, `!category` and aliases like `statistics` or `ads`) is honoured inside a snippet.
+  - `useConsent()`, `ConsentGate` and a standalone `showPreferences()`.
+  - `@frontlit/page-builder/consent/core` exports the React-free, server-safe logic: `categoriesInUse(snippets)`, `servicesByCategory(snippets)` (the banner's "Services used" from snippet names), `CODE_SNIPPET_LIMITS`, `parseConsentCookie`, `serializeConsentCookie`, `isConsentValid`, `consentModeState`, `createConsentStore` and the markup helpers.
+  - New `PageBuilderLabels` keys for the banner and dialog text (`cookieBannerTitle`, `acceptAll`, `rejectAll`, `managePreferences`, `savePreferences`, `alwaysActive`, `servicesUsed`, `categoryAnalytics`, …).
+
+- 4f02f90: New `MessageBubble` primitive: a chat message on the accent (visitor) or the muted surface (team), with the theme's body font and card corners.
+- f98e1ef: `site.json` (`SiteDocument`, `parseSiteFile`, `serializeSiteFile` and the `site.v1` schema) takes `defaultLocale` and `locales`, the site's languages when pages come from Git.
+- b57767e: `Tabs` can be controlled with `value` and `onValueChange`, and takes `listClassName` and `panelClassName` for the tab list and panels.
+
+### Patch Changes
+
+- Updated dependencies [fe5b783]
+  - @frontlit/text-editor@0.3.1
+
 ## 0.4.1
 
 ### Patch Changes
