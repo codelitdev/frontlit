@@ -3,6 +3,7 @@ import { resolveHost } from "./lib/api";
 import { decideHost, lookupHost, normalizeHost } from "./lib/host";
 import { edgeCacheHeaders } from "./lib/edge-cache";
 import { EMBED_HOST } from "./lib/config";
+import { isOptimizableImage } from "./lib/image-hosts.mjs";
 import { isDocsLocaleSegment } from "@frontlit/api-contract";
 import {
   isNegotiablePath,
@@ -23,6 +24,15 @@ const NON_NEGOTIABLE_PATHS = [
 ];
 
 export async function proxy(request: NextRequest) {
+  // The optimizer accepts any https host (next.config.mjs), so only remote
+  // sources on IMAGE_REMOTE_HOSTS get through; local paths always do.
+  if (request.nextUrl.pathname === "/_next/image") {
+    const src = request.nextUrl.searchParams.get("url") ?? "";
+    const local = src.startsWith("/") && !src.startsWith("//");
+    if (local || isOptimizableImage(src)) return NextResponse.next();
+    return new NextResponse("Image host not allowed", { status: 400 });
+  }
+
   // Direct access to the internal /sites rewrite segment is never allowed.
   if (request.nextUrl.pathname.startsWith("/sites")) {
     return new NextResponse(null, { status: 404 });
@@ -200,12 +210,13 @@ const UNLOCALIZED_SECTIONS = new Set(["blog", "changelog", "help", "_preview"]);
 
 export const config = {
   matcher: [
-    // Every request except Next's own internals, self-hosted theme fonts and the
+    // Every request except Next's static files, self-hosted theme fonts and the
     // signed server-to-server webhook callback (architecture.md
     // §12.4's "sole exceptions" pattern — authenticated by an HMAC
     // signature, not a tenant host, so it must never be rewritten).
     // `/favicon.ico` is intentionally included: it is resolved to the
     // requesting tenant by `app/sites/[teamId]/favicon.ico/route.ts`.
-    "/((?!_next/static|_next/image|fonts/|api/webhooks).*)",
+    // `/_next/image` is included so the proxy can check its source host.
+    "/((?!_next/static|fonts/|api/webhooks).*)",
   ],
 };

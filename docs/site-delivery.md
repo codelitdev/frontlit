@@ -370,7 +370,7 @@ which prefetches on intent: hover, focus or touch.
 | --------------------------------------- | ---------- | ------------------------------------------------------ |
 | `REDIS_URL`                             | unset      | Shared Layer 1 cache and host cache; needed with several replicas (`SITES_REDIS_URL` in the self-host compose) |
 | `DEPLOYMENT_ID`                         | unset      | Build time. `deploymentId`; only for replicas built separately |
-| `IMAGE_REMOTE_HOSTS`                    | `cdn.medialit.cloud,images.unsplash.com` | Build time. Image hosts the optimizer accepts (`images.remotePatterns`) |
+| `IMAGE_REMOTE_HOSTS`                    | `cdn.medialit.cloud,images.unsplash.com` | Read at runtime. Image hosts the optimizer accepts; the proxy enforces it on `/_next/image` |
 | `REVALIDATE_WEBHOOK_SECRET`             | unset      | Required for publish-time invalidation; unset = pages refresh every minute |
 | `SITES_REVALIDATE_URL`                  | `SITES_BASE_URL` | Where apps/api posts invalidations (set on `apps/api`) |
 | `EDGE_CACHE_MODE`                       | `none`     | `none` \| `ttl` \| `purge` (§5), read at runtime     |

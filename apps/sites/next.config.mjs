@@ -1,6 +1,5 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { imageRemoteHosts } from "./lib/image-hosts.mjs";
 
 const appDir = path.dirname(fileURLToPath(import.meta.url));
 const monorepoRoot = path.join(appDir, "../..");
@@ -35,10 +34,10 @@ const nextConfig = {
   // Read at build time.
   assetPrefix: process.env.ASSET_PREFIX || undefined,
   images: {
-    remotePatterns: imageRemoteHosts.map((hostname) => ({
-      protocol: "https",
-      hostname,
-    })),
+    // Any https host here, because this list is fixed at build time. The
+    // proxy enforces IMAGE_REMOTE_HOSTS on /_next/image at runtime
+    // (lib/image-hosts.mjs), so one image serves any media CDN.
+    remotePatterns: [{ protocol: "https", hostname: "**" }],
   },
   async headers() {
     // The embed loader (docs/embedded-support.md §6.8): one file for every
