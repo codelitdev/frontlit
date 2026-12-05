@@ -1,5 +1,13 @@
 # @frontlit/page-builder
 
+## 0.5.0
+
+### Minor Changes
+
+- 4f02f90: New `MessageBubble` primitive: a chat message on the accent (visitor) or the muted surface (team), with the theme's body font and card corners.
+- f98e1ef: `site.json` (`SiteDocument`, `parseSiteFile`, `serializeSiteFile` and the `site.v1` schema) takes `defaultLocale` and `locales`, the site's languages when pages come from Git.
+- b57767e: `Tabs` can be controlled with `value` and `onValueChange`, and takes `listClassName` and `panelClassName` for the tab list and panels.
+
 ## 0.4.1
 
 ### Patch Changes
