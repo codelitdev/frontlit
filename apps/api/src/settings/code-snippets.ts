@@ -9,9 +9,9 @@ export const newCodeSnippetId = () => genPublicId(CODE_SNIPPET_ID_PREFIX);
 
 /**
  * The snippets to store for an update that replaces the list (already
- * validated by `codeSnippetsInputSchema`): names trimmed, a new id for each
- * snippet sent without one, and a new id for a repeat of an id already used
- * earlier in the list, so every id stays unique. Order is kept: it is the
+ * validated by `codeSnippetsInputSchema`, which rejects repeated ids): names
+ * trimmed and a new id for each snippet sent without one. Should a repeated
+ * id get past validation, the later copy gets a new id, so ids stay unique. Order is kept: it is the
  * order the site adds them in.
  */
 export function normalizeCodeSnippets(
