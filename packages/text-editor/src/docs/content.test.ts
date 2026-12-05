@@ -168,6 +168,14 @@ describe("DM-VALIDATE / DM-CONVERT headless profile", () => {
     },
   );
 
+  it("V29: accepts link text that starts with import or export", () => {
+    const parsed = parseDocsMarkdown(
+      "Records are included when you [export a learner's data](/docs/export).",
+      { frontmatter: false },
+    );
+    expect(JSON.stringify(parsed.content)).toContain("export a learner's data");
+  });
+
   it("V29: schema failures locate the block when frontmatter is off", () => {
     const errors = diagnostics(() =>
       parseDocsMarkdown("- 1. Step", { file: "a.md", frontmatter: false }),

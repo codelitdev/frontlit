@@ -254,10 +254,7 @@ export function parseMarkdown(
             node.position?.start.offset ?? 0,
             node.position?.end.offset ?? 0,
           );
-          if (
-            /(?<!\\)<\/?[A-Za-z][^>]*>/.test(raw) ||
-            /^(?:import|export)\s/m.test(raw)
-          )
+          if (/(?<!\\)<\/?[A-Za-z][^>]*>/.test(raw))
             fail(node, "MDX/JSX and module syntax are unsupported.");
           return node.value
             ? [{ type: "text", text: node.value, ...(marks.length ? { marks } : {}) }]
@@ -598,11 +595,21 @@ export function parseMarkdown(
   // from so schema failures found after conversion still point at a line.
   const converted: JSONContent[] = [];
   const origins: Nodes[] = [];
-  for (const child of tree.children)
+  for (const child of tree.children) {
+    // MDX reads `import`/`export` as module code only when it opens a
+    // top-level block, so a link or a list item may start with either word.
+    if (
+      child.type === "paragraph" &&
+      /^(?:import|export)\s/.test(
+        body.slice(child.position?.start.offset ?? 0, child.position?.end.offset ?? 0),
+      )
+    )
+      fail(child, "MDX/JSX and module syntax are unsupported.");
     for (const node of block(child)) {
       converted.push(node);
       origins.push(child);
     }
+  }
   try {
     return requireContent(profile, { type: "doc", content: converted });
   } catch (cause) {

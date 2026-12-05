@@ -215,11 +215,24 @@ describe("Markdown safety", () => {
     ['<Video media="m" onLoad="x" />', "unsupported_attribute"],
     ["<Widget />", "block_not_allowed"],
     ["import x from 'y'", "unsupported_syntax"],
+    ["export const value = 1", "unsupported_syntax"],
+    ["Intro\n\nexport default x", "unsupported_syntax"],
   ])("refuses %j", (markdown, code) => {
     expect(errors(() => parseMarkdown(profile, markdown))[0]).toMatchObject({
       code,
-      line: 1,
+      line: markdown.split("\n\n").length * 2 - 1,
     });
+  });
+
+  it.each([
+    "See [export your data](/docs/export).",
+    "See [import contacts](/docs/import).",
+    "Then *export* the list.",
+    "Wrapped text that runs on\nexport lines like this.",
+    "- export the list\n- import it again",
+    "> import it here",
+  ])("accepts %j, where the words are prose", (markdown) => {
+    expect(() => parseMarkdown(profile, markdown)).not.toThrow();
   });
 
   it("caps raw input bytes before parsing", () => {
