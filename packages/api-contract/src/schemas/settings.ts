@@ -85,8 +85,15 @@ export type CodeSnippetInput = z.infer<typeof codeSnippetInputSchema>;
 export const codeSnippetsInputSchema = z
   .array(codeSnippetInputSchema)
   .max(CODE_SNIPPET_LIMITS.maxSnippets)
+  .refine(
+    (snippets) => {
+      const ids = snippets.flatMap((snippet) => (snippet.id ? [snippet.id] : []));
+      return new Set(ids).size === ids.length;
+    },
+    { message: "Each snippet id may appear once." },
+  )
   .describe(
-    'Every code snippet of the site, replacing the list, in the order they\'re added to the page. Untagged scripts, iframes, images and third-party links in a snippet wait for its category; markup tagged type="text/plain" data-category="..." waits for its own category. An empty list removes all snippets.',
+    'Every code snippet of the site, replacing the list, in the order they\'re added to the page. Each id may appear once. Untagged scripts, iframes, images and third-party links in a snippet wait for its category; markup tagged type="text/plain" data-category="..." waits for its own category. An empty list removes all snippets.',
   );
 
 /** A path on the site (`/privacy`) or an http(s) link. Empty clears it. */

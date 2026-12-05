@@ -494,7 +494,7 @@ instead of fixed Head and Body fields.
   whole list. Limits: 30 snippets; a name of 1–100 characters (trimmed);
   code that isn't blank, up to 16,384 characters; a location; one of the
   four categories. A snippet sent without an `id` gets a new `snip_…` id,
-  and a repeated id is replaced by a new one. Changing snippets needs the
+  and a request that repeats an id is rejected (400). Changing snippets needs the
   team owner (session auth only), like the cookie banner.
 - The public settings carry `codeSnippets` for the site.
 - **Migration** `0027_cookie_consent` converts each team's non-blank
