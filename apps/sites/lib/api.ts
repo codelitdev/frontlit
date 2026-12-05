@@ -4,6 +4,8 @@ import {
   contract,
   type ApiOperationSlice,
   type ApiReferenceInfo,
+  type CodeSnippet,
+  type PublicCookieConsent,
 } from "@frontlit/api-contract";
 import type { TextEditorContent } from "@frontlit/text-editor";
 import type { WidgetInstance } from "@frontlit/page-builder/models";
@@ -91,8 +93,10 @@ export interface PublicSettings {
   logo: Record<string, unknown> | null;
   themeId: string | null;
   theme: Record<string, unknown> | null;
-  codeInjectionHead: string | null;
-  codeInjectionBody: string | null;
+  /** Custom code, in injection order; each waits for its cookie category. */
+  codeSnippets?: CodeSnippet[];
+  /** The cookie banner; no categories means none. */
+  cookieConsent?: PublicCookieConsent;
   redirects?: { from: string; to: string; permanent?: boolean }[];
   /** site.json's Markdown for AI agents, shown in `/llms.txt`. */
   agentInstructions?: string | null;

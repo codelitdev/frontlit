@@ -16,6 +16,7 @@ export default defineConfig({
     "renderer/index": "src/renderer/index.ts",
     "builder/index": "src/builder/index.ts",
     "data-slots": "src/data-slots.ts",
+    "consent/index": "src/consent/index.ts",
   },
   format: ["esm"],
   dts: true,

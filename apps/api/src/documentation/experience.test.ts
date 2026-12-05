@@ -58,8 +58,22 @@ describe("D4 private editor lifecycle (DM-EDITOR/DELIVERY, V01,V06,V40)", () => 
     const row = await doc();
     await db.insert(teamSettings).values({
       teamId,
-      codeInjectionHead: "<script>window.secret='leak'</script>",
-      codeInjectionBody: "<script>alert(1)</script>",
+      codeSnippets: [
+        {
+          id: "snip_a",
+          name: "Secret",
+          code: "<script>window.secret='leak'</script>",
+          location: "head",
+          category: "necessary",
+        },
+        {
+          id: "snip_b",
+          name: "Alert",
+          code: "<script>alert(1)</script>",
+          location: "body",
+          category: "marketing",
+        },
+      ],
     });
     const preview = await previewDocumentation(teamId, row.documentId, 1);
     expect(preview).toMatchObject({

@@ -7,6 +7,7 @@ import { API_PUBLIC_URL } from "@/lib/config";
 import { resolveSiteTheme } from "@/lib/site-theme";
 import { SitePageRenderer } from "@/components/site-page-renderer";
 import { toSiteBranding } from "@frontlit/api-contract";
+import { cookieConsentActive } from "@/lib/cookie-consent";
 
 interface Props {
   params: Promise<{ teamId: string; releaseId: string; slug?: string[] }>;
@@ -50,6 +51,11 @@ async function ReleasePreview({ params, searchParams }: Props) {
       layout={page.layout}
       themeId={siteTheme.themeId}
       themeStyle={siteTheme.themeStyle}
+      cookieSettingsLink={cookieConsentActive(
+        settings?.cookieConsent,
+        settings?.codeSnippets,
+      )}
+      locale={settings?.defaultLocale}
       pageData={{
         teamId,
         pageSlug: page.slug,

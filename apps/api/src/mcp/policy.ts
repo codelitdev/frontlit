@@ -2,6 +2,20 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 import type { TeamPermission } from "@frontlit/api-contract";
 import { errorResult } from "./tools/responses";
 
+/** Settings that change what runs for the site's visitors: the code
+ * snippets (arbitrary script and the consent it waits for) and the cookie
+ * banner. Owner-only. */
+export const CODE_INJECTION_SETTINGS = ["codeSnippets", "cookieConsent"] as const;
+
+export function touchesCodeInjection(
+  body:
+    | Partial<Record<(typeof CODE_INJECTION_SETTINGS)[number], unknown>>
+    | null
+    | undefined,
+): boolean {
+  return CODE_INJECTION_SETTINGS.some((key) => body?.[key] !== undefined);
+}
+
 export const MCP_SCOPES = {
   teamsRead: "teams:read",
   teamsWrite: "teams:write",
@@ -198,6 +212,7 @@ const toolScopes = {
 
   get_team_settings: MCP_SCOPES.settingsRead,
   update_team_settings: MCP_SCOPES.settingsWrite,
+  list_cookie_consents: MCP_SCOPES.settingsRead,
 } as const satisfies Record<string, McpScope>;
 
 export type McpToolName = keyof typeof toolScopes;
@@ -219,6 +234,8 @@ export const UNTRUSTED_CONTENT_MCP_TOOLS = new Set<McpToolName>([
   "get_documentation_github_proposal",
   "get_documentation_github_check",
   "list_documentation_github_checks",
+  // Visitors' browsers send the user agent.
+  "list_cookie_consents",
 ]);
 
 export const UNTRUSTED_CONTENT_NOTE =
@@ -306,6 +323,8 @@ export type McpToolPolicy = {
 };
 
 const ownerOnlyTools = new Set<McpToolName>([
+  // Visitors' consent records, like the cookie banner itself.
+  "list_cookie_consents",
   "preflight_documentation_purge",
   "get_documentation_purge",
   "purge_documentation",
@@ -422,11 +441,7 @@ export function authorizeMcpTool(
   }
 
   let human = policy.human;
-  if (
-    name === "update_team_settings" &&
-    args &&
-    (args.codeInjectionHead !== undefined || args.codeInjectionBody !== undefined)
-  ) {
+  if (name === "update_team_settings" && touchesCodeInjection(args)) {
     human = { kind: "owner" };
   }
 

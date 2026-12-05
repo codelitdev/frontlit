@@ -9,6 +9,7 @@ import { SitePageRenderer } from "@/components/site-page-renderer";
 import { DocsLangScope } from "@/components/docs-lang-scope";
 import { canonicalDocsLocale, toSiteBranding } from "@frontlit/api-contract";
 import { localizedPath, samePathLinks, siteLocales } from "@/lib/site-languages";
+import { cookieConsentActive } from "@/lib/cookie-consent";
 
 interface Props {
   /** `locale` is set on `/<locale>/…`, which the proxy rewrites to
@@ -78,7 +79,14 @@ export async function generateMetadata(
 }
 
 export default async function SitePage({ params }: Props) {
-  const { teamId, page, path: slugPath, locale, settings } = await loadPage(params);
+  const {
+    teamId,
+    page,
+    path: slugPath,
+    locale,
+    settings,
+    defaultLocale,
+  } = await loadPage(params);
   if (!page) {
     // Redirects from site.json only apply to default-language paths where
     // no page exists.
@@ -98,6 +106,11 @@ export default async function SitePage({ params }: Props) {
       layout={page.layout}
       themeId={siteTheme.themeId}
       themeStyle={siteTheme.themeStyle}
+      cookieSettingsLink={cookieConsentActive(
+        settings?.cookieConsent,
+        settings?.codeSnippets,
+      )}
+      locale={locale ?? defaultLocale}
       pageData={{
         teamId,
         pageSlug: page.slug,

@@ -191,7 +191,10 @@ import {
   setTeamSubdomainBodySchema,
 } from "./schemas/domains";
 import {
+  cookieConsentRecordSchema,
+  listCookieConsentsQuerySchema,
   publicTeamSettingsSchema,
+  recordCookieConsentBodySchema,
   teamSettingsSchema,
   updateTeamSettingsBodySchema,
 } from "./schemas/settings";
@@ -1117,7 +1120,8 @@ const publicContract = c.router(
       /** `release` + `token`: theme and redirects of a signed preview. */
       query: z.object({ release: z.string().optional(), token: z.string().optional() }),
       responses: { 200: publicTeamSettingsSchema, 404: errorSchema },
-      summary: "Get a team's public branding + code-injection settings",
+      summary:
+        "Get a team's public branding, code-injection and cookie banner settings",
       description:
         "Feeds the apps/sites site shell (architecture.md §12.5) — never leaks anything beyond what already ships in the page HTML.",
     },
@@ -1353,6 +1357,20 @@ const publicContract = c.router(
       summary: "Open the chat widget for an in-app support session",
       description:
         "Called by the chat widget with the session token from `POST /support-sessions`. Returns the requester's open chat with a fresh access token, or no ticket and the prefilled message. Creates nothing; the first chat message (with `sessionToken`) creates the ticket. 401 for a missing, expired or other-team token.",
+    },
+    recordCookieConsent: {
+      method: "POST",
+      path: "/public/:teamId/cookie-consent",
+      body: recordCookieConsentBodySchema,
+      responses: {
+        204: c.noBody(),
+        400: errorSchema,
+        404: errorSchema,
+        429: errorSchema,
+      },
+      summary: "Record a visitor's cookie banner decision",
+      description:
+        "Called by the site's cookie banner on a visitor's first decision and every change, so the team can show that the visitor consented (docs/cookie-consent.md §10). The server adds the visitor's anonymized IP address and browser. 400 when the revision isn't one the site's banner had, or the categories don't match the action. Rate-limited per address and site.",
     },
     captureLead: {
       method: "POST",
@@ -1807,7 +1825,19 @@ const settingsContract = c.router(
       },
       summary: "Update the team's branding and code-injection settings",
       description:
-        "Changing either code-injection field requires the caller to hold the team owner role.",
+        "Changing code injection (either field or its cookie categories) or the cookie banner (`cookieConsent`) requires the caller to hold the team owner role.",
+    },
+    listCookieConsents: {
+      method: "GET",
+      path: "/settings/cookie-consents",
+      query: listCookieConsentsQuerySchema,
+      responses: {
+        200: paginated(cookieConsentRecordSchema),
+        403: errorSchema,
+      },
+      summary: "Look up visitors' cookie banner decisions",
+      description:
+        "The site's consent log, newest first: each decision with the visitor's consent ID, accepted categories, banner language, anonymized IP address, browser and what the banner showed. Pass `consentId` (from the visitor's consent cookie) to find one visitor's decisions. Entries are kept 12 months. Owner only.",
     },
     esp: espSettingsContract,
   },

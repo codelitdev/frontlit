@@ -72,6 +72,18 @@ import {
   resolveHost,
 } from "../domains/queries";
 import { getTeamSettings } from "../settings/queries";
+import { codeSnippetsDto } from "../settings/code-snippets";
+import {
+  DEFAULT_COOKIE_POLICY_URL,
+  publicCookieConsent,
+  withInitialCookieConsentRevision,
+} from "../settings/cookie-consent";
+import {
+  COOKIE_CONSENT_RATE_LIMIT,
+  COOKIE_CONSENT_RATE_WINDOW_MS,
+  CookieConsentRecordError,
+  recordCookieConsent,
+} from "../settings/cookie-consent-log";
 import { getPublishedPageBySlug, listPublishedPages } from "../pages/queries";
 import { getActiveRelease, getReleaseByReleaseId } from "../pages/releases";
 import { verifyPreview } from "../pages/git-preview";
@@ -142,6 +154,17 @@ const ticketLimiter = postgresPublicLimit({
       key: `ticket-day:${publicTeamIdFromPath(req)}`,
       windowMs: DAY,
       max: 100,
+    },
+  ],
+});
+
+const cookieConsentLimiter = postgresPublicLimit({
+  route: "cookie_consent",
+  limits: (req) => [
+    {
+      key: `cookie-consent:${clientIp(req)}:${publicTeamIdFromPath(req)}`,
+      windowMs: COOKIE_CONSENT_RATE_WINDOW_MS,
+      max: COOKIE_CONSENT_RATE_LIMIT,
     },
   ],
 });
@@ -355,19 +378,12 @@ const impl = s.router(contract.public, {
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
       const [settings, domains] = await Promise.all([
-        getTeamSettings(team.id),
+        getTeamSettings(team.id).then((row) =>
+          withInitialCookieConsentRevision(team.id, row),
+        ),
         getDomainSettings(team.id),
       ]);
-      const {
-        title,
-        subtitle,
-        logo,
-        codeInjectionHead,
-        codeInjectionBody,
-        themeId,
-        defaultLocale,
-        locales,
-      } = settings;
+      const { title, subtitle, logo, themeId, defaultLocale, locales } = settings;
       const savedTheme = themeId?.startsWith("thm_")
         ? await getThemeByThemeId(themeId)
         : null;
@@ -387,8 +403,15 @@ const impl = s.router(contract.public, {
           logo: logo as Record<string, unknown> | null,
           themeId,
           theme,
-          codeInjectionHead,
-          codeInjectionBody,
+          codeSnippets: codeSnippetsDto(settings.codeSnippets),
+          cookieConsent: publicCookieConsent(settings, {
+            privacyPagePublished: Boolean(
+              release?.pages.some(
+                (page) =>
+                  page.slug === DEFAULT_COOKIE_POLICY_URL.slice(1) && !page.locale,
+              ),
+            ),
+          }),
           redirects: release?.site.redirects ?? [],
           agentInstructions: release?.site.agentInstructions ?? null,
           canonicalHost: domains?.canonicalHost ?? null,
@@ -1093,6 +1116,26 @@ const impl = s.router(contract.public, {
       const opened = await openSupportSession(team.id, body.token);
       if (!opened) return SESSION_EXPIRED;
       return { status: 200, body: opened };
+    },
+  },
+  recordCookieConsent: {
+    middleware: [cookieConsentLimiter],
+    handler: async ({ params, body, req }) => {
+      const team = await findTeamByPublicId(params.teamId);
+      if (!team) return { status: 404, body: { error: "Team not found" } };
+      try {
+        await recordCookieConsent({
+          teamId: team.id,
+          body,
+          clientIp: clientIp(req),
+          userAgent: req.get("user-agent") ?? null,
+        });
+      } catch (error) {
+        if (error instanceof CookieConsentRecordError)
+          return { status: 400, body: { error: error.message, code: error.code } };
+        throw error;
+      }
+      return { status: 204, body: undefined };
     },
   },
   captureLead: {

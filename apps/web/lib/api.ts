@@ -1,5 +1,12 @@
 import { initClient } from "@ts-rest/core";
-import { contract } from "@frontlit/api-contract";
+import {
+  contract,
+  type CodeSnippet,
+  type CodeSnippetInput,
+  type CookieConsentRecord,
+  type CookieConsentSettings,
+  type UpdateCookieConsentSettings,
+} from "@frontlit/api-contract";
 import type { TextEditorContent } from "@frontlit/text-editor";
 import type { WidgetInstance } from "@frontlit/page-builder/models";
 import { ApiError } from "./api-client";
@@ -1659,15 +1666,17 @@ export function setRedirectSubdomain(redirectSubdomain: boolean) {
   );
 }
 
-// ---- Team settings (branding + code injection) -------------------------------
+// ---- Team settings (branding + code snippets) --------------------------------
 
 export interface TeamSettings {
   title: string | null;
   subtitle: string | null;
   logo: Record<string, unknown> | null;
   themeId: string | null;
-  codeInjectionHead: string | null;
-  codeInjectionBody: string | null;
+  /** Custom code on the public site, in injection order. */
+  codeSnippets: CodeSnippet[];
+  /** The site's cookie banner. */
+  cookieConsent: CookieConsentSettings;
   /** The site's languages (pages i18n PRD P1); docs share them. */
   defaultLocale: string;
   locales: string[];
@@ -1688,13 +1697,22 @@ export function updateTeamSettings(
     subtitle: string;
     logo: Record<string, unknown> | null;
     themeId: string | null;
-    codeInjectionHead: string | null;
-    codeInjectionBody: string | null;
+    /** Replaces the whole list; snippets without an id are new. */
+    codeSnippets: CodeSnippetInput[];
+    cookieConsent: UpdateCookieConsentSettings;
     defaultLocale: string;
     locales: string[];
   }>,
 ) {
   return unwrap<TeamSettings>(client.settings.update({ body: patch }));
+}
+
+/** The site's consent log: one visitor's decisions by the id in their
+ * consent cookie, newest first. Owner only. */
+export function listCookieConsents(query: { consentId?: string; offset?: number }) {
+  return unwrap<{ items: CookieConsentRecord[]; total: number }>(
+    client.settings.listCookieConsents({ query }),
+  );
 }
 
 export type DocsPublication = import("@ts-rest/core").ClientInferResponseBody<

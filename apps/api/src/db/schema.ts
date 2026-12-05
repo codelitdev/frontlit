@@ -4,16 +4,19 @@ import {
   boolean,
   check,
   customType,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   vector,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { CookieConsentSnapshot } from "@frontlit/api-contract";
 import { genId, genPublicId } from "./id";
 
 export {
@@ -747,9 +750,33 @@ export const integrations = pgTable(
 );
 
 // ---------------------------------------------------------------------------
-// Team settings (branding + code injection). One row per team, lazily
+// Team settings (branding + code snippets). One row per team, lazily
 // created on first read — mirrors chatbotSettings.
 // ---------------------------------------------------------------------------
+
+export type CookieCategoryRow = "necessary" | "preferences" | "analytics" | "marketing";
+type OptionalCookieCategoryRow = Exclude<CookieCategoryRow, "necessary">;
+
+/** The owner's cookie banner text in one language; unset fields show the
+ * built-in text in that language. */
+export type StoredCookieBannerText = {
+  title?: string;
+  description?: string;
+  categories?: Partial<Record<OptionalCookieCategoryRow, { description?: string }>>;
+};
+
+/** The default language's text plus the one privacy policy link. */
+export type StoredCookieBanner = StoredCookieBannerText & { policyUrl?: string };
+
+/** One piece of custom code on the public site (`CodeSnippet` in the
+ * contract and in `@frontlit/page-builder/consent`). */
+export type StoredCodeSnippet = {
+  id: string;
+  name: string;
+  code: string;
+  location: "head" | "body";
+  category: CookieCategoryRow;
+};
 
 export const teamSettings = pgTable("team_settings", {
   id: text("id").primaryKey().$defaultFn(genId),
@@ -763,8 +790,30 @@ export const teamSettings = pgTable("team_settings", {
   /** One theme for the entire public FrontLit site. System themes use their
    * logical id; custom themes use their public `thm_*` id. */
   themeId: text("theme_id"),
-  codeInjectionHead: text("code_injection_head"),
-  codeInjectionBody: text("code_injection_body"),
+  /** Custom code on the public site, in injection order. Each snippet's
+   * untagged code waits for its cookie category (docs/cookie-consent.md §8.1). */
+  codeSnippets: jsonb("code_snippets")
+    .$type<StoredCodeSnippet[]>()
+    .notNull()
+    .default([]),
+  /** Ask visitors before code that needs consent runs. */
+  cookieConsentEnabled: boolean("cookie_consent_enabled").notNull().default(true),
+  /** The owner's banner text in the default language, and the policy link;
+   * unset fields show the built-in text. */
+  cookieBanner: jsonb("cookie_banner")
+    .$type<StoredCookieBanner>()
+    .notNull()
+    .default({}),
+  /** Banner text per translation language, like `draftLocalizedWidgets`. A
+   * language without an entry shows the built-in text in that language.
+   * Entries of removed languages are kept and ignored. */
+  cookieBannerLocalized: jsonb("cookie_banner_localized")
+    .$type<Record<string, StoredCookieBannerText>>()
+    .notNull()
+    .default({}),
+  /** Bumped when what the banner shows in any language changes, so visitors
+   * are asked again. Each revision's wording is in `cookie_consent_revisions`. */
+  cookieConsentRevision: integer("cookie_consent_revision").notNull().default(0),
   /** Draft header/footer. Publishing copies them into the new release's
    * site snapshot. Not exposed by the generic settings API; page reads
    * hydrate them into the layout instead. */
@@ -788,6 +837,76 @@ export const teamSettings = pgTable("team_settings", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
+
+// ---------------------------------------------------------------------------
+// Cookie consent log (docs/cookie-consent.md §10): proof that a visitor of a
+// team's site consented, kept by FrontLit as the host (GDPR Art. 7(1)).
+// ---------------------------------------------------------------------------
+
+/**
+ * What a team's cookie banner showed at each revision, in every site
+ * language: title, description, categories, their descriptions and services,
+ * and the policy link. Log entries point at one.
+ */
+export const cookieConsentRevisions = pgTable(
+  "cookie_consent_revisions",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    snapshot: jsonb("snapshot").$type<CookieConsentSnapshot>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    // A constraint, not just an index: log entries reference it.
+    unique("cookie_consent_revisions_team_revision_unique").on(
+      table.teamId,
+      table.revision,
+    ),
+  ],
+);
+
+/**
+ * One row per cookie banner decision a visitor made (Cookiebot's fields).
+ * Visitors are anonymous: known only by the random id in their consent
+ * cookie. Entries are deleted 12 months after they were made.
+ */
+export const cookieConsentLog = pgTable(
+  "cookie_consent_log",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    consentId: text("consent_id").notNull(),
+    revision: integer("revision").notNull(),
+    /** Accepted categories, always including `necessary`. */
+    categories: text("categories").array().$type<CookieCategoryRow[]>().notNull(),
+    action: text("action").$type<"accept_all" | "reject_all" | "custom">().notNull(),
+    /** The banner's language on the page the visitor decided on. */
+    locale: text("locale"),
+    /** The visitor's address with the last 16 (IPv4) or 96 (IPv6) bits zeroed. */
+    anonymizedIp: text("anonymized_ip"),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "cookie_consent_log_revision_fk",
+      columns: [table.teamId, table.revision],
+      foreignColumns: [cookieConsentRevisions.teamId, cookieConsentRevisions.revision],
+    }),
+    index("cookie_consent_log_consent_idx").on(table.teamId, table.consentId),
+    index("cookie_consent_log_team_created_idx").on(table.teamId, table.createdAt),
+    index("cookie_consent_log_created_at_idx").on(table.createdAt),
+    check(
+      "cookie_consent_log_action_check",
+      sql`${table.action} IN ('accept_all', 'reject_all', 'custom')`,
+    ),
+  ],
+);
 
 // ---------------------------------------------------------------------------
 // Site releases: immutable snapshots of every published page plus site

@@ -74,9 +74,9 @@ describe("FrontLit MCP server", () => {
 
     const result = await client.listTools();
     const policyNames = Object.keys(listMcpToolPolicies()).sort();
-    expect(result.tools).toHaveLength(140);
+    expect(result.tools).toHaveLength(141);
     expect(result.tools.map((tool) => tool.name).sort()).toEqual(policyNames);
-    expect(new Set(result.tools.map((tool) => tool.name)).size).toBe(140);
+    expect(new Set(result.tools.map((tool) => tool.name)).size).toBe(141);
     expect(result.tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "list_articles",
@@ -91,6 +91,7 @@ describe("FrontLit MCP server", () => {
         "publish_product_update",
         "get_inbox_ai_settings",
         "update_inbox_ai_settings",
+        "list_cookie_consents",
       ]),
     );
     expect(result.tools.map((tool) => tool.name)).not.toEqual(
@@ -108,6 +109,33 @@ describe("FrontLit MCP server", () => {
     ]) {
       expect(result.tools.map((tool) => tool.name)).not.toContain(removed);
     }
+    const settingsTool = result.tools.find(
+      (tool) => tool.name === "update_team_settings",
+    );
+    expect(Object.keys(settingsTool?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["codeSnippets", "cookieConsent"]),
+    );
+    const properties = (settingsTool?.inputSchema.properties ?? {}) as Record<
+      string,
+      any
+    >;
+    expect(Object.keys(properties)).not.toContain("codeInjectionHead");
+    expect(properties.codeSnippets).toMatchObject({ type: "array", maxItems: 30 });
+    expect(properties.codeSnippets.items.required).toEqual(
+      expect.arrayContaining(["name", "code", "location", "category"]),
+    );
+    expect(properties.codeSnippets.items.required).not.toContain("id");
+    const cookieConsentInput = (
+      settingsTool?.inputSchema.properties as Record<string, any> | undefined
+    )?.cookieConsent;
+    expect(Object.keys(cookieConsentInput?.properties ?? {})).toContain("localized");
+    const consentLog = result.tools.find(
+      (tool) => tool.name === "list_cookie_consents",
+    );
+    expect(Object.keys(consentLog?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["consentId", "page", "itemsPerPage"]),
+    );
+    expect(consentLog?.annotations).toMatchObject({ readOnlyHint: true });
     expect(result.ttlMs).toBe(300_000);
     expect(result.cacheScope).toBe("private");
     for (const tool of result.tools) {

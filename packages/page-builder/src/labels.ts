@@ -34,6 +34,33 @@ export type PageBuilderLabels = {
   videoThumbnailAlt: (title: string) => string;
   /** Shown by browsers that can't play a self-hosted video. */
   videoNotSupported: string;
+  /** Cookie banner title, unless the site sets its own. */
+  cookieBannerTitle: string;
+  /** Cookie banner text, unless the site sets its own. */
+  cookieBannerDescription: string;
+  /** Link to the site's privacy policy, in the cookie banner. */
+  privacyPolicy: string;
+  /** Cookie banner and preferences buttons. */
+  acceptAll: string;
+  rejectAll: string;
+  managePreferences: string;
+  savePreferences: string;
+  /** Title and text of the cookie preferences dialog. */
+  cookiePreferencesTitle: string;
+  cookiePreferencesDescription: string;
+  /** Badge of the Necessary category, which can't be turned off. */
+  alwaysActive: string;
+  /** A category's third-party services, e.g. "Google Analytics, Meta Pixel". */
+  servicesUsed: (services: string) => string;
+  /** Cookie category names and descriptions. */
+  categoryNecessary: string;
+  categoryNecessaryDescription: string;
+  categoryPreferences: string;
+  categoryPreferencesDescription: string;
+  categoryAnalytics: string;
+  categoryAnalyticsDescription: string;
+  categoryMarketing: string;
+  categoryMarketingDescription: string;
 };
 
 export const defaultPageBuilderLabels: PageBuilderLabels = {
@@ -51,6 +78,31 @@ export const defaultPageBuilderLabels: PageBuilderLabels = {
   copy: "Copy",
   videoThumbnailAlt: (title) => `Thumbnail for ${title}`,
   videoNotSupported: "Your browser does not support the video tag.",
+  cookieBannerTitle: "We use cookies",
+  cookieBannerDescription:
+    "We use cookies and similar technologies to run this site and, with your consent, to remember your preferences, measure traffic and show relevant ads. You can change your choice at any time.",
+  privacyPolicy: "Privacy policy",
+  acceptAll: "Accept all",
+  rejectAll: "Reject all",
+  managePreferences: "Manage preferences",
+  savePreferences: "Save preferences",
+  cookiePreferencesTitle: "Cookie preferences",
+  cookiePreferencesDescription:
+    "Choose which cookies we may use. Necessary cookies are always on because the site needs them to work.",
+  alwaysActive: "Always active",
+  servicesUsed: (services) => `Services used: ${services}`,
+  categoryNecessary: "Necessary",
+  categoryNecessaryDescription:
+    "Needed for the site to work, for example to keep you signed in. They can't be turned off.",
+  categoryPreferences: "Preferences",
+  categoryPreferencesDescription:
+    "Remember choices you make, such as your language or region, and add features like chat.",
+  categoryAnalytics: "Analytics",
+  categoryAnalyticsDescription:
+    "Help us understand how visitors use the site, so we can improve it.",
+  categoryMarketing: "Marketing",
+  categoryMarketingDescription:
+    "Used by advertising partners to show you relevant ads and measure campaigns.",
 };
 
 /**
