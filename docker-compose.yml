@@ -208,7 +208,6 @@ services:
             context: .
             dockerfile: apps/sites/Dockerfile
             args:
-                IMAGE_REMOTE_HOSTS: ${IMAGE_REMOTE_HOSTS:-}
                 ASSET_PREFIX: ${ASSET_PREFIX:-}
         restart: unless-stopped
         environment:
@@ -216,6 +215,7 @@ services:
             API_URL: http://frontlit-api:4000
             API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:4000}
             REVALIDATE_WEBHOOK_SECRET: ${REVALIDATE_WEBHOOK_SECRET:-}
+            IMAGE_REMOTE_HOSTS: ${IMAGE_REMOTE_HOSTS:-}
             # Optional: shared cache for several sites replicas.
             REDIS_URL: ${SITES_REDIS_URL:-}
             # Optional HTTP cache / CDN in front (docs/site-delivery.md §5).
