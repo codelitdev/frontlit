@@ -15,7 +15,9 @@ import {
   SiteLanguagesError,
   updateSiteLanguages,
 } from "../site/languages";
-import { omitInternal, serializeDates } from "../utils/public";
+import { toTeamSettingsDto } from "./dto";
+import { CookieConsentSettingsError } from "./cookie-consent";
+import { listCookieConsents } from "./cookie-consent-log";
 import {
   deleteEspConfig,
   getEspConfig,
@@ -29,21 +31,10 @@ router.use("/settings", requireAuth, requireTeam);
 
 const s = initServer();
 
-function toPublicSettings<T extends Record<string, unknown>>(settings: T) {
-  return serializeDates(
-    omitInternal(
-      settings,
-      "teamId",
-      "draftSharedWidgets",
-      "draftLocalizedWidgets",
-      "activeReleaseId",
-    ),
-  );
-}
-
 const teamSettingsContract = {
   get: contract.settings.get,
   update: contract.settings.update,
+  listCookieConsents: contract.settings.listCookieConsents,
 };
 
 const impl = s.router(
@@ -56,7 +47,7 @@ const impl = s.router(
         return {
           status: 200,
           body: {
-            ...toPublicSettings(settings),
+            ...toTeamSettingsDto(settings),
             languagesFile: await languagesFile(teamId),
           },
         };
@@ -70,7 +61,7 @@ const impl = s.router(
           return {
             status: 200,
             body: {
-              ...toPublicSettings(settings),
+              ...toTeamSettingsDto(settings),
               languagesFile: await languagesFile(teamId),
             },
           };
@@ -84,13 +75,21 @@ const impl = s.router(
           if (error instanceof InvalidSiteThemeReferenceError) {
             return { status: 400, body: { error: error.message } };
           }
+          if (error instanceof CookieConsentSettingsError) {
+            return { status: 400, body: { error: error.message, code: error.code } };
+          }
           throw error;
         }
       },
+      listCookieConsents: async ({ query, req }) => ({
+        status: 200,
+        body: await listCookieConsents({ teamId: (req as any).teamId, ...query }),
+      }),
     },
     {
       get: "settings.get",
       update: (args) => settingsUpdateOperation(args.body),
+      listCookieConsents: "settings.listCookieConsents",
     },
   ),
 );

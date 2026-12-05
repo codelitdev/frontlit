@@ -3,6 +3,8 @@ import type { PageData, WidgetInstance } from "@frontlit/page-builder/models";
 import { resolveSiteTheme } from "@/lib/site-theme";
 import { SiteProviders } from "@/components/site-providers";
 import { SiteThemeSwitcher } from "@/components/site-theme-switcher";
+import { withCookieSettingsLink } from "@/lib/cookie-consent";
+import { consentStrings } from "@/lib/consent-locale";
 import "@/lib/images";
 
 /**
@@ -18,6 +20,8 @@ export function SitePageRenderer({
   children,
   dataSlots,
   overlay,
+  cookieSettingsLink = false,
+  locale,
 }: {
   layout: WidgetInstance[];
   themeId: string | null;
@@ -26,13 +30,21 @@ export function SitePageRenderer({
   children?: React.ReactNode;
   dataSlots?: Record<string, React.ReactNode>;
   overlay?: React.ReactNode;
+  /** Adds a "Cookie settings" footer link while the cookie banner is on. */
+  cookieSettingsLink?: boolean;
+  /** The page's language, for the footer link's label. */
+  locale?: string | null;
 }) {
   const theme = resolveSiteTheme(themeId, themeStyle);
 
   return (
     <SiteProviders theme={theme}>
       <ServerPageRenderer
-        layout={layout}
+        layout={
+          cookieSettingsLink
+            ? withCookieSettingsLink(layout, consentStrings(locale).site)
+            : layout
+        }
         theme={theme}
         pageData={pageData}
         dataSlots={dataSlots}

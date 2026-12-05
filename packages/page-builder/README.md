@@ -123,6 +123,47 @@ Blocks get the labels as `state.labels` (set only by the renderer's `labels` pro
 
 The server build is separate from the main bundle (`tsup.server.config.ts`): its client islands are listed in `tsup.islands.ts`, built on their own with a `"use client"` banner, and imported — not bundled — by the server entry. A block that needs state or effects must either live in that list or be split so only its interactive part does. The block lookup used by the server renderer is `src/server/registry.ts`; keep it in step with `src/registry.ts` when adding a block.
 
+### Cookie consent
+
+`@frontlit/page-builder/consent` keeps the site owner's third-party code from running until the visitor agrees. It follows [CookieConsent v3](https://cookieconsent.orestbida.com/)'s markup, cookie and API names, with four fixed categories: `necessary`, `preferences`, `analytics`, `marketing`. The banner (a box at the bottom right, a bar on phones) and the preferences dialog (a drawer on phones) are built from the primitives, so they follow the theme you pass; their text comes from `PageBuilderLabels` (`cookieBannerTitle`, `acceptAll`, `categoryAnalytics`, …).
+
+```tsx
+"use client";
+import {
+  ConsentProvider,
+  InjectedCode,
+  categoriesInUse,
+} from "@frontlit/page-builder/consent";
+
+const fields = [
+  { html: settings.codeHead, category: ["analytics", "marketing"] as const },
+  { html: settings.codeBody, category: "necessary" as const },
+];
+
+<ConsentProvider
+  theme={theme.theme}
+  config={{
+    revision: settings.consentRevision, // bump to ask everyone again
+    categories: categoriesInUse(fields).map((id) => ({ id })),
+    cookie: { name: "site_consent" },
+    policyUrl: "/privacy",
+    onFirstConsent: (consent) => log(consent),
+  }}
+>
+  {children}
+  <InjectedCode head={settings.codeHead} category={["analytics", "marketing"]} />
+  <InjectedCode body={settings.codeBody} category="necessary" />
+</ConsentProvider>;
+```
+
+- With no categories in use the provider renders only its children: no banner, no cookie, no Consent Mode signals.
+- `InjectedCode` gates untagged scripts, iframes, images, `<noscript>`, `<object>`, `<embed>` and links to other origins by its `category` (a list means all must be accepted; the default is `["analytics", "marketing"]`; `"necessary"` runs at once). Inline `<style>` and `<meta>` always run. Markup written for consent tools works unchanged: `<script type="text/plain" data-category="analytics">`, `data-src`, `data-type`, and `data-category="!analytics"` for code that runs when the category is off. `essential`, `functional`, `statistics`, `advertising` and `ads` are accepted as aliases. Accepting a category activates its code without a reload; withdrawing one deletes its `autoClear` cookies and reloads the page. Outside a provider, everything runs at once.
+- `useConsent()` gives `ready`, `validConsent()`, `acceptedCategory(cat)`, `acceptCategory("all" | [] | cats)`, `show()` and `showPreferences()`; `<ConsentGate category="marketing" fallback={…}>` renders its children only after consent.
+- Any link to `#cookie-settings` opens the preferences dialog; `showPreferences()` does the same from outside React.
+- Google Consent Mode v2 is on by default (`googleConsentMode: false` turns it off): `default` with everything denied before any gated code, `update` on every decision.
+- The decision is a first-party cookie (`Path=/`, `SameSite=Lax`, `Secure` over HTTPS) holding URL-encoded JSON `{categories, revision, consentId, consentTimestamp, lastConsentTimestamp}` for 182 days (`cookie.expiresAfterDays`). `onChange` runs just before a withdrawal reloads the page, so send logs with `keepalive` or `navigator.sendBeacon`.
+- The React-free logic (`categoriesInUse`, `parseConsentCookie`, `isConsentValid`, `consentModeState`, `createConsentStore`, …) is also exported from `@frontlit/page-builder/consent/core`, which is safe to import in server components.
+
 ## What's inside
 
 | Subpath                             | What it exports                                                                                                             |
@@ -139,6 +180,8 @@ The server build is separate from the main bundle (`tsup.server.config.ts`): its
 | `@frontlit/page-builder/theme`      | `resolveTheme`, `themes`, `generateThemeStyles` — server-callable and light enough for client components                    |
 | `@frontlit/page-builder/primitives/server` | The hook-free primitives, callable from server components                                                            |
 | `@frontlit/page-builder/schema`    | Server-safe page and site files: `parsePageFile`, `serializePageFile`, `canonicalizeLayout`, and `editPageDocument` for `str_replace`-style edits through the page file |
+| `@frontlit/page-builder/consent`    | Cookie consent: `ConsentProvider`, `useConsent`, `ConsentGate`, `InjectedCode`, `showPreferences` (see above)              |
+| `@frontlit/page-builder/consent/core` | The React-free, server-safe consent logic: cookie codec, `categoriesInUse`, Consent Mode mapping, `createConsentStore`  |
 | `@frontlit/page-builder/islands/*`  | Small client islands (`nav-link`, `theme-mode-switcher`) hosts can import without the full client bundle                    |
 
 `createDefaultLayout()` / `getDefaultTheme()` (exported from the root) build a ready-to-render starter landing page.

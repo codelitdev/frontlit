@@ -1,5 +1,5 @@
 import { type TeamPermission, TEAM_PERMISSIONS } from "@frontlit/api-contract";
-import { MCP_SCOPES, type McpScope } from "../mcp/policy";
+import { MCP_SCOPES, type McpScope, touchesCodeInjection } from "../mcp/policy";
 
 export type OAuthScope = McpScope | "unsupported";
 
@@ -542,6 +542,9 @@ export const REST_OPERATION_POLICIES = {
   "settings.get": teamPermission("settings:read", MCP_SCOPES.settingsRead),
   "settings.update": teamPermission("settings:write", MCP_SCOPES.settingsWrite),
   "settings.updateCodeInjection": teamOwner(MCP_SCOPES.settingsWrite, "allow"),
+  // Visitors' consent records (anonymized IP, browser): owner-only, like the
+  // banner and code they prove consent to.
+  "settings.listCookieConsents": teamOwner(MCP_SCOPES.settingsRead, "allow"),
   "settings.esp.get": teamPermission("esp:read", MCP_SCOPES.espRead),
   "settings.esp.upsert": teamPermission("esp:write", MCP_SCOPES.espWrite),
   "settings.esp.remove": teamPermission("esp:write", MCP_SCOPES.espWrite),
@@ -561,11 +564,10 @@ export function listRestOperations(): RestOperation[] {
   return Object.keys(REST_OPERATION_POLICIES) as RestOperation[];
 }
 
-export function settingsUpdateOperation(body: {
-  codeInjectionHead?: unknown;
-  codeInjectionBody?: unknown;
-}): RestOperation {
-  return body.codeInjectionHead !== undefined || body.codeInjectionBody !== undefined
+export function settingsUpdateOperation(
+  body: Parameters<typeof touchesCodeInjection>[0],
+): RestOperation {
+  return touchesCodeInjection(body)
     ? "settings.updateCodeInjection"
     : "settings.update";
 }

@@ -26,6 +26,10 @@ function markServerSafe(file) {
 
 const dataSlotsEntry = path.join(distDir, "data-slots.js");
 if (fs.existsSync(dataSlotsEntry)) markServerSafe(dataSlotsEntry);
+// The React-free consent logic: hosts compute categories in use and read the
+// consent cookie on the server.
+const consentCoreEntry = path.join(distDir, "consent", "core.js");
+if (fs.existsSync(consentCoreEntry)) markServerSafe(consentCoreEntry);
 
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

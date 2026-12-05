@@ -562,6 +562,7 @@ public id (no session/API key; rate limits, CAPTCHA and budgets per §13):
 | `GET /public/:teamId/content/product-updates`                           | `/changelog` feed                                                                             |
 | `GET /public/:teamId/sitemap`                                           | all published, robots-allowed URLs + `lastmod` — feeds sitemap.xml and RSS generation (§12.3) |
 | `POST /public/:teamId/leads`                                            | email-form block submissions → queued sync to SendLit contacts (§10.2)                        |
+| `POST /public/:teamId/cookie-consent`                                   | cookie banner decisions → the site's consent log (§12.5); 204                                 |
 | `POST /public/:teamId/tickets`, `GET/POST …/tickets/:ticketId/messages` | help-desk submission + magic-token thread (§11)                                               |
 | `POST /public/:teamId/chat`                                             | persisted chatbot conversation (§7)                                                           |
 
@@ -1441,8 +1442,9 @@ API strips them, §5.4).
   settings (`team_settings`, §12.5) — branding `title`, `subtitle` as
   description, `logo` as default OG/Twitter image, favicon `icons` from
   the logo, plus `generator: "FrontLit"` / `applicationName`. The root
-  layout also mounts the `CodeInjector` with the team's snippets (§12.5),
-  mirroring CourseLit's `home-page-layout.tsx`.
+  layout also mounts the team's snippets with `InjectedCode` behind the
+  cookie banner (`SiteConsent`, §12.5), mirroring CourseLit's
+  `home-page-layout.tsx`.
 - **Each public route** implements its own `generateMetadata`, composing
   with the parent exactly like CourseLit's product pages:
   `` title: `${page.title} | ${(await parent)?.title?.absolute}` ``, and
@@ -1677,11 +1679,37 @@ defaults from the team name.
 **Code injection** lets a team add third-party scripts (analytics, chat
 tools, pixels) to their public site. Semantics follow CourseLit: two
 free-form HTML snippets (`head` and `body`), rendered **only** on the
-team's `apps/sites` pages — never in the workspace — by a `CodeInjector`
-component adopted from
-`courselit/apps/web/components/public/code-injector.tsx` (parses the
-snippet, re-creates `<script>` elements with attributes copied so the
-browser actually executes them, appends into `document.head`/`body`).
+team's `apps/sites` pages — never in the workspace — by `InjectedCode`
+from `@frontlit/page-builder/consent` (parses the snippet, re-creates
+`<script>` elements with attributes copied so the browser actually
+executes them, appends into `document.head`/`body`).
+
+Each snippet has cookie consent categories (default analytics and
+marketing) and waits, under the site's cookie banner (`ConsentProvider`),
+until the visitor accepts them; markup tagged `type="text/plain"
+data-category="…"` waits for its own category. The banner (on by default)
+lists only the categories in use, and its text, per-category services and
+privacy policy link are editable on the same screen. The banner speaks the
+page's language (`/<locale>/…` or the default language): its built-in
+labels come in the seven site languages (`apps/sites/lib/consent-locale.ts`),
+and the owner's text is per language (`cookieBanner` for the default
+language, `cookieBannerLocalized` for translations, like the localized
+header and footer); a language without its own text uses the built-in text
+in that language. The policy link is one value. `revision` is one counter
+per site, bumped by the server whenever what the banner shows in any
+language changes (including adding or removing a site language); each
+revision's snapshot of every language's text is kept in
+`cookie_consent_revisions`, so visitors are asked again. Every decision is
+logged in `cookie_consent_log` (consent ID, revision, categories, action,
+language, anonymized IP, truncated user agent) through the public
+`POST /public/:teamId/cookie-consent` (30 per 10 minutes per IP and site),
+kept 12 months by the hourly maintenance job, and readable by the owner
+only (`GET /settings/cookie-consents`, MCP `list_cookie_consents`, and a
+lookup box on the code injection screen). The site adds a "Cookie
+settings" footer link (`#cookie-settings`) while the banner is on. The
+consent cookie is `site_consent` (`__Host-` over HTTPS). Our own chat
+loader and RUM beacon store nothing before the visitor interacts, so they
+aren't gated. See docs/cookie-consent.md §10.
 
 Security posture (reconciling with §13.4's CSP): code injection is _by
 design_ arbitrary script on the team's **own** site — the same trust
@@ -1704,9 +1732,10 @@ Contract: `GET /settings` / `PATCH /settings` (team-scoped; SendLit's
 `update_team_settings` (§2 matrix). The generic settings payload excludes
 the internal shared-widget columns; those move only through page
 draft/publish operations. `apps/sites` reads public settings through
-`GET /public/:teamId/settings`, which returns branding **and** injection
-snippets (they're public by nature — they ship in the page HTML) but
-nothing else.
+`GET /public/:teamId/settings`, which returns branding, injection
+snippets and their categories, and the cookie banner (they're public by
+nature — they ship in the page HTML) but nothing else. Changing code
+injection, its categories or the banner is owner-only.
 
 ---
 

@@ -1,5 +1,6 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { canonicalDocsLocale } from "@frontlit/api-contract";
+import { refreshCookieConsentRevision } from "../settings/cookie-consent";
 import { db } from "../db/client";
 import {
   documentationGitBindings,
@@ -137,7 +138,7 @@ export async function updateSiteLanguages(
 /** Saves the languages. Every public page can change with them (routes,
  * the footer switcher, hreflang), so the whole site cache is invalidated. */
 export async function writeSiteLanguages(
-  tx: Pick<typeof db, "insert" | "query">,
+  tx: Pick<typeof db, "insert" | "query" | "select" | "update">,
   teamId: string,
   languages: SiteLanguages,
 ) {
@@ -153,4 +154,7 @@ export async function writeSiteLanguages(
       target: teamSettings.teamId,
       set: { ...languages, updatedAt: new Date() },
     });
+  // The cookie banner shows its text in every site language, so a language
+  // change is a new banner revision (docs/cookie-consent.md §10).
+  await refreshCookieConsentRevision(teamId, tx);
 }

@@ -1,16 +1,22 @@
 import { logger } from "../services/log";
 import { deleteExpiredAuditEvents } from "./audit";
 import { expirePendingInvitations } from "./membership";
+import { deleteExpiredCookieConsents } from "../settings/cookie-consent-log";
 
 const DEFAULT_INTERVAL_MS = 60 * 60 * 1000;
 
+/** The hourly maintenance pass: invitation expiry, audit retention, and
+ * the 12-month retention of site visitors' cookie consent log. */
 export async function runAuthorizationMaintenance(): Promise<{
   expiredInvitations: number;
   deletedAuditEvents: number;
+  deletedCookieConsents: number;
 }> {
+  const now = new Date();
   const expiredInvitations = await expirePendingInvitations({ limit: 500 });
-  const deletedAuditEvents = await deleteExpiredAuditEvents(new Date(), 500);
-  return { expiredInvitations, deletedAuditEvents };
+  const deletedAuditEvents = await deleteExpiredAuditEvents(now, 500);
+  const deletedCookieConsents = await deleteExpiredCookieConsents(now, 500);
+  return { expiredInvitations, deletedAuditEvents, deletedCookieConsents };
 }
 
 /** Runs one bounded batch per tick so cleanup cannot monopolize an API process.
@@ -24,7 +30,11 @@ export function startAuthorizationMaintenance(
     if (stopped) return;
     try {
       const result = await runAuthorizationMaintenance();
-      if (result.expiredInvitations || result.deletedAuditEvents) {
+      if (
+        result.expiredInvitations ||
+        result.deletedAuditEvents ||
+        result.deletedCookieConsents
+      ) {
         logger.info(result, "Authorization maintenance completed");
       }
     } catch (error) {

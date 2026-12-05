@@ -5,6 +5,10 @@ vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 
 import { db as testDb } from "../db/client";
 import { createTheme } from "../themes/queries";
+import { eq } from "drizzle-orm";
+import { cookieConsentRevisions } from "../db/schema";
+import { updateSiteLanguages } from "../site/languages";
+import { CookieConsentSettingsError } from "./cookie-consent";
 import {
   getTeamSettings,
   InvalidSiteThemeReferenceError,
@@ -74,6 +78,106 @@ describe("team settings", () => {
     expect(updated.subtitle).toBe("The best widgets");
     expect(updated.codeInjectionHead).toContain("console.log");
     expect(updated.codeInjectionBody).toBeNull();
+  });
+
+  it("starts with code waiting for analytics and marketing consent and the banner on", async () => {
+    const settings = await getTeamSettings(teamId);
+    expect(settings.codeInjectionHeadCategories).toEqual(["analytics", "marketing"]);
+    expect(settings.codeInjectionBodyCategories).toEqual(["analytics", "marketing"]);
+    expect(settings.cookieConsentEnabled).toBe(true);
+    expect(settings.cookieBanner).toEqual({});
+    expect(settings.cookieConsentRevision).toBe(0);
+  });
+
+  it("stores code categories and banner text and bumps the revision when the banner changes", async () => {
+    const ga = '<script src="https://www.googletagmanager.com/gtag/js"></script>';
+    let updated = await updateTeamSettings(teamId, { codeInjectionHead: ga });
+    expect(updated.cookieConsentRevision).toBe(1);
+
+    // New code in the same categories shows the same banner.
+    updated = await updateTeamSettings(teamId, {
+      codeInjectionHead: `${ga}<!-- v2 -->`,
+    });
+    expect(updated.cookieConsentRevision).toBe(1);
+
+    updated = await updateTeamSettings(teamId, {
+      codeInjectionHeadCategories: ["marketing", "analytics", "necessary"],
+      cookieConsent: {
+        title: "Cookies",
+        categories: { analytics: { services: "Google Analytics" } },
+      },
+    });
+    expect(updated.codeInjectionHeadCategories).toEqual(["analytics", "marketing"]);
+    expect(updated.cookieBanner).toEqual({
+      title: "Cookies",
+      categories: { analytics: { services: "Google Analytics" } },
+    });
+    expect(updated.cookieConsentRevision).toBe(2);
+
+    // Turning the banner off changes nothing it shows.
+    updated = await updateTeamSettings(teamId, { cookieConsent: { enabled: false } });
+    expect(updated.cookieConsentEnabled).toBe(false);
+    expect(updated.cookieConsentRevision).toBe(2);
+    expect(updated.cookieBanner.title).toBe("Cookies");
+
+    updated = await updateTeamSettings(teamId, {
+      codeInjectionHeadCategories: ["necessary"],
+    });
+    expect(updated.codeInjectionHeadCategories).toEqual(["necessary"]);
+    expect(updated.cookieConsentRevision).toBe(2);
+  });
+
+  it("stores banner text per language, bumps the revision and keeps each revision's wording", async () => {
+    await updateSiteLanguages(teamId, { locales: ["fr"] });
+    const ga = '<script src="https://www.googletagmanager.com/gtag/js"></script>';
+    let updated = await updateTeamSettings(teamId, { codeInjectionHead: ga });
+    expect(updated.cookieConsentRevision).toBe(1);
+
+    updated = await updateTeamSettings(teamId, {
+      cookieConsent: {
+        localized: {
+          fr: { title: "Témoins", categories: { analytics: { services: "GA" } } },
+        },
+      },
+    });
+    expect(updated.cookieBannerLocalized).toEqual({
+      fr: { title: "Témoins", categories: { analytics: { services: "GA" } } },
+    });
+    // The default language keeps its built-in text.
+    expect(updated.cookieBanner).toEqual({});
+    expect(updated.cookieConsentRevision).toBe(2);
+
+    // The same text again shows the same banner.
+    updated = await updateTeamSettings(teamId, {
+      cookieConsent: { localized: { fr: { title: "Témoins" } } },
+    });
+    expect(updated.cookieConsentRevision).toBe(2);
+
+    // A new language is a new revision: the banner now shows in it too.
+    await updateSiteLanguages(teamId, { locales: ["fr", "de"] });
+    expect((await getTeamSettings(teamId)).cookieConsentRevision).toBe(3);
+
+    const revisions = await db
+      .select()
+      .from(cookieConsentRevisions)
+      .where(eq(cookieConsentRevisions.teamId, teamId))
+      .orderBy(cookieConsentRevisions.revision);
+    expect(revisions.map((row) => row.revision)).toEqual([1, 2, 3]);
+    expect(revisions[0]!.snapshot.languages.map((l) => [l.locale, l.title])).toEqual([
+      ["en", null],
+      ["fr", null],
+    ]);
+    expect(revisions[2]!.snapshot.languages.map((l) => [l.locale, l.title])).toEqual([
+      ["en", null],
+      ["fr", "Témoins"],
+      ["de", null],
+    ]);
+
+    await expect(
+      updateTeamSettings(teamId, {
+        cookieConsent: { localized: { es: { title: "Galletas" } } },
+      }),
+    ).rejects.toBeInstanceOf(CookieConsentSettingsError);
   });
 
   it("falls back to the team name when the title is cleared", async () => {

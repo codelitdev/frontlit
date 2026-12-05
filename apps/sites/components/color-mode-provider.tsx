@@ -1,6 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import {
   COLOR_MODE_LOCK_ATTRIBUTE,
   COLOR_MODE_STORAGE_KEY,
@@ -47,15 +54,25 @@ export function ColorModeProvider({ children }: { children: ReactNode }) {
       const next = resolve(mode, media.matches);
       setResolved(next);
       document.documentElement.classList.toggle("dark", next === "dark");
-      localStorage.setItem(COLOR_MODE_STORAGE_KEY, mode);
     };
     apply();
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, [mode, ready]);
 
+  // Stored only when the visitor picks a mode, so nothing is written to
+  // the device before they act (no consent needed, docs/cookie-consent.md §7.2).
+  const setMode = useCallback((next: ColorMode) => {
+    setModeState(next);
+    try {
+      localStorage.setItem(COLOR_MODE_STORAGE_KEY, next);
+    } catch {
+      // Storage blocked: the choice lasts for this page view.
+    }
+  }, []);
+
   return (
-    <ColorModeContext.Provider value={{ mode, resolved, setMode: setModeState }}>
+    <ColorModeContext.Provider value={{ mode, resolved, setMode }}>
       {children}
     </ColorModeContext.Provider>
   );

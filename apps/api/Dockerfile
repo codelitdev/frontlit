@@ -26,8 +26,8 @@ FROM deps AS builder
 WORKDIR /app
 RUN bun run --filter @frontlit/api-contract build
 RUN bun run --filter @frontlit/text-editor build
-# Only the React-free schema entry: page/site file validation and the
-# canonical serializer (zod and jsonc-parser are bundled into it).
+# Only the React-free entries: page/site file validation and the canonical
+# serializer (zod and jsonc-parser are bundled into it), and the consent core.
 RUN bun run --filter @frontlit/page-builder build:schema
 RUN bun run --filter @frontlit/api build
 
@@ -42,6 +42,7 @@ COPY --from=builder /app/packages/text-editor/package.json ./packages/text-edito
 COPY --from=builder /app/packages/text-editor/dist ./packages/text-editor/dist
 COPY --from=builder /app/packages/page-builder/package.json ./packages/page-builder/package.json
 COPY --from=builder /app/packages/page-builder/dist/server/schema.js ./packages/page-builder/dist/server/schema.js
+COPY --from=builder /app/packages/page-builder/dist/consent/core.js ./packages/page-builder/dist/consent/core.js
 COPY --from=builder /app/packages/media-uploader/package.json ./packages/media-uploader/package.json
 COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
 COPY --from=builder /app/apps/api/dist ./apps/api/dist

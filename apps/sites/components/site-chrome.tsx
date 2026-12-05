@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { LanguageLink } from "@frontlit/page-builder";
-import { samePathLinks } from "@/lib/site-languages";
+import { samePathLinks, siteLocales } from "@/lib/site-languages";
 import { getPageBySlug, getSettings, getSiteChrome } from "@/lib/api";
 import { API_PUBLIC_URL } from "@/lib/config";
 import { toSiteBranding } from "@frontlit/api-contract";
@@ -8,6 +8,7 @@ import { loadSiteTheme } from "@/lib/load-site-theme";
 import { SitePageRenderer } from "@/components/site-page-renderer";
 import { loadDataSlots } from "@frontlit/page-builder/data-slots";
 import { CONTENT_FEED_SLOT, contentFeedLoader } from "@/components/content-feed";
+import { cookieConsentActive } from "@/lib/cookie-consent";
 
 /**
  * Wraps built-in content pages in the team's published shared site chrome.
@@ -59,6 +60,8 @@ export async function SiteChrome({
       themeStyle={siteTheme.themeStyle}
       pageData={pageData}
       dataSlots={dataSlots}
+      cookieSettingsLink={cookieConsentActive(settings?.cookieConsent)}
+      locale={locale ?? siteLocales(settings).defaultLocale}
     >
       {children}
     </SitePageRenderer>

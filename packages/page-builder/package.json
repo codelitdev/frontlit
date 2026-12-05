@@ -81,6 +81,16 @@
       "import": "./dist/data-slots.js",
       "default": "./dist/data-slots.js"
     },
+    "./consent": {
+      "types": "./dist/consent/index.d.ts",
+      "import": "./dist/consent/index.js",
+      "default": "./dist/consent/index.js"
+    },
+    "./consent/core": {
+      "types": "./dist/consent/core.d.ts",
+      "import": "./dist/consent/core.js",
+      "default": "./dist/consent/core.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./theme.css": "./dist/theme.css"
   },
@@ -121,6 +131,12 @@
       ],
       "data-slots": [
         "dist/data-slots.d.ts"
+      ],
+      "consent": [
+        "dist/consent/index.d.ts"
+      ],
+      "consent/core": [
+        "dist/consent/core.d.ts"
       ]
     }
   },
@@ -148,12 +164,12 @@
     "frontlit"
   ],
   "scripts": {
-    "build": "tsup && tsup --config tsup.islands.config.ts && tsup --config tsup.server.config.ts && tsup --config tsup.schema.config.ts && node scripts/add-use-client.mjs && tailwindcss -i src/styles.css -o dist/styles.css && cp src/theme.css dist/theme.css && rm -rf dist/fonts && cp -a fonts dist/fonts && node scripts/rewrite-font-urls.mjs",
+    "build": "tsup && tsup --config tsup.islands.config.ts && tsup --config tsup.server.config.ts && tsup --config tsup.schema.config.ts && tsup --config tsup.consent-core.config.ts && node scripts/add-use-client.mjs && tailwindcss -i src/styles.css -o dist/styles.css && cp src/theme.css dist/theme.css && rm -rf dist/fonts && cp -a fonts dist/fonts && node scripts/rewrite-font-urls.mjs",
     "dev": "tsup --watch & tsup --watch --config tsup.islands.config.ts & tsup --watch --config tsup.server.config.ts & wait",
     "clean": "rimraf dist",
     "check-types": "tsc --noEmit",
     "schema:generate": "bun scripts/generate-json-schemas.ts",
-    "build:schema": "tsup --config tsup.schema.config.ts",
+    "build:schema": "tsup --config tsup.schema.config.ts && tsup --config tsup.consent-core.config.ts",
     "test": "vitest run"
   },
   "peerDependencies": {

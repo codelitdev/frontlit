@@ -6,13 +6,7 @@ import { docsLocaleName } from "@frontlit/api-contract";
 import { ApiError } from "@/lib/api-client";
 import { createPage, type Page } from "@/lib/api";
 import { Button } from "@/components/ui/codelit/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/codelit/select";
+import { SiteLanguageSelect } from "@/components/website/site-language-select";
 
 const editorPath = (pageId: string) => `/editor/pages/${pageId}`;
 
@@ -58,29 +52,21 @@ export function PageLanguageSwitcher({
   }
 
   return (
-    <Select value={current} onValueChange={open} disabled={busy}>
-      <SelectTrigger
-        aria-label="Page language"
-        className="h-8 w-auto gap-2"
-        data-testid="page-language-select"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {[defaultLocale, ...locales].map((locale) => {
-          const translated =
-            locale === defaultLocale ||
-            page.translations?.some((item) => item.locale === locale);
-          return (
-            <SelectItem key={locale} value={locale}>
-              {translated
-                ? docsLocaleName(locale)
-                : `${docsLocaleName(locale)} (add translation)`}
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
+    <SiteLanguageSelect
+      value={current}
+      defaultLocale={defaultLocale}
+      locales={locales}
+      onChange={open}
+      disabled={busy}
+      ariaLabel="Page language"
+      testId="page-language-select"
+      describe={(locale) =>
+        locale === defaultLocale ||
+        page.translations?.some((item) => item.locale === locale)
+          ? null
+          : "(add translation)"
+      }
+    />
   );
 }
 

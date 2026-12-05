@@ -3,6 +3,17 @@ import { db } from "../db/client";
 import { invalidateSiteCache, siteTags } from "../services/site-cache";
 import { genId } from "../db/id";
 import { canonicalizeSettings } from "@frontlit/page-builder/schema";
+import type {
+  CookieCategory,
+  UpdateCookieConsentSettings,
+} from "@frontlit/api-contract";
+import {
+  applyCookieBannerPatch,
+  applyLocalizedBannerPatch,
+  normalizeCodeCategories,
+  refreshCookieConsentRevision,
+} from "./cookie-consent";
+import { withDbTransaction } from "../db/transaction";
 import {
   DEFAULT_SHARED_WIDGETS,
   teamSettings,
@@ -114,20 +125,59 @@ export async function updateTeamSettings(
     themeId: string | null;
     codeInjectionHead: string | null;
     codeInjectionBody: string | null;
+    codeInjectionHeadCategories: CookieCategory[];
+    codeInjectionBodyCategories: CookieCategory[];
+    cookieConsent: UpdateCookieConsentSettings;
   }>,
 ) {
   await validateSiteThemeReference(teamId, patch.themeId);
   const existing = await getTeamSettings(teamId);
-  if (patch.title !== undefined && !patch.title?.trim()) {
+  const { cookieConsent, ...fields } = patch;
+  let values: Partial<typeof teamSettings.$inferInsert> = { ...fields };
+  if (fields.title !== undefined && !fields.title?.trim()) {
     // A cleared title falls back to the team name, same as a new site.
     const team = await db.query.teams.findFirst({ where: eq(teams.id, teamId) });
-    patch = { ...patch, title: team?.name ?? null };
+    values = { ...values, title: team?.name ?? null };
   }
-  const [updated] = await db
-    .update(teamSettings)
-    .set({ ...patch, updatedAt: new Date() })
-    .where(eq(teamSettings.id, existing.id))
-    .returning();
+  if (fields.codeInjectionHeadCategories) {
+    values.codeInjectionHeadCategories = normalizeCodeCategories(
+      fields.codeInjectionHeadCategories,
+    );
+  }
+  if (fields.codeInjectionBodyCategories) {
+    values.codeInjectionBodyCategories = normalizeCodeCategories(
+      fields.codeInjectionBodyCategories,
+    );
+  }
+  if (cookieConsent) {
+    values.cookieBanner = applyCookieBannerPatch(existing.cookieBanner, cookieConsent);
+    if (cookieConsent.localized) {
+      // Throws CookieConsentSettingsError for a language the site doesn't have.
+      values.cookieBannerLocalized = applyLocalizedBannerPatch(
+        existing.cookieBannerLocalized,
+        cookieConsent.localized,
+        existing,
+      );
+    }
+    if (cookieConsent.enabled !== undefined) {
+      values.cookieConsentEnabled = cookieConsent.enabled;
+    }
+  }
+  const updated = await withDbTransaction(async (tx) => {
+    await tx
+      .update(teamSettings)
+      .set({ ...values, updatedAt: new Date() })
+      .where(eq(teamSettings.id, existing.id));
+    // Visitors are asked again when the code, its categories or the banner
+    // text in any language change what the banner shows
+    // (docs/cookie-consent.md §4, deviation 4).
+    await refreshCookieConsentRevision(teamId, tx);
+    const [row] = await tx
+      .select()
+      .from(teamSettings)
+      .where(eq(teamSettings.id, existing.id));
+    return row!;
+  });
   await invalidateSiteCache(teamId, (publicTeamId) => [siteTags.shell(publicTeamId)]);
   return updated;
 }

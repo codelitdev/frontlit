@@ -13,7 +13,14 @@ vi.mock("../tickets/notify", () => ({
 }));
 
 import { db as testDb } from "../db/client";
-import { customDomains, outboxJobs, teams, ticketMailOutbox } from "../db/schema";
+import {
+  cookieConsentLog,
+  customDomains,
+  outboxJobs,
+  teams,
+  ticketMailOutbox,
+} from "../db/schema";
+import { updateSiteLanguages } from "../site/languages";
 import { updateChatbotSettings } from "../chatbot/queries";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { createPage, publishPage, updatePage } from "../pages/queries";
@@ -152,6 +159,143 @@ describe("public critical paths", () => {
         themeId: theme.themeId,
         theme: theme.style,
       });
+    });
+  });
+
+  it("serves the code's cookie categories and banner in every language in public settings", async () => {
+    await withServer(async (origin) => {
+      const empty = await (
+        await fetch(`${origin}/public/${teamPublicId}/settings`)
+      ).json();
+      expect(empty).toMatchObject({
+        codeInjectionHeadCategories: ["analytics", "marketing"],
+        codeInjectionBodyCategories: ["analytics", "marketing"],
+        cookieConsent: {
+          enabled: true,
+          revision: 0,
+          categories: [],
+          policyUrl: null,
+          languages: [{ locale: "en", title: null, description: null, categories: [] }],
+        },
+      });
+    });
+
+    await updateSiteLanguages(teamInternalId, { locales: ["fr"] });
+    await updateTeamSettings(teamInternalId, {
+      codeInjectionHead:
+        '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+      codeInjectionHeadCategories: ["analytics"],
+      codeInjectionBody:
+        '<script type="text/plain" data-category="marketing">fbq()</script>',
+      codeInjectionBodyCategories: ["necessary"],
+      cookieConsent: {
+        title: "Cookies",
+        categories: { analytics: { services: "Google Analytics" } },
+        localized: { fr: { title: "Témoins" } },
+      },
+    });
+    // The banner links the privacy policy once that page is live.
+    const privacy = await createPage({ teamId: teamInternalId, name: "Privacy" });
+    await publishPage(teamInternalId, privacy.pageId);
+
+    await withServer(async (origin) => {
+      const response = await fetch(`${origin}/public/${teamPublicId}/settings`);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body.codeInjectionHeadCategories).toEqual(["analytics"]);
+      expect(body.codeInjectionBodyCategories).toEqual(["necessary"]);
+      expect(body.cookieConsent).toEqual({
+        enabled: true,
+        revision: 1,
+        categories: ["analytics", "marketing"],
+        policyUrl: "/privacy",
+        languages: [
+          {
+            locale: "en",
+            title: "Cookies",
+            description: null,
+            categories: [
+              { id: "analytics", description: null, services: "Google Analytics" },
+              { id: "marketing", description: null, services: null },
+            ],
+          },
+          {
+            // French has its own title only; everything else is the
+            // built-in French text, not the English custom text.
+            locale: "fr",
+            title: "Témoins",
+            description: null,
+            categories: [
+              { id: "analytics", description: null, services: null },
+              { id: "marketing", description: null, services: null },
+            ],
+          },
+        ],
+      });
+      // The owner's stored banner stays private.
+      expect(body).not.toHaveProperty("cookieBanner");
+      expect(body).not.toHaveProperty("cookieBannerLocalized");
+    });
+  });
+
+  it("records cookie banner decisions, validated and rate-limited per address and site", async () => {
+    await updateTeamSettings(teamInternalId, {
+      codeInjectionHead:
+        '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+    });
+    const decision = {
+      consentId: "8f14e45f-ceea-4e67-a3d5-1b2c3d4e5f60",
+      revision: 1,
+      categories: ["analytics", "marketing"],
+      action: "accept_all",
+      locale: "en",
+    };
+    await withServer(async (origin) => {
+      const post = (body: unknown, ip = "203.0.113.7", team = teamPublicId) =>
+        fetch(`${origin}/public/${team}/cookie-consent`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "user-agent": "Mozilla/5.0 Smoke",
+            "x-forwarded-for": `${ip}, 10.0.0.1`,
+          },
+          body: JSON.stringify(body),
+        });
+
+      const ok = await post(decision);
+      expect(ok.status).toBe(204);
+      const [entry] = await db
+        .select()
+        .from(cookieConsentLog)
+        .where(eq(cookieConsentLog.teamId, teamInternalId));
+      expect(entry).toMatchObject({
+        consentId: decision.consentId,
+        revision: 1,
+        categories: ["necessary", "analytics", "marketing"],
+        action: "accept_all",
+        locale: "en",
+        anonymizedIp: "203.0.0.0",
+        userAgent: "Mozilla/5.0 Smoke",
+      });
+
+      expect((await post({ ...decision, revision: 9 }, "198.51.100.1")).status).toBe(
+        400,
+      );
+      expect(
+        (await post({ ...decision, categories: ["statistics"] }, "198.51.100.1"))
+          .status,
+      ).toBe(400);
+      expect(
+        (await post({ ...decision, consentId: "nope" }, "198.51.100.1")).status,
+      ).toBe(400);
+      expect((await post(decision, "198.51.100.1", "team_missing")).status).toBe(404);
+
+      // 30 decisions per address and site in 10 minutes.
+      let status = 0;
+      for (let i = 0; i < 30; i++) status = (await post(decision, "192.0.2.10")).status;
+      expect(status).toBe(204);
+      expect((await post(decision, "192.0.2.10")).status).toBe(429);
+      expect((await post(decision, "192.0.2.11")).status).toBe(204);
     });
   });
 
