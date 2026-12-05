@@ -311,6 +311,17 @@ describe("API input validation schemas", () => {
         codeSnippets: [],
       }).success,
     ).toBe(true);
+    const snippet = {
+      id: "snip_a",
+      name: "PostHog",
+      code: "<script></script>",
+      location: "head",
+      category: "analytics",
+    };
+    expect(
+      updateTeamSettingsBodySchema.safeParse({ codeSnippets: [snippet, snippet] })
+        .success,
+    ).toBe(false);
     expect(
       updateTeamSettingsBodySchema.safeParse({
         title: null,

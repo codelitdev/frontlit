@@ -80,6 +80,18 @@ describe("code snippet validation", () => {
     expect(parse([{ ...valid, id: "x".repeat(65) }]).success).toBe(false);
   });
 
+  it("rejects a list that repeats an id", () => {
+    const result = parse([
+      { ...valid, id: "snip_a" },
+      { ...valid, id: "snip_a" },
+    ]);
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe("Each snippet id may appear once.");
+    expect(
+      parse([{ ...valid, id: "snip_a" }, { ...valid }, { ...valid }]).success,
+    ).toBe(true);
+  });
+
   it("no longer accepts the old code injection fields", () => {
     const result = updateTeamSettingsBodySchema.safeParse({
       codeInjectionHead: GA,
@@ -112,7 +124,7 @@ describe("normalizeCodeSnippets", () => {
     ]);
   });
 
-  it("gives a repeated id a new one, keeping the first", () => {
+  it("still keeps ids unique if a repeat gets past validation", () => {
     const ids = normalizeCodeSnippets(
       [
         { ...valid, id: "snip_a" },
