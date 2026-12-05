@@ -34,16 +34,21 @@ Everything FrontLit syncs lives in one site folder, `frontlit/` by default:
 
 ```text
 frontlit/
-├─ site.json          # header, footer, theme, redirects, agent instructions (optional)
+├─ site.json          # languages, header, footer, theme, redirects, agent instructions (optional)
+├─ site.fr.json       # French header and footer (optional)
 ├─ docs/              # Markdown docs → /docs/...
 └─ pages/
    ├─ index.json      # /
    ├─ pricing.json    # /pricing
-   └─ blog.json       # /blog
+   ├─ blog.json       # /blog
+   └─ fr/
+      ├─ index.json   # /fr
+      └─ pricing.json # /fr/pricing
 ```
 
 - The file name is the URL: lowercase letters, numbers and hyphens.
-  `index.json` is the homepage. Folders inside `pages/` aren't supported yet.
+  `index.json` is the homepage. The only folders inside `pages/` are language
+  folders (see [Languages](#languages)).
 - `site.json` sits at the root of the site folder. Without it, the current
   header and footer stay.
 - Some paths are reserved by the site (`/embed`, `/api`, `/schema`, …).
@@ -101,6 +106,47 @@ A page file:
 `agentInstructions` is optional Markdown for AI agents: what the site is for
 and when to use it. It shows as its own section of the site's `/llms.txt`.
 
+## Languages
+
+To publish pages in more than one language, declare the languages in
+`site.json`:
+
+```json
+{
+  "$schema": "https://frontlit.app/schema/site.v1.json",
+  "defaultLocale": "en",
+  "locales": ["fr", "de"]
+}
+```
+
+- Supported languages: `en`, `fr`, `de`, `es`, `pt-BR`, `ja` and `zh-CN`.
+- With pages in Git, `site.json` is where the site's languages are set. Docs
+  share the same list, and **Website → Languages** becomes read-only. If your
+  docs folder also declares languages in `_sections.json`, they must match
+  `site.json`, or the sync fails with `LOCALES_MISMATCH`. A `site.json`
+  without `defaultLocale` and `locales` means one language, no translations.
+- A translation goes in the language's folder, with the same file name as its
+  source: `pages/fr/pricing.json` translates `pages/pricing.json` and is
+  published at `/fr/pricing`. Folder names are lowercase (`pages/pt-br/`).
+- Translate the text: titles, descriptions, button labels, alt text and SEO
+  fields. Keep URLs, block names and setting keys as they are.
+- A page without a translation falls back to the default-language page at
+  `/fr/...`, shown in the French header and footer.
+- Blog, changelog, help and docs pages have no page translations. Docs
+  translations live in the docs folder.
+- `site.fr.json` holds the French `header` and `footer`. Without it, French
+  pages use the ones in `site.json`. The theme, redirects, languages and
+  agent instructions go in `site.json` only.
+- A translation goes live only with its source: a published translation of a
+  page with `"published": false` fails the sync. Redirects apply to
+  default-language paths, so a redirect `from` can't start with `/fr`.
+- A translation shows as **Outdated** in the builder when its source changes,
+  until its own file is updated.
+
+In the page builder, **Add translation** works on a repository-owned site too:
+the new translation is a draft, and **Create pull request** adds its file (and
+`site.fr.json` when you edited the French header or footer).
+
 ## Markdown for AI agents
 
 Every site also serves its public content as Markdown:
@@ -149,7 +195,9 @@ Or add this to your repository's `AGENTS.md` (or `CLAUDE.md`):
 ## FrontLit pages
 
 Marketing pages live in `frontlit/pages/*.json` and publish on merge.
-- File name = URL (`pricing.json` → `/pricing`, `index.json` → `/`). Flat folder only.
+- File name = URL (`pricing.json` → `/pricing`, `index.json` → `/`). The only
+  subfolders are languages declared in `site.json` (`fr/pricing.json` → `/fr/pricing`),
+  with the same file names as the pages they translate.
 - Every file starts with `"$schema": "https://frontlit.app/schema/page.v1.json"`;
   validate against it before committing. `frontlit/site.json` (schema
   `site.v1.json`) holds the header, footer, theme, redirects and agent instructions.

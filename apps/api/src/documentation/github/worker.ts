@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { withoutSourcePath } from "../file-links";
 import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
-import { DocsContentError, hashDocsContent } from "@frontlit/text-editor/docs";
+import {
+  diagnostic,
+  DocsContentError,
+  hashDocsContent,
+} from "@frontlit/text-editor/docs";
 import { db } from "../../db/client";
 import { genPublicId } from "../../db/id";
 import {
@@ -23,7 +27,7 @@ import {
   type IncludedGitProposal,
 } from "./proposal-application";
 import { lockSettings } from "../authoring";
-import { writeSiteLanguages } from "../../site/languages";
+import { getSiteLanguages, writeSiteLanguages } from "../../site/languages";
 import { captureRevision, digest } from "../publications";
 import { syncApiReference } from "../openapi/service";
 import { DocsGitHubApp, getDocsGitHubAppConfig, GitHubDocsError } from "./app";
@@ -518,11 +522,14 @@ export async function captureGitManifest(
         draftVersion: settings.draftVersion + 1,
       })
       .where(eq(settingsTable.teamId, job.teamId));
-    // The repository declares the site's languages (D6, pages i18n PRD P1).
-    await writeSiteLanguages(tx, job.teamId, {
-      defaultLocale: manifest.defaultLocale ?? settings.defaultLocale,
-      locales: manifest.locales ?? [],
-    });
+    // The repository declares the site's languages (D6, pages i18n PRD P1):
+    // site.json when pages sync too (the pages release writes them), else
+    // _sections.json.
+    if (!binding?.pagesDirectory)
+      await writeSiteLanguages(tx, job.teamId, {
+        defaultLocale: manifest.defaultLocale ?? settings.defaultLocale,
+        locales: manifest.locales ?? [],
+      });
     await tx
       .update(bindings)
       .set({
@@ -683,6 +690,8 @@ export async function processGitSync(teamId?: string, injectedApp?: DocsGitHubAp
       readBlob,
     });
     await renew(job);
+    if (source.pagesDirectory)
+      await checkDocsLanguages(job.teamId, binding!.directory, manifest, pages);
     const report = await validateGitManifest(job.teamId, manifest);
     if (!report.publishable) throw new DocsContentError(report.diagnostics);
     // Pages from the same commit go live with this docs publication
@@ -768,6 +777,40 @@ export async function processGitSync(teamId?: string, injectedApp?: DocsGitHubAp
     );
   }
 }
+/**
+ * With pages in Git, site.json declares the languages; a docs folder that
+ * declares its own in _sections.json must name the same ones (PRD P1).
+ */
+export async function checkDocsLanguages(
+  teamId: string,
+  directory: string,
+  manifest: { defaultLocale?: string; locales?: string[] },
+  pages: PagesManifest | null,
+) {
+  if (manifest.defaultLocale === undefined && manifest.locales === undefined) return;
+  const current = await getSiteLanguages(teamId);
+  const site = pages
+    ? {
+        defaultLocale: pages.languages.defaultLocale ?? current.defaultLocale,
+        locales: pages.languages.locales,
+      }
+    : current;
+  const docs = {
+    defaultLocale: manifest.defaultLocale ?? "en",
+    locales: manifest.locales ?? [],
+  };
+  const list = (value: { defaultLocale: string; locales: string[] }) =>
+    [value.defaultLocale, ...[...value.locales].sort()].join(", ");
+  if (list(site) !== list(docs))
+    throw new DocsContentError([
+      diagnostic(
+        "LOCALES_MISMATCH",
+        `_sections.json declares ${list(docs)}, but site.json declares ${list(site)}. Pages and docs share one language list: make them match, or remove the languages from _sections.json.`,
+        { file: `${directory}/_sections.json` },
+      ),
+    ]);
+}
+
 /** Imports the pages source when its tree (or site.json) changed since the
  * last activated pages release; null when there's nothing new. */
 async function importChangedPages(

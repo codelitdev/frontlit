@@ -3,7 +3,7 @@ import { makeTestDb, seedTeam } from "../test/db";
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   documentationGitBindings,
@@ -83,7 +83,11 @@ describe("createPagePullRequest", () => {
       capabilities: { read: true, proposals: true, directCommit: false },
     });
     const row = await db.query.pages.findFirst({
-      where: and(eq(pagesTable.teamId, teamId), eq(pagesTable.slug, "")),
+      where: and(
+        eq(pagesTable.teamId, teamId),
+        eq(pagesTable.slug, ""),
+        isNull(pagesTable.locale),
+      ),
     });
     pageId = row!.pageId;
     const now = repo(upstream);
@@ -190,5 +194,50 @@ describe("createPagePullRequest", () => {
       where: eq(pagePullRequests.teamId, teamId),
     });
     expect(rows.map((row) => row.status).sort()).toEqual(["closed", "open"]);
+  });
+  it("proposes a translation and its language's footer in their own files", async () => {
+    const languages = JSON.stringify({
+      locales: ["fr"],
+      header: { ctaLabel: "Start", links: [] },
+      footer: { tagline: "Git footer", columns: [] },
+    });
+    const app = await setup({
+      "frontlit/pages/index.json": home,
+      "frontlit/pages/fr/index.json": home,
+      "frontlit/site.json": languages,
+    });
+    const fr = await db.query.pages.findFirst({
+      where: and(eq(pagesTable.teamId, teamId), eq(pagesTable.locale, "fr")),
+    });
+    await db
+      .update(pagesTable)
+      .set({ draftTitle: "Accueil" })
+      .where(eq(pagesTable.id, fr!.id));
+    const settings = await getTeamSettings(teamId);
+    await db
+      .update(teamSettings)
+      .set({
+        draftLocalizedWidgets: {
+          fr: {
+            footer: {
+              ...settings.draftSharedWidgets.footer,
+              settings: { tagline: "Pied de page", columns: [] },
+            },
+          },
+        } as any,
+      })
+      .where(eq(teamSettings.teamId, teamId));
+    await createPagePullRequest(teamId, fr!.pageId, app as any);
+    const call = (app.createPagesBranch.mock.calls[0] as any[])[3];
+    expect(call.files.map((file: { path: string }) => file.path)).toEqual([
+      "frontlit/pages/fr/index.json",
+      "frontlit/site.fr.json",
+    ]);
+    expect(JSON.parse(call.files[0].content).title).toBe("Accueil");
+    expect(JSON.parse(call.files[1].content)).toEqual({
+      $schema: expect.any(String),
+      footer: expect.objectContaining({ tagline: "Pied de page" }),
+    });
+    expect(call.branch).toMatch(/^frontlit\/pages\/fr-index-/);
   });
 });

@@ -288,7 +288,7 @@ export default function ContentSettingsPage() {
                     icon={<Languages />}
                     title="Languages"
                     badge={languages.map(docsLocaleName).join(", ")}
-                    description="Declared by your repository in _sections.json. Add translations as files, like fr/guide.md or guide.fr.md."
+                    description="Declared by your repository. Add translations as files, like fr/guide.md or guide.fr.md."
                   />
                 )}
                 <SettingRow

@@ -1,6 +1,6 @@
 # Docs Internationalization (i18n) — Proposal
 
-Status: draft PRD for review, 2026-12-03. Not implemented. Product decisions are settled (§8); ready for implementation.  
+Status: PRD, 2026-12-03. Phase 1 implemented in PR #297 (see §5 for the phasing). Phase 2 (AI translation and retrieval quality) not started.  
 Scope: Let a team write and publish its documentation in more than one language.  
 Related: [`docs-management.md`](docs-management.md) (§14 lists "Multilingual content and navigation" as later scope; §6 defers non-Latin URL policy to this work).
 

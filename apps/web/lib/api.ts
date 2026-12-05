@@ -1673,6 +1673,9 @@ export interface TeamSettings {
   locales: string[];
   createdAt: string | null;
   updatedAt: string | null;
+  /** The repository file that declares the languages; null while they're
+   * managed in the admin. */
+  languagesFile?: string | null;
 }
 
 export function getTeamSettings() {

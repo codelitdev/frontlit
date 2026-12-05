@@ -16,6 +16,9 @@ export const teamSettingsSchema = z.object({
   defaultLocale: z.string(),
   /** Translation languages, without the default one. */
   locales: z.array(z.string()),
+  /** The repository file that declares the languages (`site.json` or docs'
+   * `_sections.json`); null while they're managed here. */
+  languagesFile: z.string().nullable().optional(),
   createdAt: z.string().nullable(),
   updatedAt: z.string().nullable(),
 });
