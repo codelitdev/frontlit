@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DOCS_LOCALES, docsLocaleName } from "@frontlit/api-contract";
 import {
-  getDocumentationSettings,
   getTeamSettings,
   listAllDocumentationPages,
   listPages,
@@ -43,17 +42,16 @@ export default function LanguagesPage() {
   const [locales, setLocales] = useState<string[]>([]);
   const [pages, setPages] = useState<Page[]>([]);
   const [docs, setDocs] = useState<DocumentationPage[]>([]);
-  const [gitOwnedDocs, setGitOwnedDocs] = useState(false);
+  const [languagesFile, setLanguagesFile] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const [settings, pageList, docList, docsSettings] = await Promise.all([
+    const [settings, pageList, docList] = await Promise.all([
       getTeamSettings(),
       listPages({ itemsPerPage: 500 }),
       // Members without docs access still manage page languages.
       listAllDocumentationPages().catch(() => [] as DocumentationPage[]),
-      getDocumentationSettings().catch(() => null),
     ]);
     const languages = {
       defaultLocale: settings.defaultLocale,
@@ -64,7 +62,7 @@ export default function LanguagesPage() {
     setLocales(languages.locales);
     setPages(pageList.items);
     setDocs(docList);
-    setGitOwnedDocs(docsSettings?.source === "git");
+    setLanguagesFile(settings.languagesFile ?? null);
   }, []);
 
   useEffect(() => {
@@ -107,7 +105,7 @@ export default function LanguagesPage() {
   );
   const dirty =
     defaultLocale !== saved.defaultLocale || locales.join() !== saved.locales.join();
-  const readOnly = gitOwnedDocs || saving;
+  const readOnly = Boolean(languagesFile) || saving;
 
   return (
     <ScrollablePage>
@@ -117,10 +115,10 @@ export default function LanguagesPage() {
           description="Publish your site in more than one language. Pages and docs share these languages: translations live at /fr, /fr/pricing, /fr/docs and so on, and the footer links to each language."
         />
 
-        {gitOwnedDocs && (
+        {languagesFile && (
           <Banner>
-            Your docs sync from GitHub, so the repository declares the languages in
-            _sections.json.
+            Your repository declares the languages in <code>{languagesFile}</code>.
+            Change them there.
           </Banner>
         )}
         {error && <Banner>{error}</Banner>}

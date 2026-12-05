@@ -274,7 +274,6 @@ export async function createPageTranslation(input: {
       "NOT_TRANSLATABLE",
       `/${source.slug} isn't translated as a page: blog, changelog and help desk stay in the default language, and docs translate in Docs.`,
     );
-  if (await getPagesGitBinding(input.teamId)) throw new PageOwnedByGitError();
   const entry = releaseEntry(await getActiveRelease(input.teamId), source);
   const content = entry?.revision.content;
   try {

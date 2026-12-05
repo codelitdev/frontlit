@@ -22,7 +22,14 @@ import {
 } from "../documentation/github/app";
 import { readGitBindingAccess, type GitBinding } from "../documentation/github/state";
 import { getTeamSettings } from "../settings/queries";
-import { isRepoPath, mediaRefs, resolveRepoPath, siteFilePath } from "./git-import";
+import {
+  isRepoPath,
+  mediaRefs,
+  pageFilePath,
+  resolveRepoPath,
+  siteFilePath,
+  siteLocaleFilePath,
+} from "./git-import";
 import type { GitTreeEntry } from "../documentation/github/importer";
 import { draftDocument, getActiveRelease, pageRevisionFile } from "./releases";
 
@@ -43,15 +50,16 @@ export class PageOwnedByGitError extends Error {
   }
 }
 
-export function pageFilePath(directory: string, slug: string) {
-  return `${directory}/${slug || "index"}.json`;
-}
-
 /** Where a Git-owned page lives, for the builder's "Edit in GitHub". */
-export async function pageGitInfo(page: { id: string; teamId: string; slug: string }) {
+export async function pageGitInfo(page: {
+  id: string;
+  teamId: string;
+  slug: string;
+  locale?: string | null;
+}) {
   const binding = await getPagesGitBinding(page.teamId);
   if (!binding) return null;
-  const path = pageFilePath(binding.pagesDirectory!, page.slug);
+  const path = pageFilePath(binding.pagesDirectory!, page.slug, page.locale);
   const repo = `https://github.com/${binding.ownerLogin}/${binding.repositoryName}`;
   const pullRequest = await db.query.pagePullRequests.findFirst({
     where: and(
@@ -140,7 +148,7 @@ export async function createPagePullRequest(
   ]);
   const files: { path: string; content: string }[] = [];
 
-  const path = pageFilePath(binding.pagesDirectory!, page.slug);
+  const path = pageFilePath(binding.pagesDirectory!, page.slug, page.locale);
   const live = release?.pages.find((entry) => entry.pageId === page.id);
   const current = await read(path);
   // Imports swap repo image paths for their MediaLit URLs. Map between the
@@ -172,11 +180,44 @@ export async function createPagePullRequest(
   if (current === null || canonical(current) !== pageRevisionFile(draft).text)
     files.push({ path, content: serializePageFile(swap(draft, toRepo)) });
 
+  if (page.locale) {
+    // A translation proposes its language's header and footer, in
+    // site.<locale>.json, when they differ from what's live (PRD P3).
+    const own = settings.draftLocalizedWidgets?.[page.locale] ?? {};
+    const draftChrome = serializeSiteFile({
+      header: own.header?.settings,
+      footer: own.footer?.settings,
+    });
+    const liveOwn = release?.site.locales?.[page.locale] ?? {};
+    const liveChrome = serializeSiteFile({
+      header: liveOwn.header,
+      footer: liveOwn.footer,
+    });
+    if (draftChrome !== liveChrome) {
+      const localePath = siteLocaleFilePath(binding.pagesDirectory!, page.locale);
+      const text = await read(localePath);
+      let file: SiteDocument = {};
+      if (text) {
+        try {
+          file = parseSiteFile(text);
+        } catch {
+          throw new GitHubDocsError("PAGE_UPSTREAM_CHANGED", 409);
+        }
+      }
+      if (
+        text &&
+        serializeSiteFile({ header: file.header, footer: file.footer }) !== liveChrome
+      )
+        throw new GitHubDocsError("PAGE_UPSTREAM_CHANGED", 409);
+      files.push({ path: localePath, content: draftChrome });
+    }
+  }
   const header = settings.draftSharedWidgets.header.settings ?? {};
   const footer = settings.draftSharedWidgets.footer.settings ?? {};
   const chromeChanged =
-    JSON.stringify(header) !== JSON.stringify(release?.site.header ?? {}) ||
-    JSON.stringify(footer) !== JSON.stringify(release?.site.footer ?? {});
+    !page.locale &&
+    (JSON.stringify(header) !== JSON.stringify(release?.site.header ?? {}) ||
+      JSON.stringify(footer) !== JSON.stringify(release?.site.footer ?? {}));
   if (chromeChanged) {
     const sitePath = siteFilePath(binding.pagesDirectory!);
     const siteText = await read(sitePath);
@@ -207,8 +248,8 @@ export async function createPagePullRequest(
   }
   if (!files.length) throw new GitHubDocsError("NOTHING_TO_PROPOSE", 409);
 
-  const route = `/${page.slug}`;
-  const branch = `frontlit/pages/${page.slug || "index"}-${randomBytes(4).toString("hex")}`;
+  const route = `/${[page.locale?.toLowerCase(), page.slug].filter(Boolean).join("/")}`;
+  const branch = `frontlit/pages/${[page.locale?.toLowerCase(), page.slug || "index"].filter(Boolean).join("-")}-${randomBytes(4).toString("hex")}`;
   const guard = async () => {
     const fresh = await getPagesGitBinding(teamId);
     if (!fresh || fresh.generation !== binding.generation)

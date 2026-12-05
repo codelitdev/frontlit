@@ -1,6 +1,13 @@
-import { gitSiteFolders, gitSiteRoot } from "@frontlit/api-contract";
+import {
+  canonicalDocsLocale,
+  docsLocaleSegment,
+  gitSiteFolders,
+  gitSiteRoot,
+  isReservedPageSlug,
+  UNTRANSLATED_PAGE_SLUGS,
+} from "@frontlit/api-contract";
 import path from "node:path/posix";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { nextDraftVersion } from "../utils/draft-version";
 import {
   parsePageFile,
@@ -9,7 +16,6 @@ import {
   type PageDocument,
   type SiteDocument,
 } from "@frontlit/page-builder/schema";
-import { isReservedPageSlug } from "@frontlit/api-contract";
 import {
   diagnostic,
   DocsContentError,
@@ -23,6 +29,7 @@ import {
   siteReleases,
   teamSettings,
   type PageRevisionContent,
+  type SharedWidgetsRow,
   type SiteReleaseSnapshot,
 } from "../db/schema";
 import type { GitTreeEntry } from "../documentation/github/importer";
@@ -34,9 +41,11 @@ import {
   getActiveRelease,
   insertRelease,
   pageRevisionFile,
+  draftLocalizedChrome,
   revisionDraftLayout,
   type ReleasePage,
 } from "./releases";
+import { writeSiteLanguages } from "../site/languages";
 import { getStandardPageBySlug } from "./seed";
 import {
   CONTENT_FEED_SOURCES,
@@ -74,15 +83,30 @@ export interface ImportedPage {
   name: string;
   published: boolean;
   document: PageDocument;
+  /** A translation's language (`pages/<locale>/<slug>.json`); null on a
+   * default-language page. */
+  locale: string | null;
+}
+
+/** The languages `site.json` declares (pages i18n PRD P1). */
+export interface DeclaredLanguages {
+  /** False when site.json names neither field: one language, no translations. */
+  declared: boolean;
+  defaultLocale?: string;
+  locales: string[];
 }
 
 export interface PagesManifest {
   commitSha: string;
   directory: string;
-  /** `<pages tree sha>:<site.json blob sha>`; unchanged key = nothing to do. */
+  /** The pages tree, `site.json` and each `site.<locale>.json` blob SHA;
+   * unchanged key = nothing to do. */
   sourceKey: string;
   pages: ImportedPage[];
   site: SiteDocument | null;
+  languages: DeclaredLanguages;
+  /** Header and footer from each `site.<locale>.json`. */
+  localizedSite: NonNullable<SiteReleaseSnapshot["locales"]>;
   /** Warnings only (errors throw). */
   diagnostics: DocsDiagnostic[];
 }
@@ -110,6 +134,20 @@ export function siteFilePath(directory: string): string {
   return parent === "." ? "site.json" : `${parent}/site.json`;
 }
 
+/** `site.<suffix>.json` files beside `site.json`, by suffix. Only suffixes
+ * that name a supported language are a language's site file. */
+export function siteLocaleFiles(entries: GitTreeEntry[], directory: string) {
+  const parent = path.dirname(directory);
+  const prefix = parent === "." ? "" : `${parent}/`;
+  const files: { entry: GitTreeEntry; suffix: string }[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "blob" || !entry.path.startsWith(prefix)) continue;
+    const match = /^site\.([^./]+)\.json$/.exec(entry.path.slice(prefix.length));
+    if (match) files.push({ entry, suffix: match[1] });
+  }
+  return files.sort((a, b) => a.entry.path.localeCompare(b.entry.path));
+}
+
 /** The subtree/blob SHAs a pages import depends on. */
 export function pagesSourceKey(
   entries: GitTreeEntry[],
@@ -122,8 +160,65 @@ export function pagesSourceKey(
   const site = entries.find(
     (entry) => entry.path === siteFilePath(directory) && entry.type === "blob",
   );
-  return `${tree.sha}:${site?.sha ?? ""}`;
+  const localized = siteLocaleFiles(entries, directory).map(
+    ({ entry, suffix }) => `:${suffix}=${entry.sha}`,
+  );
+  return `${tree.sha}:${site?.sha ?? ""}${localized.join("")}`;
 }
+
+/** Where a page's file lives: `pages/pricing.json`, or `pages/fr/pricing.json`
+ * for a translation (pages i18n PRD P8). */
+export function pageFilePath(directory: string, slug: string, locale?: string | null) {
+  const folder = locale ? `${directory}/${docsLocaleSegment(locale)}` : directory;
+  return `${folder}/${slug || "index"}.json`;
+}
+
+/** Where a language's header and footer live: `frontlit/site.fr.json`. */
+export function siteLocaleFilePath(directory: string, locale: string): string {
+  return siteFilePath(directory).replace(
+    /site\.json$/,
+    `site.${docsLocaleSegment(locale)}.json`,
+  );
+}
+
+/** Canonical languages from site.json; unsupported codes are errors. */
+function declaredLanguages(
+  site: SiteDocument | null,
+  sitePath: string,
+  errors: DocsDiagnostic[],
+): DeclaredLanguages {
+  if (site?.defaultLocale === undefined && site?.locales === undefined)
+    return { declared: false, locales: [] };
+  const invalid = (code: string, fieldPath: string) =>
+    errors.push(
+      diagnostic("INVALID_LOCALE", `"${code}" is not a supported language.`, {
+        file: sitePath,
+        fieldPath,
+      }),
+    );
+  let defaultLocale: string | undefined;
+  if (site.defaultLocale !== undefined) {
+    defaultLocale = canonicalDocsLocale(site.defaultLocale) ?? undefined;
+    if (!defaultLocale) invalid(site.defaultLocale, "/defaultLocale");
+  }
+  const locales: string[] = [];
+  (site.locales ?? []).forEach((code, index) => {
+    const locale = canonicalDocsLocale(code);
+    if (!locale) return invalid(code, `/locales/${index}`);
+    if (locale !== (defaultLocale ?? "en") && !locales.includes(locale))
+      locales.push(locale);
+  });
+  return { declared: true, defaultLocale, locales };
+}
+
+/** Fields only `site.json` may set; a language's file holds its chrome. */
+const SITE_ONLY_FIELDS = [
+  "defaultLocale",
+  "locales",
+  "theme",
+  "redirects",
+  "agentInstructions",
+] as const;
 
 /** `pricing.json` → `pricing`, `index.json` → `` (the homepage). */
 export function slugForPageFile(fileName: string): string {
@@ -266,8 +361,65 @@ export async function importPagesTree(input: {
       ),
     ]);
 
+  // site.json first: its languages decide which subfolders are translations.
+  let site: SiteDocument | null = null;
+  const sitePath = siteFilePath(directory);
+  const siteEntry = byPath.get(sitePath);
+  const parseSite = async (file: string, sha: string) => {
+    try {
+      return parseSiteFile(decoder.decode(await input.readBlob(sha)));
+    } catch (error) {
+      if (!(error instanceof SchemaValidationError)) throw error;
+      for (const d of error.diagnostics)
+        errors.push(
+          diagnostic("INVALID_SITE", d.message, {
+            file,
+            fieldPath: d.path,
+            line: d.line,
+            column: d.column,
+          }),
+        );
+      return null;
+    }
+  };
+  if (siteEntry?.type === "blob") site = await parseSite(sitePath, siteEntry.sha);
+  const languages = declaredLanguages(site, sitePath, errors);
+  const defaultLocale = languages.defaultLocale ?? "en";
+
+  /** A pages subfolder's language, or null (with an error) when the folder
+   * isn't a declared translation language. */
+  const folderLocale = new Map<string, string | null>();
+  const localeOfFolder = (folder: string) => {
+    if (folderLocale.has(folder)) return folderLocale.get(folder)!;
+    const file = `${directory}/${folder}`;
+    const locale = canonicalDocsLocale(folder);
+    let result: string | null = null;
+    if (locale && languages.locales.includes(locale)) result = locale;
+    else if (locale)
+      errors.push(
+        diagnostic(
+          "INVALID_LOCALE",
+          locale === defaultLocale
+            ? `${folder}/ is the default language; its pages go directly in ${directory}/.`
+            : `${folder}/ is a language folder, but "${locale}" isn't in site.json's "locales".`,
+          { file },
+        ),
+      );
+    else
+      errors.push(
+        diagnostic(
+          "NESTED_PAGES",
+          `Pages sit directly in ${directory}/, or in a language folder such as ${directory}/fr/.`,
+          { file },
+        ),
+      );
+    folderLocale.set(folder, result);
+    return result;
+  };
+
   const imported: ImportedPage[] = [];
   const fileRoutes = new Set<string>();
+  const seen = new Set<string>();
   for (const entry of files) {
     const relative = entry.path.slice(directory.length + 1);
     if (entry.mode === "120000" || entry.type === "commit") {
@@ -278,19 +430,25 @@ export async function importPagesTree(input: {
       );
       continue;
     }
-    if (!relative.endsWith(".json") || entry.type !== "blob") {
-      if (entry.type === "tree")
+    const parts = relative.split("/");
+    if (entry.type === "tree") {
+      if (parts.length === 1) localeOfFolder(parts[0]);
+      else if (localeOfFolder(parts[0]))
         errors.push(
           diagnostic(
             "NESTED_PAGES",
-            "Pages must sit directly in the pages folder; nested folders aren't supported yet.",
+            "Translations sit directly in their language folder, e.g. fr/pricing.json.",
             { file: entry.path },
           ),
         );
       continue;
     }
-    if (relative.includes("/")) continue;
-    const slug = slugForPageFile(relative);
+    if (!relative.endsWith(".json") || entry.type !== "blob") continue;
+    if (parts.length > 2) continue; // reported on the folder
+    const locale = parts.length === 2 ? localeOfFolder(parts[0]) : null;
+    if (parts.length === 2 && !locale) continue;
+    const fileName = parts[parts.length - 1];
+    const slug = slugForPageFile(fileName);
     if (slug && slugify(slug) !== slug) {
       errors.push(
         diagnostic(
@@ -309,6 +467,28 @@ export async function importPagesTree(input: {
       );
       continue;
     }
+    if (locale && UNTRANSLATED_PAGE_SLUGS.includes(slug)) {
+      errors.push(
+        diagnostic(
+          "NOT_TRANSLATABLE",
+          `/${slug} isn't translated as a page: blog, changelog and help desk stay in the default language, and docs translate in the docs folder.`,
+          { file: entry.path },
+        ),
+      );
+      continue;
+    }
+    const key = `${locale ?? ""}:${slug}`;
+    if (seen.has(key)) {
+      errors.push(
+        diagnostic(
+          "DUPLICATE_TRANSLATION",
+          `Another file is already the ${locale} translation of /${slug}.`,
+          { file: entry.path },
+        ),
+      );
+      continue;
+    }
+    seen.add(key);
     if ((entry.size ?? 0) > PAGES_LIMITS.bytes) {
       errors.push(
         diagnostic("PAGE_TOO_LARGE", "Page files must be under 2 MB.", {
@@ -319,7 +499,7 @@ export async function importPagesTree(input: {
     }
     // Counts as a route even if it fails to parse, so links to it don't
     // add noise to that file's own error.
-    fileRoutes.add(slug ? `/${slug}` : "/");
+    if (!locale) fileRoutes.add(slug ? `/${slug}` : "/");
     let document: PageDocument;
     try {
       document = parsePageFile(decoder.decode(await input.readBlob(entry.sha)));
@@ -396,44 +576,111 @@ export async function importPagesTree(input: {
       name: displayName(slug, content.title),
       published,
       document: content,
+      locale,
     });
   }
 
-  let site: SiteDocument | null = null;
-  const sitePath = siteFilePath(directory);
-  const siteEntry = byPath.get(sitePath);
-  if (siteEntry?.type === "blob") {
-    try {
-      site = parseSiteFile(decoder.decode(await input.readBlob(siteEntry.sha)));
-    } catch (error) {
-      if (!(error instanceof SchemaValidationError)) throw error;
-      for (const d of error.diagnostics)
-        errors.push(
-          diagnostic("INVALID_SITE", d.message, {
-            file: sitePath,
-            fieldPath: d.path,
-            line: d.line,
-            column: d.column,
-          }),
-        );
+  // A translation pairs with the default-language file of the same name, and
+  // goes live only with it (PRD P2, P8).
+  const sourcePages = new Map(
+    imported.filter((page) => !page.locale).map((page) => [page.slug, page]),
+  );
+  for (const page of imported) {
+    if (!page.locale) continue;
+    const source = sourcePages.get(page.slug);
+    if (!source)
+      errors.push(
+        diagnostic(
+          "ORPHAN_TRANSLATION",
+          `No ${pageFilePath(directory, page.slug)} to translate. A translation uses its source's file name.`,
+          { file: page.path },
+        ),
+      );
+    else if (page.published && !source.published)
+      errors.push(
+        diagnostic(
+          "TRANSLATION_SOURCE_NOT_PUBLISHED",
+          `${source.path} is "published": false, so its translation can't go live. Publish the source too, or set "published": false here.`,
+          { file: page.path, fieldPath: "/published" },
+        ),
+      );
+  }
+
+  // Each language's header and footer (PRD P3).
+  const localizedSite: PagesManifest["localizedSite"] = {};
+  const siteFiles: { file: string; target: SiteDocument }[] = site
+    ? [{ file: sitePath, target: site }]
+    : [];
+  for (const { entry, suffix } of siteLocaleFiles(input.entries, directory)) {
+    const locale = canonicalDocsLocale(suffix);
+    if (!locale) continue;
+    if (!languages.locales.includes(locale)) {
+      errors.push(
+        diagnostic(
+          "INVALID_LOCALE",
+          `"${locale}" isn't in site.json's "locales", so ${path.basename(entry.path)} isn't used.`,
+          { file: entry.path },
+        ),
+      );
+      continue;
     }
+    // Checked on the raw file, so a misplaced theme reads as misplaced
+    // rather than as an invalid theme.
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(decoder.decode(await input.readBlob(entry.sha)));
+    } catch {
+      // parseSite reports it below.
+    }
+    const extra = SITE_ONLY_FIELDS.filter(
+      (field) => raw && typeof raw === "object" && field in raw,
+    );
+    for (const field of extra)
+      errors.push(
+        diagnostic(
+          "FIELD_NOT_TRANSLATABLE",
+          `"${field}" goes in site.json only; a language's file holds its header and footer.`,
+          { file: entry.path, fieldPath: `/${field}` },
+        ),
+      );
+    if (extra.length) continue;
+    const parsed = await parseSite(entry.path, entry.sha);
+    if (!parsed) continue;
+    localizedSite[locale] = {
+      ...(parsed.header ? { header: parsed.header } : {}),
+      ...(parsed.footer ? { footer: parsed.footer } : {}),
+    };
+    siteFiles.push({ file: entry.path, target: parsed });
+  }
+  for (const [index, redirect] of (site?.redirects ?? []).entries()) {
+    const segment = redirect.from.split("/")[1] ?? "";
+    const locale = canonicalDocsLocale(segment);
+    if (locale && languages.locales.includes(locale))
+      errors.push(
+        diagnostic(
+          "INVALID_REDIRECT",
+          `Redirects apply to default-language paths; remove the /${segment} prefix.`,
+          { file: sitePath, fieldPath: `/redirects/${index}/from` },
+        ),
+      );
   }
 
   // Links resolve against what this release will serve.
   const routes = new Set(fileRoutes);
   for (const page of imported)
-    if (!page.published) routes.delete(page.slug ? `/${page.slug}` : "/");
+    if (!page.published && !page.locale)
+      routes.delete(page.slug ? `/${page.slug}` : "/");
   for (const redirect of site?.redirects ?? [])
     routes.add(redirect.from.replace(/\/+$/, "") || "/");
-  if (site) {
+  for (const { file, target } of siteFiles) {
     for (const part of ["header", "footer"] as const) {
-      for (const link of internalLinks(site[part], `/${part}`)) {
+      for (const link of internalLinks(target[part], `/${part}`)) {
         if (!routeExists(link.href, routes))
           errors.push(
             diagnostic(
               "LINK_TARGET_MISSING",
               `${link.href} isn't a page in this release.`,
-              { file: sitePath, fieldPath: link.pointer },
+              { file, fieldPath: link.pointer },
             ),
           );
       }
@@ -458,7 +705,7 @@ export async function importPagesTree(input: {
       (await uploadMediaFile({ bytes, fileName, mimeType, group: input.teamId })).file);
   const sources: { file: string; target: unknown }[] = [
     ...imported.map((page) => ({ file: page.path, target: page.document })),
-    ...(site ? [{ file: sitePath, target: site }] : []),
+    ...siteFiles,
   ];
   for (const source of sources) {
     for (const ref of mediaRefs(source.target, "")) {
@@ -509,6 +756,8 @@ export async function importPagesTree(input: {
     sourceKey,
     pages: imported,
     site,
+    languages,
+    localizedSite,
     diagnostics: warnings,
   };
 }
@@ -551,23 +800,36 @@ export async function createPagesRelease(
     const liveSite: SiteReleaseSnapshot = active?.site ?? {
       header: settings.draftSharedWidgets.header.settings ?? {},
       footer: settings.draftSharedWidgets.footer.settings ?? {},
+      locales: draftLocalizedChrome(settings),
     };
-    const site: SiteReleaseSnapshot = manifest.site
-      ? {
-          header: manifest.site.header ?? {},
-          footer: manifest.site.footer ?? {},
-          ...(manifest.site.theme
-            ? { theme: manifest.site.theme as unknown as Record<string, unknown> }
-            : {}),
-          ...(manifest.site.redirects ? { redirects: manifest.site.redirects } : {}),
-          ...(manifest.site.agentInstructions
-            ? { agentInstructions: manifest.site.agentInstructions }
-            : {}),
-        }
-      : { header: liveSite.header, footer: liveSite.footer };
+    const localized = manifest.site ? manifest.localizedSite : liveSite.locales;
+    const site: SiteReleaseSnapshot = {
+      ...(manifest.site
+        ? {
+            header: manifest.site.header ?? {},
+            footer: manifest.site.footer ?? {},
+            ...(manifest.site.theme
+              ? { theme: manifest.site.theme as unknown as Record<string, unknown> }
+              : {}),
+            ...(manifest.site.redirects ? { redirects: manifest.site.redirects } : {}),
+            ...(manifest.site.agentInstructions
+              ? { agentInstructions: manifest.site.agentInstructions }
+              : {}),
+          }
+        : { header: liveSite.header, footer: liveSite.footer }),
+      ...(localized && Object.keys(localized).length ? { locales: localized } : {}),
+    };
 
+    // Sources first, so each translation can link to its source's row and
+    // the revision it was translated from.
+    const ordered = [...manifest.pages].sort(
+      (a, b) => Number(Boolean(a.locale)) - Number(Boolean(b.locale)),
+    );
+    const sourceRows = new Map<string, { id: string; name: string }>();
+    const sourceRevisions = new Map<string, string>();
     const releasePages: ReleasePage[] = [];
-    for (const page of manifest.pages) {
+    for (const page of ordered) {
+      const locale = page.locale;
       const draft = {
         draftLayout: revisionDraftLayout(
           page.document as PageRevisionContent,
@@ -588,24 +850,49 @@ export async function createPagesRelease(
           slug: page.slug,
           name: page.name,
           revisionId: revision.id,
+          locale,
         });
         continue;
       }
       const existing = await tx.query.pages.findFirst({
-        where: and(eq(pages.teamId, teamId), eq(pages.slug, page.slug)),
+        where: and(
+          eq(pages.teamId, teamId),
+          eq(pages.slug, page.slug),
+          locale ? eq(pages.locale, locale) : isNull(pages.locale),
+        ),
       });
       // Only pages whose file changed take the repo's version as their
       // draft, so builder edits on other pages survive unrelated pushes.
       const live = active?.pages.find(
-        (entry: { slug: string }) => entry.slug === page.slug,
+        (entry: { slug: string; locale?: string | null }) =>
+          entry.slug === page.slug && (entry.locale ?? null) === locale,
       );
       const changed =
         !live || live.revision.hash !== pageRevisionFile(page.document).hash;
+      const source = locale ? sourceRows.get(page.slug) : undefined;
+      // Editing a translation file brings it up to date with its source as
+      // of this sync; an untouched file keeps what it was translated from,
+      // so it shows as outdated once the source changes (PRD P2).
+      const translation = source
+        ? {
+            name: source.name,
+            translationOf: source.id,
+            translatedFromRevisionId:
+              changed || !existing?.translatedFromRevisionId
+                ? (sourceRevisions.get(page.slug) ?? null)
+                : existing.translatedFromRevisionId,
+          }
+        : {};
       const [row] = existing
-        ? changed
+        ? changed || source
           ? await tx
               .update(pages)
-              .set({ ...draft, draftVersion: nextDraftVersion(pages.draftVersion) })
+              .set({
+                ...(changed
+                  ? { ...draft, draftVersion: nextDraftVersion(pages.draftVersion) }
+                  : {}),
+                ...translation,
+              })
               .where(eq(pages.id, existing.id))
               .returning()
           : [existing]
@@ -615,34 +902,55 @@ export async function createPagesRelease(
               teamId,
               slug: page.slug,
               name: page.name,
-              deletable: !getStandardPageBySlug(page.slug),
+              locale,
+              deletable: Boolean(locale) || !getStandardPageBySlug(page.slug),
               ...draft,
+              ...translation,
             })
             .returning();
+      if (!locale) sourceRows.set(page.slug, { id: row.id, name: row.name });
       if (!page.published) continue;
       const revision = await ensureRevision(tx, teamId, page.document);
+      if (!locale) sourceRevisions.set(page.slug, revision.id);
       releasePages.push({
         pageId: row.id,
         slug: page.slug,
         name: row.name,
         revisionId: revision.id,
+        locale,
       });
     }
-    const chromeChanged =
-      JSON.stringify([site.header, site.footer]) !==
-      JSON.stringify([active?.site.header, active?.site.footer]);
-    if (manifest.site && !options.preview && chromeChanged) {
+    const chrome = (snapshot?: SiteReleaseSnapshot) =>
+      JSON.stringify([snapshot?.header, snapshot?.footer, snapshot?.locales ?? {}]);
+    if (manifest.site && !options.preview && chrome(site) !== chrome(active?.site)) {
+      const widget = (name: "header" | "footer", value: Record<string, unknown>) => ({
+        ...settings.draftSharedWidgets[name],
+        settings: value,
+      });
+      const draftLocalizedWidgets: Record<string, Partial<SharedWidgetsRow>> = {};
+      for (const [locale, own] of Object.entries(site.locales ?? {}))
+        draftLocalizedWidgets[locale] = {
+          ...(own.header ? { header: widget("header", own.header) } : {}),
+          ...(own.footer ? { footer: widget("footer", own.footer) } : {}),
+        };
       await tx
         .update(teamSettings)
         .set({
           draftSharedWidgets: {
-            header: { ...settings.draftSharedWidgets.header, settings: site.header },
-            footer: { ...settings.draftSharedWidgets.footer, settings: site.footer },
+            header: widget("header", site.header),
+            footer: widget("footer", site.footer),
           },
+          draftLocalizedWidgets,
           updatedAt: new Date(),
         })
         .where(eq(teamSettings.id, settings.id));
     }
+    // With pages in Git, site.json declares the site's languages (PRD P1).
+    if (!options.preview)
+      await writeSiteLanguages(tx, teamId, {
+        defaultLocale: manifest.languages.defaultLocale ?? settings.defaultLocale,
+        locales: manifest.languages.locales,
+      });
     return insertRelease(tx, {
       teamId,
       source: options.preview ? "preview" : "git",

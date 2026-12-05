@@ -10,7 +10,11 @@ import {
   InvalidSiteThemeReferenceError,
   updateTeamSettings,
 } from "./queries";
-import { SiteLanguagesError, updateSiteLanguages } from "../site/languages";
+import {
+  languagesFile,
+  SiteLanguagesError,
+  updateSiteLanguages,
+} from "../site/languages";
 import { omitInternal, serializeDates } from "../utils/public";
 import {
   deleteEspConfig,
@@ -47,8 +51,15 @@ const impl = s.router(
   authorizeHandlers(
     {
       get: async ({ req }) => {
-        const settings = await getTeamSettings((req as any).teamId);
-        return { status: 200, body: toPublicSettings(settings) };
+        const teamId = (req as any).teamId;
+        const settings = await getTeamSettings(teamId);
+        return {
+          status: 200,
+          body: {
+            ...toPublicSettings(settings),
+            languagesFile: await languagesFile(teamId),
+          },
+        };
       },
       update: async ({ body, req }) => {
         try {
@@ -56,7 +67,13 @@ const impl = s.router(
           const teamId = (req as any).teamId;
           await updateSiteLanguages(teamId, { defaultLocale, locales });
           const settings = await updateTeamSettings(teamId, rest);
-          return { status: 200, body: toPublicSettings(settings) };
+          return {
+            status: 200,
+            body: {
+              ...toPublicSettings(settings),
+              languagesFile: await languagesFile(teamId),
+            },
+          };
         } catch (error) {
           if (error instanceof SiteLanguagesError) {
             return {

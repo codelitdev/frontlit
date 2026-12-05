@@ -67,8 +67,13 @@ export interface Redirect {
   permanent?: boolean;
 }
 
-/** Site chrome and theme, as held by `frontlit/site.json`. */
+/** Site chrome and theme, as held by `frontlit/site.json`. A language's
+ * `site.<locale>.json` holds only `header` and `footer`. */
 export interface SiteDocument {
+  /** The site's main language, e.g. "en". Pages in `pages/` use it. */
+  defaultLocale?: string;
+  /** Translation languages; each has a `pages/<locale>/` folder. */
+  locales?: string[];
   theme?: ThemeStyle;
   header?: Record<string, unknown>;
   footer?: Record<string, unknown>;
@@ -358,6 +363,19 @@ const redirectSchema = z
 export const siteFileSchema = z
   .object({
     $schema: z.string().optional(),
+    defaultLocale: z
+      .string()
+      .min(2)
+      .max(20)
+      .optional()
+      .describe('The site\'s main language, e.g. "en". Only in site.json.'),
+    locales: z
+      .array(z.string().min(2).max(20))
+      .max(20)
+      .optional()
+      .describe(
+        'Translation languages, e.g. ["fr", "de"]. Pages for each go in pages/<locale>/. Only in site.json.',
+      ),
     theme: themeStyleSchema.optional().describe("The site theme."),
     header: fileSettings.header
       .optional()
@@ -381,8 +399,18 @@ export function parseSiteFile(source: string | unknown): SiteDocument {
   const result = siteFileSchema.safeParse(parseJson(source));
   if (!result.success)
     throw new SchemaValidationError(issuesToDiagnostics(result.error));
-  const { theme, header, footer, redirects, agentInstructions } = result.data;
+  const {
+    defaultLocale,
+    locales,
+    theme,
+    header,
+    footer,
+    redirects,
+    agentInstructions,
+  } = result.data;
   const site: SiteDocument = {};
+  if (defaultLocale !== undefined) site.defaultLocale = defaultLocale;
+  if (locales !== undefined) site.locales = locales;
   if (theme) site.theme = theme as ThemeStyle;
   if (header) site.header = canonicalizeSettings("header", header, ["header"]);
   if (footer) site.footer = canonicalizeSettings("footer", footer, ["footer"]);
@@ -416,6 +444,8 @@ export function serializeSiteFile(site: SiteDocument): string {
     : undefined;
   const file = {
     $schema: SITE_SCHEMA_URL,
+    defaultLocale: site.defaultLocale || undefined,
+    locales: site.locales?.length ? site.locales : undefined,
     theme,
     header: header && Object.keys(header).length ? header : undefined,
     footer: footer && Object.keys(footer).length ? footer : undefined,

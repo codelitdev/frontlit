@@ -1,6 +1,6 @@
 # Site Internationalization (pages i18n) — Proposal
 
-Status: PRD, 2026-12-03. Phase 1 (builder) implemented; see §9 for how it differs from this text. Phase 2 (Git) not started.  
+Status: PRD, 2026-12-03. Phase 1 (builder) and phase 2 (Git) implemented; see §9 and §10 for how they differ from this text.  
 Scope: Let a team publish its whole public site, meaning builder pages plus the shared header and footer, in more than one language. Add one site-wide language switcher in the footer.  
 Related: [`docs-i18n.md`](docs-i18n.md) (docs translations, which this extends; D3 and D8 there anticipated localizing pages, the header and the footer later), [`site-delivery.md`](site-delivery.md) (releases, caching), [`marketing.md`](marketing.md).
 
@@ -273,3 +273,40 @@ Phase 1 shipped as described, with these differences:
   time; their drafts are kept.
 - **Not done yet.** MCP `needsTranslation`, and renaming `DOCS_LOCALES` to
   `SITE_LOCALES` (cosmetic).
+
+## 10. Implementation notes (phase 2)
+
+Phase 2 shipped as described, with these differences:
+
+- **The homepage file is `index.json`**, as before, so its translation is
+  `pages/fr/index.json` (§P8 shows `home.json`).
+- **`site.<locale>.json` holds `header` and `footer` only.** There is one
+  `/llms.txt`, so `agentInstructions` stays in `site.json`. Any site-only
+  field (`defaultLocale`, `locales`, `theme`, `redirects`,
+  `agentInstructions`) in a language's file fails with
+  `FIELD_NOT_TRANSLATABLE`.
+- **Who declares the languages.** With pages in Git, `site.json` does, and
+  the pages release writes them; Git-owned docs then stop writing them.
+  `_sections.json` may still declare languages, but they must match
+  (`LOCALES_MISMATCH`); a `_sections.json` without languages inherits the
+  site's. A `site.json` without languages means one language, like
+  `_sections.json` (docs D6). Website → Languages shows which file declares
+  them and is read-only.
+- **New import errors.** `INVALID_LOCALE` (an unsupported code, a language
+  folder or `site.<locale>.json` for a language `site.json` doesn't list, or a
+  folder for the default language), `ORPHAN_TRANSLATION`,
+  `DUPLICATE_TRANSLATION`, `NOT_TRANSLATABLE` (blog, changelog, docs and
+  help), `TRANSLATION_SOURCE_NOT_PUBLISHED`, `FIELD_NOT_TRANSLATABLE` and
+  `INVALID_REDIRECT` (a redirect `from` under a declared language's prefix).
+- **Outdated from Git** follows docs: a sync that changes a translation's file
+  records the source's revision in that release as what it was translated
+  from; an untouched translation keeps its old one, so it shows as outdated
+  once the source changes.
+- **Builder on a Git-owned site.** "Add translation" is allowed: the
+  translation is a draft until **Create pull request** writes
+  `pages/<locale>/<slug>.json`, plus `site.<locale>.json` when that
+  language's header or footer differs from what's live.
+- **Export.** The setup pull request writes translations to their language
+  folders, the languages to `site.json` (once there are translations or the
+  default isn't English) and each language's header and footer to
+  `site.<locale>.json`. Drafts of removed languages aren't exported.

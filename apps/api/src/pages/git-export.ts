@@ -13,8 +13,13 @@ import {
   GitHubDocsError,
 } from "../documentation/github/app";
 import { readGitBindingAccess, type GitBinding } from "../documentation/github/state";
-import { pagesFolder, siteFilePath } from "./git-import";
-import { pageFilePath } from "./git-pr";
+import {
+  pageFilePath,
+  pagesFolder,
+  siteFilePath,
+  siteLocaleFilePath,
+} from "./git-import";
+import { getSiteLanguages } from "../site/languages";
 import { draftDocument, getActiveRelease } from "./releases";
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -28,34 +33,55 @@ export async function exportPagesFiles(teamId: string, directory: string) {
   const release = await getActiveRelease(teamId);
   const files: { path: string; content: string }[] = [];
   const exported = new Set<string>();
+  const key = (slug: string, locale?: string | null) => `${locale ?? ""}:${slug}`;
   for (const entry of release?.pages ?? []) {
-    exported.add(entry.slug);
+    exported.add(key(entry.slug, entry.locale));
     files.push({
-      path: pageFilePath(directory, entry.slug),
+      path: pageFilePath(directory, entry.slug, entry.locale),
       content: serializePageFile(entry.revision.content),
     });
   }
+  const languages = await getSiteLanguages(teamId);
   const drafts = await db.query.pages.findMany({ where: eq(pages.teamId, teamId) });
   for (const page of drafts) {
-    if (exported.has(page.slug)) continue;
+    if (exported.has(key(page.slug, page.locale))) continue;
+    // Pages of a removed language stay in FrontLit only (PRD P2).
+    if (page.locale && !languages.locales.includes(page.locale)) continue;
     files.push({
-      path: pageFilePath(directory, page.slug),
+      path: pageFilePath(directory, page.slug, page.locale),
       content: serializePageFile({ ...draftDocument(page), published: false }),
     });
   }
-  if (release)
+  // Languages go in site.json once the site has translations (PRD P1).
+  const declared =
+    languages.locales.length || languages.defaultLocale !== "en"
+      ? { defaultLocale: languages.defaultLocale, locales: languages.locales }
+      : {};
+  if (release || Object.keys(declared).length)
     files.push({
       path: siteFilePath(directory),
       content: serializeSiteFile({
-        header: release.site.header,
-        footer: release.site.footer,
-        ...(release.site.theme ? { theme: release.site.theme as any } : {}),
-        ...(release.site.redirects ? { redirects: release.site.redirects } : {}),
-        ...(release.site.agentInstructions
-          ? { agentInstructions: release.site.agentInstructions }
+        ...declared,
+        ...(release
+          ? {
+              header: release.site.header,
+              footer: release.site.footer,
+              ...(release.site.theme ? { theme: release.site.theme as any } : {}),
+              ...(release.site.redirects ? { redirects: release.site.redirects } : {}),
+              ...(release.site.agentInstructions
+                ? { agentInstructions: release.site.agentInstructions }
+                : {}),
+            }
           : {}),
       }),
     });
+  for (const [locale, own] of Object.entries(release?.site.locales ?? {})) {
+    if (!languages.locales.includes(locale) || !(own.header || own.footer)) continue;
+    files.push({
+      path: siteLocaleFilePath(directory, locale),
+      content: serializeSiteFile({ header: own.header, footer: own.footer }),
+    });
+  }
   return files;
 }
 
@@ -98,8 +124,7 @@ export async function createPagesSetupPullRequest(
     if (fresh?.generation !== binding.generation || fresh.pagesDirectory)
       throw new GitHubDocsError("GITHUB_SUPERSEDED", 409);
   };
-  const pageCount =
-    files.length - (files.some((f) => f.path.endsWith("site.json")) ? 1 : 0);
+  const pageCount = files.filter((f) => f.path.startsWith(`${directory}/`)).length;
   const commitSha = await app.createPagesBranch(
     token,
     owner,
@@ -120,7 +145,7 @@ export async function createPagesSetupPullRequest(
       branch,
       base: binding.branch,
       title: "Set up FrontLit pages",
-      body: `Exports ${pageCount} FrontLit page(s) to \`${directory}/\`, plus \`${siteFilePath(directory)}\` for the header, footer and theme.\n\nOnce merged, FrontLit publishes this folder on every push, and the page builder opens pull requests instead of publishing.`,
+      body: `Exports ${pageCount} FrontLit page(s) to \`${directory}/\`, plus \`${siteFilePath(directory)}\` for the languages, header, footer and theme.\n\nOnce merged, FrontLit publishes this folder on every push, and the page builder opens pull requests instead of publishing.`,
     },
     guard,
   );

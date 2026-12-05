@@ -1,7 +1,13 @@
 import { and, eq, isNotNull } from "drizzle-orm";
 import { canonicalDocsLocale } from "@frontlit/api-contract";
 import { db } from "../db/client";
-import { documentationSettings, documents, pages, teamSettings } from "../db/schema";
+import {
+  documentationGitBindings,
+  documentationSettings,
+  documents,
+  pages,
+  teamSettings,
+} from "../db/schema";
 import { getTeamSettings } from "../settings/queries";
 import { invalidateSiteCache, siteTags } from "../services/site-cache";
 
@@ -81,24 +87,43 @@ export async function resolveSiteLanguages(
   return { defaultLocale, locales };
 }
 
-/** Changes the site's languages from the admin (Website → Languages). Git-owned
- * docs declare languages in `_sections.json`, so the list is read-only then. */
+/**
+ * The repository file that declares the languages, or null when they're
+ * managed in the admin. Git-owned pages declare them in `site.json`, which
+ * wins over Git-owned docs' `_sections.json` (PRD P1).
+ */
+export async function languagesFile(teamId: string): Promise<string | null> {
+  const binding = await db.query.documentationGitBindings.findFirst({
+    where: eq(documentationGitBindings.teamId, teamId),
+    columns: { status: true, directory: true, pagesDirectory: true },
+  });
+  if (binding?.status === "connected" && binding.pagesDirectory) {
+    const parent = binding.pagesDirectory.split("/").slice(0, -1).join("/");
+    return parent ? `${parent}/site.json` : "site.json";
+  }
+  const docs = await db.query.documentationSettings.findFirst({
+    where: eq(documentationSettings.teamId, teamId),
+    columns: { source: true },
+  });
+  if (docs?.source !== "git") return null;
+  return binding?.directory ? `${binding.directory}/_sections.json` : "_sections.json";
+}
+
+/** Changes the site's languages from the admin (Website → Languages). A
+ * repository that declares them makes the list read-only. */
 export async function updateSiteLanguages(
   teamId: string,
   input: { defaultLocale?: string; locales?: string[] },
 ): Promise<SiteLanguages | null> {
   await getTeamSettings(teamId);
-  const docs = await db.query.documentationSettings.findFirst({
-    where: eq(documentationSettings.teamId, teamId),
-    columns: { source: true },
-  });
-  if (
-    docs?.source === "git" &&
-    (input.defaultLocale !== undefined || input.locales !== undefined)
-  )
+  const file =
+    input.defaultLocale !== undefined || input.locales !== undefined
+      ? await languagesFile(teamId)
+      : null;
+  if (file)
     throw new SiteLanguagesError(
       "LANGUAGES_OWNED_BY_GIT",
-      "Docs are owned by Git, so the repository declares the languages in _sections.json.",
+      `Your repository declares the languages in ${file}.`,
       "locales",
     );
   return db.transaction(async (tx) => {
