@@ -17,6 +17,7 @@ import {
   cookieConsentLog,
   customDomains,
   outboxJobs,
+  teamSettings,
   teams,
   ticketMailOutbox,
 } from "../db/schema";
@@ -24,7 +25,7 @@ import { updateSiteLanguages } from "../site/languages";
 import { updateChatbotSettings } from "../chatbot/queries";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { createPage, publishPage, updatePage } from "../pages/queries";
-import { updateTeamSettings } from "../settings/queries";
+import { getTeamSettings, updateTeamSettings } from "../settings/queries";
 import { createTheme } from "../themes/queries";
 import publicRoutes from "./routes";
 
@@ -162,14 +163,13 @@ describe("public critical paths", () => {
     });
   });
 
-  it("serves the code's cookie categories and banner in every language in public settings", async () => {
+  it("serves the code snippets and the banner in every language in public settings", async () => {
     await withServer(async (origin) => {
       const empty = await (
         await fetch(`${origin}/public/${teamPublicId}/settings`)
       ).json();
       expect(empty).toMatchObject({
-        codeInjectionHeadCategories: ["analytics", "marketing"],
-        codeInjectionBodyCategories: ["analytics", "marketing"],
+        codeSnippets: [],
         cookieConsent: {
           enabled: true,
           revision: 0,
@@ -182,15 +182,24 @@ describe("public critical paths", () => {
 
     await updateSiteLanguages(teamInternalId, { locales: ["fr"] });
     await updateTeamSettings(teamInternalId, {
-      codeInjectionHead:
-        '<script src="https://www.googletagmanager.com/gtag/js"></script>',
-      codeInjectionHeadCategories: ["analytics"],
-      codeInjectionBody:
-        '<script type="text/plain" data-category="marketing">fbq()</script>',
-      codeInjectionBodyCategories: ["necessary"],
+      codeSnippets: [
+        {
+          name: "Google Analytics",
+          code: '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+          location: "head",
+          category: "analytics",
+        },
+        {
+          // Necessary, with tagged marketing code inside.
+          name: "Site helpers",
+          code: '<script type="text/plain" data-category="marketing">fbq()</script>',
+          location: "body",
+          category: "necessary",
+        },
+      ],
       cookieConsent: {
         title: "Cookies",
-        categories: { analytics: { services: "Google Analytics" } },
+        categories: { analytics: { description: "Stats" } },
         localized: { fr: { title: "Témoins" } },
       },
     });
@@ -202,8 +211,10 @@ describe("public critical paths", () => {
       const response = await fetch(`${origin}/public/${teamPublicId}/settings`);
       expect(response.status).toBe(200);
       const body = (await response.json()) as Record<string, unknown>;
-      expect(body.codeInjectionHeadCategories).toEqual(["analytics"]);
-      expect(body.codeInjectionBodyCategories).toEqual(["necessary"]);
+      expect(body.codeSnippets).toMatchObject([
+        { name: "Google Analytics", location: "head", category: "analytics" },
+        { name: "Site helpers", location: "body", category: "necessary" },
+      ]);
       expect(body.cookieConsent).toEqual({
         enabled: true,
         revision: 1,
@@ -215,18 +226,20 @@ describe("public critical paths", () => {
             title: "Cookies",
             description: null,
             categories: [
-              { id: "analytics", description: null, services: "Google Analytics" },
+              { id: "analytics", description: "Stats", services: "Google Analytics" },
+              // Tagged code isn't attributed to a snippet's name.
               { id: "marketing", description: null, services: null },
             ],
           },
           {
             // French has its own title only; everything else is the
-            // built-in French text, not the English custom text.
+            // built-in French text, not the English custom text. Services
+            // are snippet names, the same in every language.
             locale: "fr",
             title: "Témoins",
             description: null,
             categories: [
-              { id: "analytics", description: null, services: null },
+              { id: "analytics", description: null, services: "Google Analytics" },
               { id: "marketing", description: null, services: null },
             ],
           },
@@ -238,10 +251,51 @@ describe("public critical paths", () => {
     });
   });
 
+  it("gives a site whose code came from before the banner a first revision", async () => {
+    // As migration 0027 leaves a site with old code: a snippet, revision 0.
+    const settings = await getTeamSettings(teamInternalId);
+    await db
+      .update(teamSettings)
+      .set({
+        codeSnippets: [
+          {
+            id: "snip_old",
+            name: "Head code",
+            code: '<script src="https://cdn.example/t.js"></script>',
+            location: "head",
+            category: "marketing",
+          },
+        ],
+      })
+      .where(eq(teamSettings.id, settings.id));
+    await withServer(async (origin) => {
+      const body = (await (
+        await fetch(`${origin}/public/${teamPublicId}/settings`)
+      ).json()) as Record<string, unknown>;
+      expect(body.cookieConsent).toMatchObject({
+        revision: 1,
+        categories: ["marketing"],
+        languages: [{ categories: [{ id: "marketing", services: "Head code" }] }],
+      });
+    });
+  });
+
   it("records cookie banner decisions, validated and rate-limited per address and site", async () => {
     await updateTeamSettings(teamInternalId, {
-      codeInjectionHead:
-        '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+      codeSnippets: [
+        {
+          name: "Google Analytics",
+          code: '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+          location: "head",
+          category: "analytics",
+        },
+        {
+          name: "Ads",
+          code: '<script src="https://ads.example/a.js"></script>',
+          location: "head",
+          category: "marketing",
+        },
+      ],
     });
     const decision = {
       consentId: "8f14e45f-ceea-4e67-a3d5-1b2c3d4e5f60",

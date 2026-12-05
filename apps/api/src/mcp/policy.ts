@@ -2,15 +2,10 @@ import type { ServerContext } from "@modelcontextprotocol/server";
 import type { TeamPermission } from "@frontlit/api-contract";
 import { errorResult } from "./tools/responses";
 
-/** Settings that change what runs for the site's visitors: arbitrary script,
- * the consent it waits for, and the cookie banner. Owner-only. */
-export const CODE_INJECTION_SETTINGS = [
-  "codeInjectionHead",
-  "codeInjectionBody",
-  "codeInjectionHeadCategories",
-  "codeInjectionBodyCategories",
-  "cookieConsent",
-] as const;
+/** Settings that change what runs for the site's visitors: the code
+ * snippets (arbitrary script and the consent it waits for) and the cookie
+ * banner. Owner-only. */
+export const CODE_INJECTION_SETTINGS = ["codeSnippets", "cookieConsent"] as const;
 
 export function touchesCodeInjection(
   body:

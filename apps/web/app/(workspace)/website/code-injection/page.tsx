@@ -1,128 +1,134 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { CookieCategory, OptionalCookieCategory } from "@frontlit/api-contract";
+import { toast } from "sonner";
+import type { CodeSnippet, OptionalCookieCategory } from "@frontlit/api-contract";
 import { getTeamSettings, updateTeamSettings, type TeamSettings } from "@/lib/api";
 import { PageHeader } from "@/components/workspace/page-header";
 import { Loading } from "@/components/workspace/loading";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
 import { Banner } from "@/components/workspace/banner";
+import { DeleteConfirm } from "@/components/workspace/delete-confirm";
 import { Label } from "@/components/ui/codelit/label";
 import { Input } from "@/components/ui/codelit/input";
 import { Textarea } from "@/components/ui/codelit/textarea";
 import { Switch } from "@/components/ui/codelit/switch";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/codelit/select";
+import { Badge } from "@/components/ui/codelit/badge";
 import { Card, CardContent } from "@/components/ui/codelit/card";
 import { Button } from "@/components/ui/codelit/button";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import { docsLocaleName } from "@frontlit/api-contract";
 import { SiteLanguageSelect } from "@/components/website/site-language-select";
 import { ConsentLookup } from "@/components/website/consent-lookup";
+import { CodeSnippetDialog } from "@/components/website/code-snippet-dialog";
 import {
-  bannerCategories,
   bannerPlaceholders,
   CATEGORY_LABELS,
-  CODE_CATEGORY_OPTIONS,
   type CookieBannerDraft,
-  categoriesForOption,
-  codeCategoryOption,
   cookieBannerPatch,
   draftFromSettings,
   hasOwnBannerText,
   isValidPolicyUrl,
-  sameCategories,
   withBannerText,
 } from "@/lib/cookie-consent";
+import {
+  bannerCategories,
+  bannerServices,
+  CODE_SNIPPET_LIMITS,
+  canAddSnippet,
+  draftFromSnippet,
+  emptySnippetDraft,
+  listWithoutSnippet,
+  listWithSnippet,
+  SNIPPET_LOCATION_LABELS,
+  type SnippetDraft,
+} from "@/lib/code-snippets";
 
-type CodeDraft = {
-  codeInjectionHead: string;
-  codeInjectionBody: string;
-  codeInjectionHeadCategories: CookieCategory[];
-  codeInjectionBodyCategories: CookieCategory[];
-};
-
-function codeDraft(settings: TeamSettings): CodeDraft {
-  return {
-    codeInjectionHead: settings.codeInjectionHead ?? "",
-    codeInjectionBody: settings.codeInjectionBody ?? "",
-    codeInjectionHeadCategories: settings.codeInjectionHeadCategories,
-    codeInjectionBodyCategories: settings.codeInjectionBodyCategories,
-  };
-}
-
-function codePatch(saved: CodeDraft, draft: CodeDraft): Partial<CodeDraft> {
-  const patch: Partial<CodeDraft> = {};
-  if (saved.codeInjectionHead !== draft.codeInjectionHead)
-    patch.codeInjectionHead = draft.codeInjectionHead;
-  if (saved.codeInjectionBody !== draft.codeInjectionBody)
-    patch.codeInjectionBody = draft.codeInjectionBody;
-  if (
-    !sameCategories(
-      saved.codeInjectionHeadCategories,
-      draft.codeInjectionHeadCategories,
-    )
-  )
-    patch.codeInjectionHeadCategories = draft.codeInjectionHeadCategories;
-  if (
-    !sameCategories(
-      saved.codeInjectionBodyCategories,
-      draft.codeInjectionBodyCategories,
-    )
-  )
-    patch.codeInjectionBodyCategories = draft.codeInjectionBodyCategories;
-  return patch;
-}
-
-function CategorySelect({
-  id,
-  value,
-  disabled,
-  onChange,
+function SnippetList({
+  snippets,
+  onAdd,
+  onEdit,
+  onDelete,
 }: {
-  id: string;
-  value: CookieCategory[];
-  disabled?: boolean;
-  onChange: (value: CookieCategory[]) => void;
+  snippets: CodeSnippet[];
+  onAdd: () => void;
+  onEdit: (snippet: CodeSnippet) => void;
+  onDelete: (snippet: CodeSnippet) => Promise<void>;
 }) {
-  const selected = codeCategoryOption(value);
-  const option = CODE_CATEGORY_OPTIONS.find((item) => item.value === selected);
+  const full = !canAddSnippet(snippets);
   return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>Cookie category</Label>
-      <Select
-        value={selected ?? "custom"}
-        disabled={disabled}
-        onValueChange={(next) => {
-          const categories = categoriesForOption(next);
-          if (categories) onChange(categories);
-        }}
-      >
-        <SelectTrigger id={id} className="sm:max-w-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {CODE_CATEGORY_OPTIONS.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-          {selected ? null : (
-            <SelectItem value="custom" disabled>
-              {value.map((category) => CATEGORY_LABELS[category]).join(" and ")}
-            </SelectItem>
-          )}
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-muted-foreground">
-        {option?.description ?? "Runs after a visitor accepts all of these categories."}
-      </p>
-    </div>
+    <Card>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold">Code snippets</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Added to every page, in this order. Each waits for its cookie category.
+            </p>
+          </div>
+          <Button type="button" onClick={onAdd} disabled={full}>
+            Add snippet
+          </Button>
+        </div>
+        {full && (
+          <p className="text-sm text-muted-foreground">
+            You can add up to {CODE_SNIPPET_LIMITS.maxSnippets} snippets.
+          </p>
+        )}
+        {snippets.length === 0 ? (
+          <div className="rounded-md border border-dashed p-6 text-center">
+            <p className="text-sm font-medium">No code snippets yet</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Add analytics tags, chat widgets or ad pixels. Each snippet waits for
+              visitors to accept its cookie category before it runs.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y rounded-md border" data-testid="code-snippet-list">
+            {snippets.map((snippet) => (
+              <li
+                key={snippet.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3"
+              >
+                <div className="min-w-0 space-y-1">
+                  <p className="truncate font-medium">{snippet.name}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">
+                      {SNIPPET_LOCATION_LABELS[snippet.location]}
+                    </Badge>
+                    <Badge
+                      variant={snippet.category === "necessary" ? "neutral" : "default"}
+                    >
+                      {CATEGORY_LABELS[snippet.category]}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onEdit(snippet)}
+                  >
+                    Edit
+                  </Button>
+                  <DeleteConfirm
+                    title="Delete snippet?"
+                    description={`“${snippet.name}” will be removed from your public site.`}
+                    onConfirm={() => onDelete(snippet)}
+                    trigger={
+                      <Button type="button" variant="outline" size="sm">
+                        Delete
+                      </Button>
+                    }
+                  />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -131,8 +137,9 @@ export default function CodeInjectionPage() {
     { label: "Website", href: "/website?tab=pages" },
     { label: "Code injection" },
   ]);
-  const [savedCode, setSavedCode] = useState<CodeDraft | null>(null);
-  const [code, setCode] = useState<CodeDraft | null>(null);
+  const [snippets, setSnippets] = useState<CodeSnippet[] | null>(null);
+  const [snippetDraft, setSnippetDraft] = useState<SnippetDraft>(emptySnippetDraft);
+  const [snippetDialogOpen, setSnippetDialogOpen] = useState(false);
   const [savedBanner, setSavedBanner] = useState<CookieBannerDraft | null>(null);
   const [banner, setBanner] = useState<CookieBannerDraft | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,15 +153,13 @@ export default function CodeInjectionPage() {
   const [bannerLocale, setBannerLocale] = useState<string | null>(null);
 
   function apply(settings: TeamSettings) {
-    const nextCode = codeDraft(settings);
     const siteLanguages = {
       defaultLocale: settings.defaultLocale,
       locales: settings.locales.filter((locale) => locale !== settings.defaultLocale),
     };
     const nextBanner = draftFromSettings(settings.cookieConsent, siteLanguages);
     setLanguages(siteLanguages);
-    setSavedCode(nextCode);
-    setCode(nextCode);
+    setSnippets(settings.codeSnippets);
     setSavedBanner(nextBanner);
     setBanner(nextBanner);
   }
@@ -168,16 +173,15 @@ export default function CodeInjectionPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading || !code || !savedCode || !banner || !savedBanner) {
+  if (loading || !snippets || !banner || !savedBanner) {
     return (
       <ScrollablePage>{error ? <Banner>{error}</Banner> : <Loading />}</ScrollablePage>
     );
   }
 
-  const pendingCode = codePatch(savedCode, code);
   const pendingBanner = cookieBannerPatch(savedBanner, banner);
   const policyUrlValid = isValidPolicyUrl(banner.policyUrl);
-  const changed = Object.keys(pendingCode).length > 0 || pendingBanner !== null;
+  const changed = pendingBanner !== null;
   const locale =
     bannerLocale && banner.texts[bannerLocale] ? bannerLocale : banner.defaultLocale;
   const text = banner.texts[locale]!;
@@ -186,135 +190,92 @@ export default function CodeInjectionPage() {
   const isDefaultLanguage = locale === banner.defaultLocale;
   const setText = (change: Partial<typeof text>) =>
     setBanner(withBannerText(banner, locale, (current) => ({ ...current, ...change })));
-  const listed = bannerCategories([
-    { code: code.codeInjectionHead, categories: code.codeInjectionHeadCategories },
-    { code: code.codeInjectionBody, categories: code.codeInjectionBodyCategories },
-  ]);
+  const listed = bannerCategories(snippets);
+  const services = bannerServices(snippets);
+
+  /** Saves the whole snippet list. Keeps the banner form's unsaved edits. */
+  async function saveSnippets(next: Parameters<typeof updateTeamSettings>[0]) {
+    const settings = await updateTeamSettings(next);
+    setSnippets(settings.codeSnippets);
+  }
+
+  function openSnippetDialog(draft: SnippetDraft) {
+    setSnippetDraft(draft);
+    setSnippetDialogOpen(true);
+  }
+
+  async function saveSnippet(draft: SnippetDraft) {
+    await saveSnippets({ codeSnippets: listWithSnippet(snippets!, draft) });
+    setSnippetDialogOpen(false);
+    toast.success(draft.id ? "Snippet saved." : "Snippet added.");
+  }
+
+  async function deleteSnippet(snippet: CodeSnippet) {
+    try {
+      await saveSnippets({ codeSnippets: listWithoutSnippet(snippets!, snippet.id) });
+      toast.success("Snippet deleted.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't delete the snippet.");
+    }
+  }
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || !changed || !policyUrlValid) return;
+    if (saving || !changed || !policyUrlValid || !pendingBanner) return;
     setSaving(true);
     setError(null);
     setSaved(false);
     try {
-      apply(
-        await updateTeamSettings({
-          ...pendingCode,
-          ...(pendingBanner ? { cookieConsent: pendingBanner } : {}),
-        }),
-      );
+      apply(await updateTeamSettings({ cookieConsent: pendingBanner }));
       setSaved(true);
     } catch (err) {
       setError(
-        err instanceof Error
-          ? err.message
-          : "Only the team owner can edit code injection.",
+        err instanceof Error ? err.message : "Only the team owner can edit the banner.",
       );
     } finally {
       setSaving(false);
     }
   }
 
-  const setCategoryText = (
-    id: OptionalCookieCategory,
-    key: "description" | "services",
-    value: string,
-  ) =>
+  const setCategoryDescription = (id: OptionalCookieCategory, description: string) =>
     setBanner(
       withBannerText(banner, locale, (current) => ({
         ...current,
-        categories: {
-          ...current.categories,
-          [id]: { ...current.categories[id], [key]: value },
-        },
+        categories: { ...current.categories, [id]: { description } },
       })),
     );
 
   return (
     <ScrollablePage>
       <div className="max-w-2xl space-y-6">
+        <PageHeader
+          title="Code injection"
+          description="Add third-party code (analytics, chat tools, pixels) to your public site. This is arbitrary script on your own site — only the team owner can edit it, and it never runs in this workspace."
+        />
+
+        <SnippetList
+          snippets={snippets}
+          onAdd={() => openSnippetDialog(emptySnippetDraft())}
+          onEdit={(snippet) => openSnippetDialog(draftFromSnippet(snippet))}
+          onDelete={deleteSnippet}
+        />
+        <CodeSnippetDialog
+          open={snippetDialogOpen}
+          initial={snippetDraft}
+          onOpenChange={setSnippetDialogOpen}
+          onSave={saveSnippet}
+        />
+
         <form className="space-y-6" onSubmit={(event) => void save(event)}>
-          <PageHeader
-            title="Code injection"
-            description="Add third-party scripts (analytics, chat tools, pixels) to your public site. This is arbitrary script on your own site — only the team owner can edit it, and it never runs in this workspace."
-          />
-
           {error && <Banner>{error}</Banner>}
-          {saved && !changed && (
-            <Banner variant="success">Code injection saved.</Banner>
-          )}
-
-          <Card>
-            <CardContent className="space-y-6">
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="code-head">Head</Label>
-                  <Textarea
-                    id="code-head"
-                    value={code.codeInjectionHead}
-                    onChange={(e) =>
-                      setCode({ ...code, codeInjectionHead: e.target.value })
-                    }
-                    disabled={saving}
-                    rows={6}
-                    placeholder="<script>...</script>"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <CategorySelect
-                  id="code-head-category"
-                  value={code.codeInjectionHeadCategories}
-                  disabled={saving}
-                  onChange={(categories) =>
-                    setCode({ ...code, codeInjectionHeadCategories: categories })
-                  }
-                />
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="code-body">Body</Label>
-                  <Textarea
-                    id="code-body"
-                    value={code.codeInjectionBody}
-                    onChange={(e) =>
-                      setCode({ ...code, codeInjectionBody: e.target.value })
-                    }
-                    disabled={saving}
-                    rows={6}
-                    placeholder="<script>...</script>"
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <CategorySelect
-                  id="code-body-category"
-                  value={code.codeInjectionBodyCategories}
-                  disabled={saving}
-                  onChange={(categories) =>
-                    setCode({ ...code, codeInjectionBodyCategories: categories })
-                  }
-                />
-              </div>
-
-              <p className="text-sm text-muted-foreground">
-                Mixed code? Give a snippet its own category with{" "}
-                <code className="font-mono text-xs">
-                  {'<script type="text/plain" data-category="analytics">'}
-                </code>
-                {
-                  ". Tagged snippets wait for their own category instead of the field’s."
-                }
-              </p>
-            </CardContent>
-          </Card>
+          {saved && !changed && <Banner variant="success">Cookie banner saved.</Banner>}
 
           <Card>
             <CardContent className="space-y-6">
               <div>
                 <h2 className="text-base font-semibold">Cookie banner</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Asks visitors before the code above runs. It shows only when your code
+                  Asks visitors before your snippets run. It shows only when a snippet
                   needs consent, and a Cookie settings link is added to your footer.
                 </p>
               </div>
@@ -425,8 +386,8 @@ export default function CodeInjectionPage() {
                   <p className="text-sm font-medium">Categories</p>
                   <p className="text-sm text-muted-foreground">
                     {listed.length > 0
-                      ? "What visitors read about each category your code uses."
-                      : "Your code doesn't use any category that needs consent yet, so no banner shows."}
+                      ? "What visitors read about each category your snippets use."
+                      : "None of your snippets needs consent yet, so no banner shows."}
                   </p>
                 </div>
                 {listed.map((id) => (
@@ -448,26 +409,18 @@ export default function CodeInjectionPage() {
                         }
                         maxLength={1000}
                         disabled={saving}
-                        onChange={(e) =>
-                          setCategoryText(id, "description", e.target.value)
-                        }
+                        onChange={(e) => setCategoryDescription(id, e.target.value)}
                       />
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor={`cookie-category-${id}-services`}>
-                        Services used
-                      </Label>
-                      <Input
-                        id={`cookie-category-${id}-services`}
-                        value={text.categories[id].services}
-                        placeholder="For example: Google Analytics, Meta Pixel"
-                        maxLength={500}
-                        disabled={saving}
-                        onChange={(e) =>
-                          setCategoryText(id, "services", e.target.value)
-                        }
-                      />
-                    </div>
+                    {services[id] && (
+                      <p
+                        className="text-sm text-muted-foreground"
+                        data-testid={`cookie-category-${id}-services`}
+                      >
+                        Services used: {services[id]}{" "}
+                        <span className="text-xs">(from your snippets)</span>
+                      </p>
+                    )}
                   </fieldset>
                 ))}
               </div>
@@ -475,7 +428,7 @@ export default function CodeInjectionPage() {
           </Card>
 
           <Button type="submit" disabled={saving || !changed || !policyUrlValid}>
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : "Save banner"}
           </Button>
         </form>
         {savedBanner.enabled && <ConsentLookup />}

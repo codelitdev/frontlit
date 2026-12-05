@@ -240,7 +240,11 @@ describe("authorization integration", () => {
           },
           team.teamId,
         ),
-        body: JSON.stringify({ codeInjectionHead: "<script>" }),
+        body: JSON.stringify({
+          codeSnippets: [
+            { name: "X", code: "<script>", location: "head", category: "necessary" },
+          ],
+        }),
       });
       expect(injection.status).toBe(403);
       await expect(injection.json()).resolves.toMatchObject({

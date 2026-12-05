@@ -156,7 +156,11 @@ describe("ConsentProvider", () => {
           <b>Form</b>
         </ConsentGate>
         <Probe />
-        <InjectedCode head="<script>x()</script>" />
+        <InjectedCode
+          snippets={[
+            { code: "<script>x()</script>", location: "head", category: "analytics" },
+          ]}
+        />
       </>
     );
     const managed = renderToStaticMarkup(

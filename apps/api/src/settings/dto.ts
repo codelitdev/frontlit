@@ -1,6 +1,7 @@
 import type { teamSettings } from "../db/schema";
 import { omitInternal, serializeDates } from "../utils/public";
-import { cookieConsentSettingsDto, normalizeCodeCategories } from "./cookie-consent";
+import { codeSnippetsDto } from "./code-snippets";
+import { cookieConsentSettingsDto } from "./cookie-consent";
 
 type TeamSettingsRow = typeof teamSettings.$inferSelect;
 
@@ -22,12 +23,7 @@ export function toTeamSettingsDto(row: TeamSettingsRow) {
   );
   return serializeDates({
     ...rest,
-    codeInjectionHeadCategories: normalizeCodeCategories(
-      row.codeInjectionHeadCategories,
-    ),
-    codeInjectionBodyCategories: normalizeCodeCategories(
-      row.codeInjectionBodyCategories,
-    ),
+    codeSnippets: codeSnippetsDto(row.codeSnippets),
     cookieConsent: cookieConsentSettingsDto(row),
   });
 }

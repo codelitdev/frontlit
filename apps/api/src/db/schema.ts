@@ -750,7 +750,7 @@ export const integrations = pgTable(
 );
 
 // ---------------------------------------------------------------------------
-// Team settings (branding + code injection). One row per team, lazily
+// Team settings (branding + code snippets). One row per team, lazily
 // created on first read — mirrors chatbotSettings.
 // ---------------------------------------------------------------------------
 
@@ -762,13 +762,21 @@ type OptionalCookieCategoryRow = Exclude<CookieCategoryRow, "necessary">;
 export type StoredCookieBannerText = {
   title?: string;
   description?: string;
-  categories?: Partial<
-    Record<OptionalCookieCategoryRow, { description?: string; services?: string }>
-  >;
+  categories?: Partial<Record<OptionalCookieCategoryRow, { description?: string }>>;
 };
 
 /** The default language's text plus the one privacy policy link. */
 export type StoredCookieBanner = StoredCookieBannerText & { policyUrl?: string };
+
+/** One piece of custom code on the public site (`CodeSnippet` in the
+ * contract and in `@frontlit/page-builder/consent`). */
+export type StoredCodeSnippet = {
+  id: string;
+  name: string;
+  code: string;
+  location: "head" | "body";
+  category: CookieCategoryRow;
+};
 
 export const teamSettings = pgTable("team_settings", {
   id: text("id").primaryKey().$defaultFn(genId),
@@ -782,18 +790,12 @@ export const teamSettings = pgTable("team_settings", {
   /** One theme for the entire public FrontLit site. System themes use their
    * logical id; custom themes use their public `thm_*` id. */
   themeId: text("theme_id"),
-  codeInjectionHead: text("code_injection_head"),
-  codeInjectionBody: text("code_injection_body"),
-  /** Cookie consent categories each field's untagged code waits for
-   * (docs/cookie-consent.md §8.1). */
-  codeInjectionHeadCategories: jsonb("code_injection_head_categories")
-    .$type<CookieCategoryRow[]>()
+  /** Custom code on the public site, in injection order. Each snippet's
+   * untagged code waits for its cookie category (docs/cookie-consent.md §8.1). */
+  codeSnippets: jsonb("code_snippets")
+    .$type<StoredCodeSnippet[]>()
     .notNull()
-    .default(["analytics", "marketing"]),
-  codeInjectionBodyCategories: jsonb("code_injection_body_categories")
-    .$type<CookieCategoryRow[]>()
-    .notNull()
-    .default(["analytics", "marketing"]),
+    .default([]),
   /** Ask visitors before code that needs consent runs. */
   cookieConsentEnabled: boolean("cookie_consent_enabled").notNull().default(true),
   /** The owner's banner text in the default language, and the policy link;

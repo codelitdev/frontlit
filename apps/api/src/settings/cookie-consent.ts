@@ -1,9 +1,7 @@
 import {
   canonicalDocsLocale,
-  COOKIE_CATEGORIES,
   type CookieBannerLanguage,
   type CookieBannerText,
-  type CookieCategory,
   type CookieConsentSettings,
   type CookieConsentSnapshot,
   OPTIONAL_COOKIE_CATEGORIES,
@@ -12,21 +10,29 @@ import {
   type UpdateCookieBannerText,
   type UpdateCookieConsentSettings,
 } from "@frontlit/api-contract";
-import { categoriesInUse } from "@frontlit/page-builder/consent/core";
+import {
+  categoriesInUse,
+  servicesByCategory,
+} from "@frontlit/page-builder/consent/core";
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   cookieConsentRevisions,
+  type StoredCodeSnippet,
   type StoredCookieBanner,
   type StoredCookieBannerText,
   teamSettings,
 } from "../db/schema";
-import { type DbExecutor, supportsRowLocks } from "../db/transaction";
+import {
+  type DbExecutor,
+  supportsRowLocks,
+  withDbTransaction,
+} from "../db/transaction";
 
 /**
  * The public site's cookie banner (docs/cookie-consent.md §10): the
- * categories each code injection field waits for, the banner text in every
- * site language, and a revision the server bumps whenever what the banner
+ * categories and services the code snippets need consent for, the banner
+ * text in every site language, and a revision the server bumps whenever what the banner
  * shows changes, so visitors are asked again. Each revision's wording is
  * kept in `cookie_consent_revisions`, which consent log entries point at
  * (cookie-consent-log.ts).
@@ -34,16 +40,12 @@ import { type DbExecutor, supportsRowLocks } from "../db/transaction";
 
 /** The banner links the site's privacy policy page when the owner sets no link. */
 export const DEFAULT_COOKIE_POLICY_URL = "/privacy";
-export const DEFAULT_CODE_CATEGORIES: CookieCategory[] = ["analytics", "marketing"];
 
 /** The cookie consent columns of a `team_settings` row, with the site languages. */
 export type CookieConsentState = {
   defaultLocale: string;
   locales: string[];
-  codeInjectionHead: string | null;
-  codeInjectionBody: string | null;
-  codeInjectionHeadCategories: CookieCategory[];
-  codeInjectionBodyCategories: CookieCategory[];
+  codeSnippets: StoredCodeSnippet[];
   cookieConsentEnabled: boolean;
   cookieBanner: StoredCookieBanner;
   cookieBannerLocalized: Record<string, StoredCookieBannerText>;
@@ -55,35 +57,12 @@ export class CookieConsentSettingsError extends Error {
   readonly code = "INVALID_COOKIE_BANNER_LOCALE";
 }
 
-/**
- * A field's categories in a canonical form: de-duplicated, in banner order,
- * and without `necessary` next to optional ones (a list means all of them
- * must be accepted, and `necessary` always is).
- */
-export function normalizeCodeCategories(
-  categories: readonly CookieCategory[] | null | undefined,
-): CookieCategory[] {
-  const list = COOKIE_CATEGORIES.filter((id) => categories?.includes(id));
-  const optional = list.filter((id) => id !== "necessary");
-  if (optional.length > 0) return optional;
-  return list.length > 0 ? list : [...DEFAULT_CODE_CATEGORIES];
-}
-
 /** The optional categories the banner lists, by the rules the site's
  * `InjectedCode` gates with (from the shared consent package). */
 export function stateCategoriesInUse(
-  state: CookieConsentState,
+  state: Pick<CookieConsentState, "codeSnippets">,
 ): OptionalCookieCategory[] {
-  return categoriesInUse([
-    {
-      html: state.codeInjectionHead,
-      category: normalizeCodeCategories(state.codeInjectionHeadCategories),
-    },
-    {
-      html: state.codeInjectionBody,
-      category: normalizeCodeCategories(state.codeInjectionBodyCategories),
-    },
-  ]);
+  return categoriesInUse(state.codeSnippets ?? []);
 }
 
 /** The site's languages, default first. Removed languages are not listed,
@@ -113,6 +92,9 @@ export function bannerLanguage(
   state: CookieConsentState,
   locale: string,
   inUse: readonly OptionalCookieCategory[] = stateCategoriesInUse(state),
+  services: Partial<Record<OptionalCookieCategory, string>> = servicesByCategory(
+    state.codeSnippets ?? [],
+  ),
 ): CookieBannerLanguage {
   const text = storedText(state, locale);
   return {
@@ -122,7 +104,8 @@ export function bannerLanguage(
     categories: inUse.map((id) => ({
       id,
       description: text.categories?.[id]?.description ?? null,
-      services: text.categories?.[id]?.services ?? null,
+      // Snippet names, the same in every language.
+      services: services[id] ?? null,
     })),
   };
 }
@@ -133,12 +116,13 @@ export function cookieConsentSnapshot(
   state: CookieConsentState,
 ): CookieConsentSnapshot {
   const inUse = stateCategoriesInUse(state);
+  const services = servicesByCategory(state.codeSnippets ?? []);
   return {
     defaultLocale: state.defaultLocale || "en",
     policyUrl: state.cookieBanner?.policyUrl ?? null,
     categories: inUse,
     languages: bannerLocales(state).map((locale) =>
-      bannerLanguage(state, locale, inUse),
+      bannerLanguage(state, locale, inUse, services),
     ),
   };
 }
@@ -165,9 +149,10 @@ export function sameCookieConsentSnapshot(
 
 /**
  * The revision the banner should be at: a new one when there is something
- * to gate and the snapshot differs from the current revision's. Editing code
- * within the same categories, or turning the banner on or off, changes
- * nothing it shows, so the revision stays. Pure, for tests;
+ * to gate and the snapshot differs from the current revision's. Editing a
+ * snippet's code within the same categories and name, reordering snippets
+ * of one category, or turning the banner on or off, changes nothing it
+ * shows, so the revision stays. Pure, for tests;
  * `refreshCookieConsentRevision` applies it.
  */
 export function nextCookieConsentRevision(input: {
@@ -185,10 +170,7 @@ export function nextCookieConsentRevision(input: {
 const stateColumns = {
   defaultLocale: teamSettings.defaultLocale,
   locales: teamSettings.locales,
-  codeInjectionHead: teamSettings.codeInjectionHead,
-  codeInjectionBody: teamSettings.codeInjectionBody,
-  codeInjectionHeadCategories: teamSettings.codeInjectionHeadCategories,
-  codeInjectionBodyCategories: teamSettings.codeInjectionBodyCategories,
+  codeSnippets: teamSettings.codeSnippets,
   cookieConsentEnabled: teamSettings.cookieConsentEnabled,
   cookieBanner: teamSettings.cookieBanner,
   cookieBannerLocalized: teamSettings.cookieBannerLocalized,
@@ -198,8 +180,8 @@ const stateColumns = {
 /**
  * Bumps the team's banner revision when what the banner shows changed, and
  * keeps the new revision's snapshot. Call it after (or inside the
- * transaction of) any change to the code, its categories, the banner or the
- * site languages.
+ * transaction of) any change to the code snippets, the banner or the site
+ * languages.
  */
 export async function refreshCookieConsentRevision(
   teamId: string,
@@ -243,6 +225,30 @@ export async function refreshCookieConsentRevision(
   return next;
 }
 
+/**
+ * The state with a first revision when its snippets need consent but no
+ * revision was ever recorded: a site whose code came from before the banner
+ * (migration 0027) until its owner next saves. Without one, visitors'
+ * decisions couldn't be logged. Runs once per such team; a failure (say, a
+ * concurrent first read) leaves the state as it was.
+ */
+export async function withInitialCookieConsentRevision<T extends CookieConsentState>(
+  teamId: string,
+  state: T,
+): Promise<T> {
+  if (state.cookieConsentRevision > 0 || stateCategoriesInUse(state).length === 0) {
+    return state;
+  }
+  try {
+    const revision = await withDbTransaction((tx) =>
+      refreshCookieConsentRevision(teamId, tx),
+    );
+    return { ...state, cookieConsentRevision: revision };
+  } catch {
+    return state;
+  }
+}
+
 const blankToNull = (value: string | null | undefined) =>
   value === undefined ? undefined : value?.trim() ? value.trim() : null;
 
@@ -265,13 +271,11 @@ function applyTextPatch<T extends StoredCookieBannerText>(
   for (const id of OPTIONAL_COOKIE_CATEGORIES) {
     const categoryPatch = patch?.categories?.[id];
     if (!categoryPatch) continue;
-    const current = { ...(next.categories?.[id] ?? {}) };
-    for (const key of ["description", "services"] as const) {
-      const value = blankToNull(categoryPatch[key]);
-      if (value === undefined) continue;
-      if (value === null) delete current[key];
-      else current[key] = value;
-    }
+    const before = next.categories?.[id]?.description;
+    const current: { description?: string } = before ? { description: before } : {};
+    const value = blankToNull(categoryPatch.description);
+    if (value === null) delete current.description;
+    else if (value !== undefined) current.description = value;
     if (Object.keys(current).length > 0) next.categories![id] = current;
     else delete next.categories![id];
   }
@@ -326,7 +330,6 @@ export function applyLocalizedBannerPatch(
 function ownerText(text: StoredCookieBannerText | undefined): CookieBannerText {
   const category = (id: OptionalCookieCategory) => ({
     description: text?.categories?.[id]?.description ?? null,
-    services: text?.categories?.[id]?.services ?? null,
   });
   return {
     title: text?.title ?? null,

@@ -29,12 +29,19 @@ export {
 } from "./cookie";
 export type { ElementLike, FieldCategory, Gate } from "./markup";
 export {
-  categoriesInUse,
   gateFor,
   isCrossOrigin,
   prepareForActivation,
+  scanMarkup,
   shouldActivate,
 } from "./markup";
+export type { CodeSnippet, SnippetLocation } from "./snippets";
+export {
+  CODE_SNIPPET_LIMITS,
+  categoriesInUse,
+  SNIPPET_LOCATIONS,
+  servicesByCategory,
+} from "./snippets";
 export type {
   ConsentConfig,
   ConsentEnvironment,

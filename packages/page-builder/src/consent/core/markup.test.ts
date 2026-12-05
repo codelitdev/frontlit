@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Category } from "./categories";
 import {
-  categoriesInUse,
   type Gate,
   gateFor,
   isCrossOrigin,
@@ -233,73 +232,5 @@ describe("shouldActivate", () => {
     expect(shouldActivate(gate, consent(false, []))).toBe(false);
     expect(shouldActivate(gate, consent(true, []))).toBe(true);
     expect(shouldActivate(gate, consent(true, ["analytics"]))).toBe(false);
-  });
-});
-
-describe("categoriesInUse", () => {
-  it("collects field categories and data-category attributes", () => {
-    expect(
-      categoriesInUse([
-        {
-          html: '<script src="https://www.googletagmanager.com/gtag/js"></script>',
-          category: "analytics",
-        },
-        {
-          html: `<style>a{}</style><script type="text/plain" data-category='ads'>x</script><img data-category=functional data-src="p.gif">`,
-          category: "necessary",
-        },
-      ]),
-    ).toEqual(["preferences", "analytics", "marketing"]);
-  });
-
-  it("ignores empty fields, necessary code and fields with nothing to gate", () => {
-    expect(
-      categoriesInUse([
-        { html: "  ", category: "marketing" },
-        { html: null, category: "analytics" },
-        { html: "<script>x()</script>", category: "necessary" },
-        {
-          html: "<style>body{}</style><meta name=a content=b>",
-          category: ["analytics", "marketing"],
-        },
-        { html: '<script data-category="!essential"></script>', category: "necessary" },
-      ]),
-    ).toEqual([]);
-  });
-
-  it("adds both categories of 'Analytics and marketing'", () => {
-    expect(
-      categoriesInUse([{ html: "<iframe src=x></iframe>", category: both }]),
-    ).toEqual(["analytics", "marketing"]);
-  });
-
-  it("ignores comments and script bodies, and same-origin links", () => {
-    expect(
-      categoriesInUse([
-        {
-          html: `<!-- <script src="x"></script> --><link rel="stylesheet" href="/site.css">`,
-          category: "analytics",
-        },
-        {
-          html: `<script type="text/plain" data-category="marketing">document.write("<img src=p>")</script>`,
-          category: "analytics",
-        },
-      ]),
-    ).toEqual(["marketing"]);
-  });
-
-  it("counts a cross-origin link and an image nested in a container", () => {
-    expect(
-      categoriesInUse([
-        {
-          html: '<link rel="stylesheet" href="//fonts.example.com/a.css">',
-          category: "preferences",
-        },
-        {
-          html: '<div><img src="https://px.example.com/p.gif"></div>',
-          category: "marketing",
-        },
-      ]),
-    ).toEqual(["preferences", "marketing"]);
   });
 });

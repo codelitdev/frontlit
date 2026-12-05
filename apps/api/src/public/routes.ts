@@ -72,10 +72,11 @@ import {
   resolveHost,
 } from "../domains/queries";
 import { getTeamSettings } from "../settings/queries";
+import { codeSnippetsDto } from "../settings/code-snippets";
 import {
   DEFAULT_COOKIE_POLICY_URL,
-  normalizeCodeCategories,
   publicCookieConsent,
+  withInitialCookieConsentRevision,
 } from "../settings/cookie-consent";
 import {
   COOKIE_CONSENT_RATE_LIMIT,
@@ -377,19 +378,12 @@ const impl = s.router(contract.public, {
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
       const [settings, domains] = await Promise.all([
-        getTeamSettings(team.id),
+        getTeamSettings(team.id).then((row) =>
+          withInitialCookieConsentRevision(team.id, row),
+        ),
         getDomainSettings(team.id),
       ]);
-      const {
-        title,
-        subtitle,
-        logo,
-        codeInjectionHead,
-        codeInjectionBody,
-        themeId,
-        defaultLocale,
-        locales,
-      } = settings;
+      const { title, subtitle, logo, themeId, defaultLocale, locales } = settings;
       const savedTheme = themeId?.startsWith("thm_")
         ? await getThemeByThemeId(themeId)
         : null;
@@ -409,14 +403,7 @@ const impl = s.router(contract.public, {
           logo: logo as Record<string, unknown> | null,
           themeId,
           theme,
-          codeInjectionHead,
-          codeInjectionBody,
-          codeInjectionHeadCategories: normalizeCodeCategories(
-            settings.codeInjectionHeadCategories,
-          ),
-          codeInjectionBodyCategories: normalizeCodeCategories(
-            settings.codeInjectionBodyCategories,
-          ),
+          codeSnippets: codeSnippetsDto(settings.codeSnippets),
           cookieConsent: publicCookieConsent(settings, {
             privacyPagePublished: Boolean(
               release?.pages.some(

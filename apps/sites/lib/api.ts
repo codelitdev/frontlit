@@ -4,7 +4,7 @@ import {
   contract,
   type ApiOperationSlice,
   type ApiReferenceInfo,
-  type CookieCategory,
+  type CodeSnippet,
   type PublicCookieConsent,
 } from "@frontlit/api-contract";
 import type { TextEditorContent } from "@frontlit/text-editor";
@@ -93,11 +93,8 @@ export interface PublicSettings {
   logo: Record<string, unknown> | null;
   themeId: string | null;
   theme: Record<string, unknown> | null;
-  codeInjectionHead: string | null;
-  codeInjectionBody: string | null;
-  /** Cookie consent categories each field's code waits for. */
-  codeInjectionHeadCategories?: CookieCategory[];
-  codeInjectionBodyCategories?: CookieCategory[];
+  /** Custom code, in injection order; each waits for its cookie category. */
+  codeSnippets?: CodeSnippet[];
   /** The cookie banner; no categories means none. */
   cookieConsent?: PublicCookieConsent;
   redirects?: { from: string; to: string; permanent?: boolean }[];

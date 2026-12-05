@@ -6,7 +6,7 @@ import { resolveSiteTheme } from "@/lib/site-theme";
 import { ChatLoader } from "@/components/chat-loader";
 import { WebVitalsBeacon } from "@/components/web-vitals-beacon";
 
-/** The public site: the team's code injection behind its cookie banner,
+/** The public site: the team's code snippets behind its cookie banner,
  * and the chat widget loader.
  * The chat iframe lives on the embed host (app/embed), outside every team
  * site (docs/embedded-support.md §6.3). */
@@ -28,10 +28,7 @@ export default async function SiteLayout({
       <SiteConsent
         teamId={teamId}
         publicApiBaseUrl={API_PUBLIC_URL}
-        head={settings?.codeInjectionHead}
-        body={settings?.codeInjectionBody}
-        headCategories={settings?.codeInjectionHeadCategories}
-        bodyCategories={settings?.codeInjectionBodyCategories}
+        snippets={settings?.codeSnippets}
         cookieConsent={settings?.cookieConsent}
         defaultLocale={settings?.defaultLocale}
         locales={settings?.locales}

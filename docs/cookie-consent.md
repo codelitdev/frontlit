@@ -130,18 +130,21 @@ Reference points:
    applies, and the library renders its own DOM and CSS. We mirror its
    markup, cookie shape, API names and defaults, so behaviour matches what
    people know.
-2. **Untagged code is gated by a default category.** CookieConsent only
+2. **Untagged code is gated by its snippet's category.** CookieConsent only
    blocks scripts already marked `type="text/plain"`, and owners paste
-   vendor snippets unmodified. Wix solves this with a category per snippet;
-   we do the same for each code injection field (§8.1). Tagged markup
-   overrides it.
-3. **Default category is gated, not Essential.** Wix defaults custom code to
-   Essential, which runs it before consent. We default to "Analytics and
-   marketing" so a site is compliant unless the owner says otherwise
-   (privacy by default). Open decision 4.
+   vendor snippets unmodified. Wix solves this with a category per snippet,
+   and so do we: custom code is a list of named snippets, each with a
+   location and one category (§10.1). Tagged markup overrides it.
+3. **No default category.** Wix defaults custom code to Essential, which
+   runs it before consent. FrontLit makes the owner pick a category for
+   every snippet, with no preselection, and warns that tracking code must
+   not be Necessary. Code migrated from the old Head/Body fields became
+   Marketing snippets, the most restrictive choice (Wix's advice when a
+   snippet's purpose is unclear). Open decision 4.
 4. **`revision` is bumped automatically.** In CookieConsent the developer
    bumps it by hand. Our owners won't know to, so the server increments it
-   whenever the banner's categories, text, services or policy link change.
+   whenever the banner's categories, services (snippet names), text or
+   policy link change.
 5. **Category aliases in `data-category`.** Snippets from other tools use
    other names. We accept `essential` → necessary, `functional` and
    `functionality` → preferences, `statistics` → analytics, `advertising`,
@@ -222,9 +225,11 @@ not a separate package:
 ### 7.2 Categories
 
 Fixed IDs: `necessary`, `preferences`, `analytics`, `marketing` (§3).
-Owners can edit descriptions and the "Services used" line, not the IDs.
-The banner lists only the categories **in use**, computed from each code
-field's category and any `data-category` attributes.
+Owners can edit descriptions, not the IDs. The banner lists only the
+categories **in use**, computed from each snippet's category and any
+`data-category` attributes (`categoriesInUse(snippets)`). Its "Services
+used" line under each category is the names of the snippets that wait for
+it (`servicesByCategory(snippets)`), so it can't go stale.
 
 Our own theme and sidebar storage is set only after the user acts, so we
 treat it as user-requested and exempt **(judgement)**. **Preferences**
@@ -276,7 +281,7 @@ useConsent(): {
   showPreferences(): void;
 };
 <ConsentGate category="marketing" fallback={<Placeholder />}>…</ConsentGate>
-<InjectedCode head={html} body={html} category="analytics" />
+<InjectedCode snippets={snippets} />  // CodeSnippet: { id, name, code, location: "head" | "body", category }
 
 // Outside React
 showPreferences(): void;
@@ -284,7 +289,9 @@ showPreferences(): void;
 // Core (no React)
 parseConsentCookie(value: string): ConsentCookie | null;
 serializeConsentCookie(c: ConsentCookie): string;
-categoriesInUse(fields: Array<{ html: string; category: Category }>): OptionalCategory[];
+categoriesInUse(snippets: CodeSnippet[]): OptionalCategory[];
+servicesByCategory(snippets: CodeSnippet[]): Partial<Record<OptionalCategory, string>>;
+CODE_SNIPPET_LIMITS; // { maxSnippets: 30, maxNameLength: 100, maxCodeLength: 16384 }
 consentModeState(accepted: Category[]): GoogleConsentState;
 ```
 
@@ -300,21 +307,23 @@ consentModeState(accepted: Category[]): GoogleConsentState;
 
 ### 7.4 `InjectedCode` (replaces both apps' `CodeInjector`)
 
-- Keeps today's behaviour: it parses the HTML, recreates `<script>` nodes so
-  they execute, marks injected nodes, and doesn't re-inject unchanged code.
+- Keeps today's behaviour: it parses each snippet's HTML into `<head>` or
+  `<body>`, in list order, recreates `<script>` nodes so they execute, marks
+  injected nodes, and doesn't re-inject unchanged snippets. A snippet whose
+  code, location or category changes is removed and added again.
 - **Tagged markup** (convention): `type="text/plain"` plus `data-category`
   is activated when that category is accepted. Activation restores
   `data-type` (default `text/javascript`) and moves `data-src` to `src`.
   `data-category="!analytics"` runs when the category is off. `data-src` on
   `iframe` and `img` is handled the same way.
-- **Untagged markup** takes the field's `category` (deviation 2):
+- **Untagged markup** takes the snippet's `category` (deviation 2):
   - inline `<style>` and `<meta>` are never gated;
   - `<script>`, `<iframe>`, `<img>`, `<noscript>`, `<object>`, `<embed>` and
     `<link>` to another origin wait for the category.
   - External `<link>` is gated because loading it sends the visitor's IP to
     a third party, as in the German Google Fonts ruling **(judgement)**.
-- `category="necessary"` means the owner says the code is strictly
-  necessary: it runs at once and adds no banner category.
+- A `necessary` snippet is one the owner says is strictly necessary: it
+  runs at once and adds no banner category.
 - Accepting a category during the visit activates its nodes without a
   reload. Each node activates at most once, as in CookieConsent.
 
@@ -461,9 +470,42 @@ injection and GDPR pages. Screenshots of the banner and dialog.
 ## 10. FrontLit sites integration
 
 - Swap `apps/sites/components/code-injector.tsx` for `InjectedCode` inside
-  `ConsentProvider` in `app/sites/[teamId]/(site)/layout.tsx`.
-- Add the same settings (§8.1) to FrontLit's admin and the settings API
-  and MCP tools.
+  `ConsentProvider` in `app/sites/[teamId]/(site)/layout.tsx`. The site
+  builds the banner's categories and services from the snippets with
+  `categoriesInUse` and `servicesByCategory`.
+
+### 10.1 Code snippets
+
+FrontLit's custom code works like Wix's "Custom code": a list of snippets
+instead of fixed Head and Body fields.
+
+- Team settings hold `codeSnippets: CodeSnippet[]` (`team_settings.code_snippets`
+  jsonb), each `{ id, name, code, location: "head" | "body", category }`.
+  List order is injection order.
+- **Admin** (Website › Code injection): a Code snippets list (name, a Head
+  or Body badge, the category, Edit and Delete with confirmation) and an
+  **Add snippet** dialog: Name (required), Code (required), Location
+  (Head by default) and Cookie category (required, no preselection, one
+  line per option; tracking code must not be Necessary). An Advanced hint
+  explains `type="text/plain" data-category` for mixing categories in one
+  snippet. Saving the dialog or deleting saves the whole list at once.
+- **API and MCP**: `codeSnippets` on `GET/PATCH /settings`,
+  `get_team_settings` and `update_team_settings`. An update replaces the
+  whole list. Limits: 30 snippets; a name of 1–100 characters (trimmed);
+  code that isn't blank, up to 16,384 characters; a location; one of the
+  four categories. A snippet sent without an `id` gets a new `snip_…` id,
+  and a repeated id is replaced by a new one. Changing snippets needs the
+  team owner (session auth only), like the cookie banner.
+- The public settings carry `codeSnippets` for the site.
+- **Migration** `0027_cookie_consent` converts each team's non-blank
+  `code_injection_head` and `code_injection_body` into snippets named
+  "Head code" and "Body code", in their location, category Marketing, then
+  drops the two columns. Such a site gets its first banner revision on the
+  first public settings read after the migration, so visitors' decisions
+  can be logged before the owner saves anything.
+
+### 10.2 Banner text and languages
+
 - **Language.** The banner follows the language of the page being
   rendered: a `/<locale>/…` page in that translation language, any other
   page in the site's default language. The `(site)` layout sits above both
@@ -472,8 +514,8 @@ injection and GDPR pages. Screenshots of the banner and dialog.
   - Built-in labels (banner, dialog, footer link) exist for en, fr, de, es,
     pt-BR, ja and zh-CN, next to the docs strings, with English as the
     fallback.
-  - The owner's title, description and per-category description and
-    services are per language: `cookieConsent` holds the default
+  - The owner's title, description and per-category descriptions are per
+    language: `cookieConsent` holds the default
     language's text and `cookieConsent.localized[locale]` each
     translation's, modelled on the localized header and footer (`null`
     clears a language). A language without its own text, or a field left
@@ -484,9 +526,10 @@ injection and GDPR pages. Screenshots of the banner and dialog.
     categories, policyUrl, languages: [{ locale, title, description,
     categories: [{ id, description, services }] }] }`, default language
     first.
+  - Services are the snippet names, the same in every language.
   - One `revision` per site. Any change to what the banner shows in any
-    language (text, categories, policy link, or the site's languages)
-    bumps it and stores the new snapshot in `cookie_consent_revisions`.
+    language (text, categories, services, policy link, or the site's
+    languages) bumps it and stores the new snapshot in `cookie_consent_revisions`.
   - The admin's code injection screen has a banner-language switcher when
     the site has translation languages.
 - **Consent log** (ported from CourseLit, §8.3, without learner linking):

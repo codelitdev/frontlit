@@ -106,7 +106,12 @@ describe("the consent log", () => {
   beforeEach(async () => {
     teamId = (await seedTeam(db)).team.id;
     await updateSiteLanguages(teamId, { locales: ["fr"] });
-    await updateTeamSettings(teamId, { codeInjectionHead: GA });
+    await updateTeamSettings(teamId, {
+      codeSnippets: [
+        { name: "Google Analytics", code: GA, location: "head", category: "analytics" },
+        { name: "Ads", code: GA, location: "body", category: "marketing" },
+      ],
+    });
   });
 
   const record = (body: Record<string, unknown>, extra: Record<string, unknown> = {}) =>

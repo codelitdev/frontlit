@@ -4,13 +4,13 @@ import { invalidateSiteCache, siteTags } from "../services/site-cache";
 import { genId } from "../db/id";
 import { canonicalizeSettings } from "@frontlit/page-builder/schema";
 import type {
-  CookieCategory,
+  CodeSnippetInput,
   UpdateCookieConsentSettings,
 } from "@frontlit/api-contract";
+import { normalizeCodeSnippets } from "./code-snippets";
 import {
   applyCookieBannerPatch,
   applyLocalizedBannerPatch,
-  normalizeCodeCategories,
   refreshCookieConsentRevision,
 } from "./cookie-consent";
 import { withDbTransaction } from "../db/transaction";
@@ -123,32 +123,21 @@ export async function updateTeamSettings(
     subtitle: string | null;
     logo: Record<string, unknown> | null;
     themeId: string | null;
-    codeInjectionHead: string | null;
-    codeInjectionBody: string | null;
-    codeInjectionHeadCategories: CookieCategory[];
-    codeInjectionBodyCategories: CookieCategory[];
+    /** Replaces the whole list (validated by `codeSnippetsInputSchema`). */
+    codeSnippets: CodeSnippetInput[];
     cookieConsent: UpdateCookieConsentSettings;
   }>,
 ) {
   await validateSiteThemeReference(teamId, patch.themeId);
   const existing = await getTeamSettings(teamId);
-  const { cookieConsent, ...fields } = patch;
+  const { cookieConsent, codeSnippets, ...fields } = patch;
   let values: Partial<typeof teamSettings.$inferInsert> = { ...fields };
   if (fields.title !== undefined && !fields.title?.trim()) {
     // A cleared title falls back to the team name, same as a new site.
     const team = await db.query.teams.findFirst({ where: eq(teams.id, teamId) });
     values = { ...values, title: team?.name ?? null };
   }
-  if (fields.codeInjectionHeadCategories) {
-    values.codeInjectionHeadCategories = normalizeCodeCategories(
-      fields.codeInjectionHeadCategories,
-    );
-  }
-  if (fields.codeInjectionBodyCategories) {
-    values.codeInjectionBodyCategories = normalizeCodeCategories(
-      fields.codeInjectionBodyCategories,
-    );
-  }
+  if (codeSnippets) values.codeSnippets = normalizeCodeSnippets(codeSnippets);
   if (cookieConsent) {
     values.cookieBanner = applyCookieBannerPatch(existing.cookieBanner, cookieConsent);
     if (cookieConsent.localized) {
@@ -168,8 +157,8 @@ export async function updateTeamSettings(
       .update(teamSettings)
       .set({ ...values, updatedAt: new Date() })
       .where(eq(teamSettings.id, existing.id));
-    // Visitors are asked again when the code, its categories or the banner
-    // text in any language change what the banner shows
+    // Visitors are asked again when the snippets (their categories and
+    // names) or the banner text in any language change what the banner shows
     // (docs/cookie-consent.md §4, deviation 4).
     await refreshCookieConsentRevision(teamId, tx);
     const [row] = await tx

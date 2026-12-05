@@ -113,12 +113,18 @@ describe("FrontLit MCP server", () => {
       (tool) => tool.name === "update_team_settings",
     );
     expect(Object.keys(settingsTool?.inputSchema.properties ?? {})).toEqual(
-      expect.arrayContaining([
-        "codeInjectionHeadCategories",
-        "codeInjectionBodyCategories",
-        "cookieConsent",
-      ]),
+      expect.arrayContaining(["codeSnippets", "cookieConsent"]),
     );
+    const properties = (settingsTool?.inputSchema.properties ?? {}) as Record<
+      string,
+      any
+    >;
+    expect(Object.keys(properties)).not.toContain("codeInjectionHead");
+    expect(properties.codeSnippets).toMatchObject({ type: "array", maxItems: 30 });
+    expect(properties.codeSnippets.items.required).toEqual(
+      expect.arrayContaining(["name", "code", "location", "category"]),
+    );
+    expect(properties.codeSnippets.items.required).not.toContain("id");
     const cookieConsentInput = (
       settingsTool?.inputSchema.properties as Record<string, any> | undefined
     )?.cookieConsent;

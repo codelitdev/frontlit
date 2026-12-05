@@ -1,4 +1,5 @@
 import type {
+  CodeSnippet,
   CookieBannerLanguage,
   CookieConsentAction,
   OptionalCookieCategory,
@@ -6,6 +7,10 @@ import type {
   RecordCookieConsentBody,
 } from "@frontlit/api-contract";
 import type { ConsentConfig, ConsentCookie } from "@frontlit/page-builder/consent";
+import {
+  categoriesInUse,
+  servicesByCategory,
+} from "@frontlit/page-builder/consent/core";
 import type { WidgetInstance } from "@frontlit/page-builder/models";
 import { consentStrings } from "@/lib/consent-locale";
 
@@ -23,11 +28,12 @@ export function consentCookieName(secure: boolean): string {
   return secure ? `__Host-${CONSENT_COOKIE}` : CONSENT_COOKIE;
 }
 
-/** Whether the banner is on and the team's code needs consent. */
+/** Whether the banner is on and the team's snippets need consent. */
 export function cookieConsentActive(
   consent: PublicCookieConsent | null | undefined,
+  snippets: readonly CodeSnippet[] | null | undefined,
 ): consent is PublicCookieConsent {
-  return Boolean(consent?.enabled && consent.categories.length > 0);
+  return Boolean(consent?.enabled && categoriesInUse(snippets ?? []).length > 0);
 }
 
 /**
@@ -105,14 +111,16 @@ export async function recordCookieConsentDecision(
 }
 
 /**
- * The consent package's config for the page's language: the owner's text in
- * that language, the built-in words for the rest (`consentStrings`), the
- * site's own necessary storage, and `onDecision` for the first decision and
- * every change.
+ * The consent package's config for the page's language: the categories the
+ * snippets use, each listing the snippets' names as its services; the
+ * owner's text in that language, the built-in words for the rest
+ * (`consentStrings`); the site's own necessary storage; and `onDecision`
+ * for the first decision and every change.
  */
 export function siteConsentConfig(
   consent: PublicCookieConsent,
   options: {
+    snippets: readonly CodeSnippet[];
     locale: string;
     secure: boolean;
     chatEnabled: boolean;
@@ -122,16 +130,16 @@ export function siteConsentConfig(
   const text = bannerText(consent, options.locale);
   const { site } = consentStrings(options.locale);
   const cookie = consentCookieName(options.secure);
+  const services = servicesByCategory(options.snippets);
   return {
     revision: consent.revision,
-    categories: consent.categories.map((id) => {
-      const own = text.categories.find((category) => category.id === id);
-      return {
-        id,
-        description: own?.description ?? undefined,
-        services: own?.services ?? undefined,
-      };
-    }),
+    categories: categoriesInUse(options.snippets).map((id) => ({
+      id,
+      description:
+        text.categories.find((category) => category.id === id)?.description ??
+        undefined,
+      services: services[id],
+    })),
     necessaryCookies: [
       { name: cookie, description: site.consentCookie },
       ...(options.chatEnabled

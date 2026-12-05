@@ -60,7 +60,10 @@ export async function SiteChrome({
       themeStyle={siteTheme.themeStyle}
       pageData={pageData}
       dataSlots={dataSlots}
-      cookieSettingsLink={cookieConsentActive(settings?.cookieConsent)}
+      cookieSettingsLink={cookieConsentActive(
+        settings?.cookieConsent,
+        settings?.codeSnippets,
+      )}
       locale={locale ?? siteLocales(settings).defaultLocale}
     >
       {children}

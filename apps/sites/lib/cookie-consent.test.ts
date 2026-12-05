@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PublicCookieConsent } from "@frontlit/api-contract";
+import type { CodeSnippet, PublicCookieConsent } from "@frontlit/api-contract";
 import type { WidgetInstance } from "@frontlit/page-builder/models";
 import { consentStrings } from "./consent-locale";
 import {
@@ -26,6 +26,21 @@ const header = { widgetId: "header", name: "header", settings: {} } as WidgetIns
 const columnsOf = (layout: WidgetInstance[]) =>
   (layout.find((item) => item.name === "footer")!.settings as { columns: any[] })
     .columns;
+const snippet = (overrides: Partial<CodeSnippet>): CodeSnippet => ({
+  id: "snip_ga",
+  name: "Google Analytics",
+  code: '<script src="https://www.googletagmanager.com/gtag/js"></script>',
+  location: "head",
+  category: "analytics",
+  ...overrides,
+});
+const snippets: CodeSnippet[] = [
+  snippet({}),
+  snippet({ id: "snip_ph", name: "PostHog", location: "body" }),
+  snippet({ id: "snip_px", name: "Meta Pixel", category: "marketing" }),
+  snippet({ id: "snip_n", name: "Status widget", category: "necessary" }),
+];
+
 const link = {
   id: "site-footer-cookie-settings",
   label: "Cookie settings",
@@ -38,7 +53,7 @@ describe("consent cookie", () => {
     expect(consentCookieName(true)).toBe("__Host-site_consent");
   });
 
-  it("is active only when the banner is on and categories are in use", () => {
+  it("is active only when the banner is on and the snippets need consent", () => {
     const consent: PublicCookieConsent = {
       enabled: true,
       revision: 1,
@@ -46,10 +61,19 @@ describe("consent cookie", () => {
       policyUrl: null,
       languages: [],
     };
-    expect(cookieConsentActive(consent)).toBe(true);
-    expect(cookieConsentActive({ ...consent, enabled: false })).toBe(false);
-    expect(cookieConsentActive({ ...consent, categories: [] })).toBe(false);
-    expect(cookieConsentActive(undefined)).toBe(false);
+    const ga = [snippet({})];
+    expect(cookieConsentActive(consent, ga)).toBe(true);
+    expect(cookieConsentActive({ ...consent, enabled: false }, ga)).toBe(false);
+    expect(cookieConsentActive(consent, [])).toBe(false);
+    expect(cookieConsentActive(consent, null)).toBe(false);
+    // Necessary code and inline styles need no banner.
+    expect(
+      cookieConsentActive(consent, [
+        snippet({ category: "necessary" }),
+        snippet({ id: "snip_css", code: "<style>p{}</style>" }),
+      ]),
+    ).toBe(false);
+    expect(cookieConsentActive(undefined, ga)).toBe(false);
   });
 });
 
@@ -154,6 +178,7 @@ describe("banner text per language", () => {
 
   it("builds the consent config from the page language", () => {
     const fr = siteConsentConfig(consent, {
+      snippets,
       locale: "fr",
       secure: true,
       chatEnabled: true,
@@ -163,9 +188,14 @@ describe("banner text per language", () => {
       cookie: { name: "__Host-site_consent" },
       policyUrl: "/privacy",
       text: { title: undefined, description: undefined },
+      // The snippets' categories, their names as services in every language.
       categories: [
-        { id: "analytics", description: undefined, services: undefined },
-        { id: "marketing", description: undefined, services: undefined },
+        {
+          id: "analytics",
+          description: undefined,
+          services: "Google Analytics, PostHog",
+        },
+        { id: "marketing", description: undefined, services: "Meta Pixel" },
       ],
       necessaryCookies: [
         {
@@ -179,6 +209,7 @@ describe("banner text per language", () => {
       ],
     });
     const en = siteConsentConfig(consent, {
+      snippets,
       locale: "en",
       secure: false,
       chatEnabled: false,
@@ -187,8 +218,17 @@ describe("banner text per language", () => {
     expect(en.categories[0]).toEqual({
       id: "analytics",
       description: "Stats",
-      services: "Google Analytics",
+      services: "Google Analytics, PostHog",
     });
+    // Only the categories the snippets use, whatever the API listed.
+    expect(
+      siteConsentConfig(consent, {
+        snippets: [snippet({ category: "preferences", name: "Chat" })],
+        locale: "en",
+        secure: false,
+        chatEnabled: false,
+      }).categories,
+    ).toEqual([{ id: "preferences", description: undefined, services: "Chat" }]);
     expect(en.necessaryCookies).toEqual([
       { name: "site_consent", description: "Remembers your cookie choices." },
     ]);
@@ -196,6 +236,7 @@ describe("banner text per language", () => {
 
     const onDecision = vi.fn();
     const withLog = siteConsentConfig(consent, {
+      snippets,
       locale: "de",
       secure: true,
       chatEnabled: false,

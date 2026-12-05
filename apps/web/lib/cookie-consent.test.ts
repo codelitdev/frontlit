@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { CookieConsentSettings } from "@frontlit/api-contract";
 import {
-  bannerCategories,
   bannerPlaceholders,
   hasOwnBannerText,
   withBannerText,
-  categoriesForOption,
-  codeCategoryOption,
   cookieBannerPatch,
   draftFromSettings,
   isValidPolicyUrl,
 } from "./cookie-consent";
 
-const empty = { description: null, services: null };
+const empty = { description: null };
 const settings: CookieConsentSettings = {
   enabled: true,
   revision: 3,
@@ -21,7 +18,7 @@ const settings: CookieConsentSettings = {
   policyUrl: null,
   categories: {
     preferences: empty,
-    analytics: { description: null, services: "Google Analytics" },
+    analytics: { description: "Stats" },
     marketing: empty,
   },
   localized: {
@@ -35,48 +32,10 @@ const settings: CookieConsentSettings = {
 };
 const languages = { defaultLocale: "en", locales: ["fr", "de"] };
 const emptyText = {
-  preferences: { description: "", services: "" },
-  analytics: { description: "", services: "" },
-  marketing: { description: "", services: "" },
+  preferences: { description: "" },
+  analytics: { description: "" },
+  marketing: { description: "" },
 };
-
-describe("code category options", () => {
-  it("maps the select to category lists and back, whatever the order", () => {
-    expect(categoriesForOption("analytics_and_marketing")).toEqual([
-      "analytics",
-      "marketing",
-    ]);
-    expect(categoriesForOption("necessary")).toEqual(["necessary"]);
-    expect(categoriesForOption("nope")).toBeNull();
-    expect(codeCategoryOption(["marketing", "analytics"])).toBe(
-      "analytics_and_marketing",
-    );
-    expect(codeCategoryOption(["preferences"])).toBe("preferences");
-    // A combination saved through the API that the select doesn't offer.
-    expect(codeCategoryOption(["preferences", "analytics"])).toBeNull();
-  });
-});
-
-describe("banner categories", () => {
-  it("lists what the typed code needs, tagged markup included", () => {
-    expect(
-      bannerCategories([
-        { code: "<script></script>", categories: ["marketing"] },
-        { code: " ", categories: ["preferences"] },
-        {
-          code: '<script type="text/plain" data-category="statistics"></script>',
-          categories: ["necessary"],
-        },
-      ]),
-    ).toEqual(["analytics", "marketing"]);
-    expect(
-      bannerCategories([{ code: "<script></script>", categories: ["necessary"] }]),
-    ).toEqual([]);
-    expect(
-      bannerCategories([{ code: "<style>a{}</style>", categories: ["analytics"] }]),
-    ).toEqual([]);
-  });
-});
 
 describe("cookie banner form", () => {
   it("starts from the saved settings, with every site language, empty for built-in text", () => {
@@ -90,7 +49,7 @@ describe("cookie banner form", () => {
           description: "",
           categories: {
             ...emptyText,
-            analytics: { description: "", services: "Google Analytics" },
+            analytics: { description: "Stats" },
           },
         },
         fr: { title: "Témoins", description: "", categories: emptyText },
@@ -118,7 +77,8 @@ describe("cookie banner form", () => {
         title: "",
         categories: {
           ...text.categories,
-          analytics: { description: "Stats", services: "" },
+          analytics: { description: "" },
+          marketing: { description: "Ads" },
         },
       }),
     );
@@ -126,7 +86,10 @@ describe("cookie banner form", () => {
       enabled: false,
       title: null,
       policyUrl: "/legal",
-      categories: { analytics: { description: "Stats", services: null } },
+      categories: {
+        analytics: { description: null },
+        marketing: { description: "Ads" },
+      },
     });
   });
 
@@ -141,13 +104,13 @@ describe("cookie banner form", () => {
       ...text,
       categories: {
         ...text.categories,
-        analytics: { description: "", services: "GA" },
+        analytics: { description: "Statistik" },
       },
     }));
     expect(cookieBannerPatch(saved, draft)).toEqual({
       localized: {
         fr: { title: null, description: "Nous utilisons des cookies." },
-        de: { categories: { analytics: { services: "GA" } } },
+        de: { categories: { analytics: { description: "Statistik" } } },
       },
     });
     // Editing French leaves the English text alone.

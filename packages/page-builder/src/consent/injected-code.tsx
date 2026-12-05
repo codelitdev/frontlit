@@ -8,6 +8,7 @@ import {
   prepareForActivation,
   shouldActivate,
 } from "./core/markup";
+import type { CodeSnippet } from "./core/snippets";
 import type { ConsentStore } from "./core/store";
 import { useConsentState, useConsentStore } from "./provider";
 
@@ -104,55 +105,53 @@ function runWhenIdle(callback: () => void, timeout: number): () => void {
 }
 
 /**
- * Adds the site owner's raw HTML to `<head>` and `<body>` so its scripts
- * execute, once the browser is idle. Under a `ConsentProvider`, nodes that
- * load or run something wait for consent:
+ * Adds the site owner's code snippets to `<head>` or `<body>`, in order, so
+ * their scripts execute once the browser is idle. Under a `ConsentProvider`,
+ * nodes that load or run something wait for consent:
  *
  * - tagged markup (`type="text/plain"` plus `data-category`, `data-src`,
  *   `data-type`, `!category`) follows CookieConsent;
  * - untagged scripts, iframes, images, `<noscript>`, `<object>`, `<embed>`
- *   and links to other origins wait for `category` (default analytics and
- *   marketing, both required); `necessary` runs at once.
+ *   and links to other origins wait for the snippet's `category`;
+ *   `necessary` runs at once.
  *
  * Accepting a category later activates its nodes without a reload. Outside
- * a provider everything runs at once.
+ * a provider everything runs at once. A snippet whose code, location or
+ * category changes is removed and added again; unchanged ones stay.
  */
 export function InjectedCode({
-  head,
-  body,
-  category = ["analytics", "marketing"],
+  snippets,
 }: {
-  head?: string | null;
-  body?: string | null;
-  category?: FieldCategory;
+  snippets?: ReadonlyArray<Pick<CodeSnippet, "code" | "location" | "category">> | null;
 }) {
   const store = useConsentStore();
   const state = useConsentState(store);
-  const categoryKey = JSON.stringify(category);
-  // This instance's injections, to remove when its code changes.
-  const current = useRef<Partial<Record<Section, string>>>({});
+  const snippetsKey = JSON.stringify(
+    (snippets ?? [])
+      .filter((snippet) => snippet.code?.trim())
+      .map(({ code, location, category }) => [location, code, category]),
+  );
+  // This instance's injections, to remove when its snippets change.
+  const current = useRef<string[]>([]);
 
   useEffect(() => {
     // Wait for the provider to read the cookie and send the Consent Mode
     // default before anything runs.
     if (!state.ready) return;
     return runWhenIdle(() => {
-      const fieldCategory = JSON.parse(categoryKey) as FieldCategory;
-      const sections: [Section, string][] = [
-        ["head", head ?? ""],
-        ["body", body ?? ""],
-      ];
-      for (const [section, html] of sections) {
-        const key = html.trim()
-          ? injectionKey(section, html, fieldCategory)
-          : undefined;
-        const previous = current.current[section];
-        if (previous && previous !== key) remove(previous);
-        current.current[section] = key;
-        if (key) activate(section, inject(section, html, fieldCategory), store);
+      const list = JSON.parse(snippetsKey) as [Section, string, FieldCategory][];
+      const keys = list.map(([section, html, category]) =>
+        injectionKey(section, html, category),
+      );
+      for (const previous of current.current) {
+        if (!keys.includes(previous)) remove(previous);
+      }
+      current.current = keys;
+      for (const [section, html, category] of list) {
+        activate(section, inject(section, html, category), store);
       }
     }, 3000);
-  }, [head, body, categoryKey, store, state]);
+  }, [snippetsKey, store, state]);
 
   return null;
 }

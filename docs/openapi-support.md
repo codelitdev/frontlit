@@ -436,7 +436,7 @@ to the first one. The response appears under the rows.
 - Status, the headers the API exposes through CORS, and the body as text.
 - Non-text responses show only content type and size.
 
-The team's own injected scripts (`codeInjectionHead/Body`) run on the same
+The team's own code snippets (`codeSnippets`) run on the same
 page and can read playground inputs. The docs for teams say so.
 
 ### 6.6 Admin (`apps/web`)

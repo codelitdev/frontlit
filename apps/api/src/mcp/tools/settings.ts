@@ -24,7 +24,7 @@ export function registerSettingsTools(server: McpToolRegistrar): void {
     "get_team_settings",
     {
       description:
-        "Gets the current team's branding (title, subtitle, logo), code-injection settings (each field's code and the cookie consent categories it waits for), the cookie banner (cookieConsent: enabled, revision, the default language's text, localized text per translation language, policy link, per-category text and the categories in use) and site languages (defaultLocale, plus locales: the translation languages pages and docs can use). languagesFile, when set, is the repository file that declares the languages (site.json or _sections.json); change them there.",
+        "Gets the current team's branding (title, subtitle, logo), code snippets (codeSnippets: custom code on the public site, each with id, name, code, location head|body and the cookie consent category it waits for, in the order they're added), the cookie banner (cookieConsent: enabled, revision, the default language's text, localized text per translation language, policy link, per-category descriptions and the categories in use) and site languages (defaultLocale, plus locales: the translation languages pages and docs can use). The banner lists, under each category, the names of the snippets that wait for it as its services. languagesFile, when set, is the repository file that declares the languages (site.json or _sections.json); change them there.",
       inputSchema: {},
       outputSchema: teamSettingsSchema,
       annotations: {
@@ -50,19 +50,14 @@ export function registerSettingsTools(server: McpToolRegistrar): void {
     "update_team_settings",
     {
       description:
-        'Updates the current team\'s branding, code-injection settings, cookie banner and/or site languages. Removing a language takes its translations off the live site and keeps their drafts. Languages can\'t be changed here while a repository declares them (see languagesFile in get_team_settings). Code injection fields wait for visitor consent to their cookie categories (default analytics and marketing; ["necessary"] runs at once); markup tagged type="text/plain" data-category="..." waits for its own category. The banner lists only the categories in use; its revision goes up automatically when what it shows changes, so visitors are asked again. Turning the banner off (cookieConsent.enabled=false) runs all code without asking. Editing code injection, its categories or the cookie banner requires the caller to hold the team owner role (session auth only) — it\'s arbitrary script on the team\'s own public site.',
+        'Updates the current team\'s branding, code snippets, cookie banner and/or site languages. Removing a language takes its translations off the live site and keeps their drafts. Languages can\'t be changed here while a repository declares them (see languagesFile in get_team_settings). codeSnippets replaces the whole list: send every snippet to keep (with its id), leave out ones to remove, and omit id for new ones (the server assigns it). At most 30 snippets; each needs a name (≤100 characters, e.g. "Google Analytics"), code (≤16384 characters), a location (head or body) and a cookie category: necessary runs at once, preferences/analytics/marketing wait for the visitor\'s consent. Code that tracks visitors or sets non-essential cookies must not be necessary; when unsure pick the more restrictive category. Markup tagged type="text/plain" data-category="..." inside a snippet waits for its own category. The banner lists only the categories in use, with the snippet names as its services; its revision goes up automatically when what it shows changes, so visitors are asked again. Turning the banner off (cookieConsent.enabled=false) runs all code without asking. Editing code snippets or the cookie banner requires the caller to hold the team owner role (session auth only) — it\'s arbitrary script on the team\'s own public site.',
       inputSchema: {
         title: z.string().max(200).optional(),
         subtitle: z.string().max(500).optional(),
         logo: z.record(z.any()).nullable().optional(),
-        codeInjectionHead: z.string().max(16_384).nullable().optional(),
-        codeInjectionBody: z.string().max(16_384).nullable().optional(),
-        codeInjectionHeadCategories:
-          updateTeamSettingsBodySchema.shape.codeInjectionHeadCategories,
-        codeInjectionBodyCategories:
-          updateTeamSettingsBodySchema.shape.codeInjectionBodyCategories,
+        codeSnippets: updateTeamSettingsBodySchema.shape.codeSnippets,
         cookieConsent: updateTeamSettingsBodySchema.shape.cookieConsent.describe(
-          "Cookie banner changes: enabled, policyUrl (one link for every language: a site path like /privacy or an http(s) link), and the default language's title, description and categories.{preferences|analytics|marketing}.{description,services}. localized.<locale> takes the same text fields for a translation language (e.g. localized.fr.title); a language without its own text shows the built-in text in that language. Null or empty restores the built-in text; localized.<locale>=null removes that language's own text.",
+          "Cookie banner changes: enabled, policyUrl (one link for every language: a site path like /privacy or an http(s) link), and the default language's title, description and categories.{preferences|analytics|marketing}.description (the services each category lists come from the code snippets' names). localized.<locale> takes the same text fields for a translation language (e.g. localized.fr.title); a language without its own text shows the built-in text in that language. Null or empty restores the built-in text; localized.<locale>=null removes that language's own text.",
         ),
         defaultLocale: z
           .string()

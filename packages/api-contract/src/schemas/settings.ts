@@ -23,14 +23,70 @@ export const optionalCookieCategorySchema = z.enum(OPTIONAL_COOKIE_CATEGORIES);
 export type CookieCategory = z.infer<typeof cookieCategorySchema>;
 export type OptionalCookieCategory = z.infer<typeof optionalCookieCategorySchema>;
 
-/** The categories a code injection field waits for: all of them must be
- * accepted; `["necessary"]` runs at once. */
-const codeCategoriesSchema = z
-  .array(cookieCategorySchema)
-  .min(1)
-  .max(COOKIE_CATEGORIES.length)
+/** Where a code snippet goes on the page. */
+export const CODE_SNIPPET_LOCATIONS = ["head", "body"] as const;
+export const codeSnippetLocationSchema = z.enum(CODE_SNIPPET_LOCATIONS);
+export type CodeSnippetLocation = z.infer<typeof codeSnippetLocationSchema>;
+
+/** Caps on a site's code snippets, the same as `CODE_SNIPPET_LIMITS` in
+ * `@frontlit/page-builder/consent/core` (architecture.md §12.5: arbitrary
+ * script is a deliberate trust boundary, not an unbounded one). */
+export const CODE_SNIPPET_LIMITS = {
+  maxSnippets: 30,
+  maxNameLength: 100,
+  maxCodeLength: 16_384,
+  maxIdLength: 64,
+} as const;
+
+/** One piece of custom code on the public site, like Wix's "Custom code":
+ * an analytics tag, a chat widget, a pixel. */
+export const codeSnippetSchema = z.object({
+  id: z.string(),
+  /** Shown to the owner and listed to visitors as a service in the banner. */
+  name: z.string(),
+  code: z.string(),
+  location: codeSnippetLocationSchema,
+  /** The cookie consent category its untagged code waits for; `necessary`
+   * runs at once. */
+  category: cookieCategorySchema,
+});
+export type CodeSnippet = z.infer<typeof codeSnippetSchema>;
+
+/** A snippet as an update sends it. Without an `id` the server assigns one. */
+export const codeSnippetInputSchema = z.object({
+  id: z
+    .string()
+    .max(CODE_SNIPPET_LIMITS.maxIdLength)
+    .regex(/^[A-Za-z0-9_-]+$/, "Use letters, digits, - and _ in snippet ids.")
+    .optional()
+    .describe("The snippet's id, to keep it. Omit for a new snippet."),
+  name: z
+    .string()
+    .trim()
+    .min(1, "Give the snippet a name.")
+    .max(CODE_SNIPPET_LIMITS.maxNameLength)
+    .describe(
+      'What the code is, e.g. "Google Analytics". The cookie banner lists it as a service under its category.',
+    ),
+  code: z
+    .string()
+    .max(CODE_SNIPPET_LIMITS.maxCodeLength)
+    .refine((code) => code.trim().length > 0, "Add the snippet's code.")
+    .describe("The HTML to add: <script>, <noscript>, <link>, <meta>, <style>, etc."),
+  location: codeSnippetLocationSchema.describe(
+    "head adds it at the end of <head>; body at the end of <body>.",
+  ),
+  category: cookieCategorySchema.describe(
+    "The cookie consent category its untagged code waits for. Code that tracks visitors or sets non-essential cookies must not be necessary (which runs at once, without asking).",
+  ),
+});
+export type CodeSnippetInput = z.infer<typeof codeSnippetInputSchema>;
+
+export const codeSnippetsInputSchema = z
+  .array(codeSnippetInputSchema)
+  .max(CODE_SNIPPET_LIMITS.maxSnippets)
   .describe(
-    'Cookie consent categories the field\'s untagged code waits for; a visitor must accept all of them. ["necessary"] runs it at once. Default ["analytics", "marketing"].',
+    'Every code snippet of the site, replacing the list, in the order they\'re added to the page. Untagged scripts, iframes, images and third-party links in a snippet wait for its category; markup tagged type="text/plain" data-category="..." waits for its own category. An empty list removes all snippets.',
   );
 
 /** A path on the site (`/privacy`) or an http(s) link. Empty clears it. */
@@ -43,8 +99,6 @@ export function isCookiePolicyUrl(value: string): boolean {
 const cookieCategoryTextSchema = z.object({
   /** Null shows the built-in description, in the banner's language. */
   description: z.string().nullable(),
-  /** "Google Analytics, Meta Pixel" */
-  services: z.string().nullable(),
 });
 
 /** The owner's banner text in one language; null shows the built-in text
@@ -76,14 +130,13 @@ export const cookieConsentSettingsSchema = cookieBannerTextSchema.extend({
    * text shows the built-in text in that language, never the default
    * language's custom text. */
   localized: z.record(z.string(), cookieBannerTextSchema),
-  /** The categories the banner lists, from the code and its categories. */
+  /** The categories the banner lists, from the code snippets. */
   categoriesInUse: z.array(optionalCookieCategorySchema),
 });
 export type CookieConsentSettings = z.infer<typeof cookieConsentSettingsSchema>;
 
 const cookieCategoryTextPatchSchema = z.object({
   description: z.string().max(1000).nullable().optional(),
-  services: z.string().max(500).nullable().optional(),
 });
 
 /** A partial update of one language's text; null or an empty string
@@ -135,6 +188,8 @@ const cookieBannerLanguageSchema = z.object({
     z.object({
       id: optionalCookieCategorySchema,
       description: z.string().nullable(),
+      /** The names of the snippets that wait for the category, e.g.
+       * "Google Analytics, PostHog"; null when none. */
       services: z.string().nullable(),
     }),
   ),
@@ -218,10 +273,8 @@ export const teamSettingsSchema = z.object({
   subtitle: z.string().nullable(),
   logo: mediaRefSchema.nullable(),
   themeId: themeReferenceSchema.nullable(),
-  codeInjectionHead: z.string().nullable(),
-  codeInjectionBody: z.string().nullable(),
-  codeInjectionHeadCategories: z.array(cookieCategorySchema),
-  codeInjectionBodyCategories: z.array(cookieCategorySchema),
+  /** Custom code on the public site, in injection order. */
+  codeSnippets: z.array(codeSnippetSchema),
   cookieConsent: cookieConsentSettingsSchema,
   /** The site's default language (pages i18n PRD P1). Docs share it. */
   defaultLocale: z.string(),
@@ -239,13 +292,9 @@ export const updateTeamSettingsBodySchema = z.object({
   subtitle: z.string().max(500).nullable().optional(),
   logo: mediaRefSchema.nullable().optional(),
   themeId: themeReferenceSchema.nullable().optional(),
-  // Size-capped per slot (architecture.md §12.5): arbitrary script is a
-  // deliberate trust boundary, not an unbounded one.
-  codeInjectionHead: z.string().max(16_384).nullable().optional(),
-  codeInjectionBody: z.string().max(16_384).nullable().optional(),
-  codeInjectionHeadCategories: codeCategoriesSchema.optional(),
-  codeInjectionBodyCategories: codeCategoriesSchema.optional(),
-  /** Like code injection, owner-only: it changes what runs for visitors. */
+  /** Owner-only: arbitrary script on the team's public site. */
+  codeSnippets: codeSnippetsInputSchema.optional(),
+  /** Like code snippets, owner-only: it changes what runs for visitors. */
   cookieConsent: updateCookieConsentSettingsSchema.optional(),
   /** Changing the default language needs a site without translations. */
   defaultLocale: z.string().max(20).optional(),
@@ -253,7 +302,7 @@ export const updateTeamSettingsBodySchema = z.object({
 });
 
 /** What `apps/sites` reads for a tenant's site shell — branding and
- * injection snippets are public by nature (they ship in the page HTML),
+ * code snippets are public by nature (they ship in the page HTML),
  * nothing else (architecture.md §12.5). */
 export const publicTeamSettingsSchema = z.object({
   title: z.string().nullable(),
@@ -261,10 +310,7 @@ export const publicTeamSettingsSchema = z.object({
   logo: mediaRefSchema.nullable(),
   themeId: themeReferenceSchema.nullable(),
   theme: z.record(z.any()).nullable(),
-  codeInjectionHead: z.string().nullable(),
-  codeInjectionBody: z.string().nullable(),
-  codeInjectionHeadCategories: z.array(cookieCategorySchema),
-  codeInjectionBodyCategories: z.array(cookieCategorySchema),
+  codeSnippets: z.array(codeSnippetSchema),
   cookieConsent: publicCookieConsentSchema,
   /** From the live release's site.json; applied when no page matches. */
   redirects: z

@@ -106,7 +106,10 @@ export default async function SitePage({ params }: Props) {
       layout={page.layout}
       themeId={siteTheme.themeId}
       themeStyle={siteTheme.themeStyle}
-      cookieSettingsLink={cookieConsentActive(settings?.cookieConsent)}
+      cookieSettingsLink={cookieConsentActive(
+        settings?.cookieConsent,
+        settings?.codeSnippets,
+      )}
       locale={locale ?? defaultLocale}
       pageData={{
         teamId,

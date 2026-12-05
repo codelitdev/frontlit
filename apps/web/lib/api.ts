@@ -1,7 +1,8 @@
 import { initClient } from "@ts-rest/core";
 import {
   contract,
-  type CookieCategory,
+  type CodeSnippet,
+  type CodeSnippetInput,
   type CookieConsentRecord,
   type CookieConsentSettings,
   type UpdateCookieConsentSettings,
@@ -1665,18 +1666,15 @@ export function setRedirectSubdomain(redirectSubdomain: boolean) {
   );
 }
 
-// ---- Team settings (branding + code injection) -------------------------------
+// ---- Team settings (branding + code snippets) --------------------------------
 
 export interface TeamSettings {
   title: string | null;
   subtitle: string | null;
   logo: Record<string, unknown> | null;
   themeId: string | null;
-  codeInjectionHead: string | null;
-  codeInjectionBody: string | null;
-  /** Cookie consent categories each field's code waits for. */
-  codeInjectionHeadCategories: CookieCategory[];
-  codeInjectionBodyCategories: CookieCategory[];
+  /** Custom code on the public site, in injection order. */
+  codeSnippets: CodeSnippet[];
   /** The site's cookie banner. */
   cookieConsent: CookieConsentSettings;
   /** The site's languages (pages i18n PRD P1); docs share them. */
@@ -1699,10 +1697,8 @@ export function updateTeamSettings(
     subtitle: string;
     logo: Record<string, unknown> | null;
     themeId: string | null;
-    codeInjectionHead: string | null;
-    codeInjectionBody: string | null;
-    codeInjectionHeadCategories: CookieCategory[];
-    codeInjectionBodyCategories: CookieCategory[];
+    /** Replaces the whole list; snippets without an id are new. */
+    codeSnippets: CodeSnippetInput[];
     cookieConsent: UpdateCookieConsentSettings;
     defaultLocale: string;
     locales: string[];

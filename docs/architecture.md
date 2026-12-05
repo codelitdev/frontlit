@@ -240,7 +240,7 @@ does not collide with the customer-facing `/docs` route in `apps/sites`.
 | Documentation search (§6)                      | `GET /content/documentation/search?q=` (authed; public variant below `/public/…`)                                                                                                   | `search_documentation` (semantic search over published documentation)                                                                       |
 | Content: product updates (§8)                  | `POST/GET/PATCH/DELETE /content/product-updates…`, `…/publish`, `…/discard-draft`                                                                                                   | `list/create/get/update/delete_product_update`, `publish_product_update`, `discard_product_update_draft`                                    |
 | Chatbot settings (§7)                          | `GET/PATCH /chatbot`                                                                                                                                                                | `get_chatbot_settings`, `update_chatbot_settings`                                                                                           |
-| Team settings (§12.5)                          | `GET/PATCH /settings` (branding + code injection; the shared shell moves through page publish)                                                                                      | `get_team_settings`, `update_team_settings`                                                                                                 |
+| Team settings (§12.5)                          | `GET/PATCH /settings` (branding + code snippets; the shared shell moves through page publish)                                                                                       | `get_team_settings`, `update_team_settings`                                                                                                 |
 | Ask the docs (§7)                              | `POST /public/:teamId/chat` (public, persisted thread)                                                                                                                              | — (visitor widget only for now; no MCP twin yet)                                                                                            |
 | Help desk (§11)                                | `GET/POST /tickets`, `GET/PATCH /tickets/:ticketId`, `POST /tickets/:ticketId/messages` (submission is also public at `POST /public/:teamId/tickets`)                               | `create_ticket`, `list_tickets`, `get_ticket`, `reply_to_ticket`, `update_ticket_status`, `assign_ticket`                                   |
 | Domains (§12.1)                                | `GET/PATCH /domain`, `PATCH /domain/subdomain-redirect`, `POST /domain/custom`, `PATCH /domain/custom/primary`, `POST /domain/custom/verify`, `DELETE /domain/custom`, `POST /domain/redirect-domains`, `PATCH/DELETE /domain/redirect-domains/:hostname`, `POST /domain/redirect-domains/:hostname/verify` | `get_domain_settings`, `set_team_subdomain`, `set_subdomain_redirect`, `attach_custom_domain`, `set_primary_custom_domain`, `verify_custom_domain`, `remove_custom_domain`, `add_redirect_domain`, `update_redirect_domain`, `verify_redirect_domain`, `remove_redirect_domain` |
@@ -1632,8 +1632,9 @@ static renderer. `/blog` and `/changelog` advertise their feeds with
 
 Per-team site-wide settings, modeled on CourseLit's `SiteInfo`
 (`courselit/packages/common-models/src/site-info.ts`: `title`, `subtitle`,
-`logo`, `codeInjectionHead`, `codeInjectionBody`), minus its
-payment/commerce fields, which FrontLit doesn't need:
+`logo`), minus its payment/commerce fields, which FrontLit doesn't need.
+Instead of CourseLit's two code injection fields, FrontLit keeps a list of
+code snippets, like Wix's "Custom code":
 
 ```ts
 export const teamSettings = pgTable("team_settings", {
@@ -1644,9 +1645,8 @@ export const teamSettings = pgTable("team_settings", {
     title: text("title"),                 // site name
     subtitle: text("subtitle"),           // tagline / default description
     logo: jsonb("logo").$type<Record<string, unknown>>(),   // Media shape (§9.2)
-    // code injection
-    codeInjectionHead: text("code_injection_head"),
-    codeInjectionBody: text("code_injection_body"),
+    // code snippets: [{ id, name, code, location: "head" | "body", category }]
+    codeSnippets: jsonb("code_snippets").$type<StoredCodeSnippet[]>().notNull().default([]),
     // page shell: exactly one header and footer per team
     sharedWidgets: jsonb("shared_widgets")
         .$type<SharedWidgetsRow>().notNull().default(DEFAULT_SHARED_WIDGETS),
@@ -1676,20 +1676,24 @@ widget avatar — **and the favicon**: the public layout emits
 (`icons.icon` falling back to `/favicon.ico`). No settings = sensible
 defaults from the team name.
 
-**Code injection** lets a team add third-party scripts (analytics, chat
-tools, pixels) to their public site. Semantics follow CourseLit: two
-free-form HTML snippets (`head` and `body`), rendered **only** on the
-team's `apps/sites` pages — never in the workspace — by `InjectedCode`
-from `@frontlit/page-builder/consent` (parses the snippet, re-creates
-`<script>` elements with attributes copied so the browser actually
-executes them, appends into `document.head`/`body`).
+**Code snippets** let a team add third-party code (analytics, chat tools,
+pixels) to their public site. Each snippet has a name, free-form HTML, a
+location (`head` or `body`) and one cookie consent category; the list
+(at most 30; names up to 100 characters; code up to 16 KB) is injected in
+order, **only** on the team's `apps/sites` pages — never in the workspace —
+by `InjectedCode` from `@frontlit/page-builder/consent` (parses each
+snippet, re-creates `<script>` elements with attributes copied so the
+browser actually executes them, appends into `document.head`/`body`).
+`PATCH /settings` and `update_team_settings` replace the whole list; the
+server assigns `snip_…` ids to new snippets.
 
-Each snippet has cookie consent categories (default analytics and
-marketing) and waits, under the site's cookie banner (`ConsentProvider`),
-until the visitor accepts them; markup tagged `type="text/plain"
-data-category="…"` waits for its own category. The banner (on by default)
-lists only the categories in use, and its text, per-category services and
-privacy policy link are editable on the same screen. The banner speaks the
+Each snippet waits, under the site's cookie banner (`ConsentProvider`),
+until the visitor accepts its category (`necessary` runs at once); markup
+tagged `type="text/plain" data-category="…"` waits for its own category.
+The banner (on by default) lists only the categories in use, with the
+names of the snippets that wait for each as its "Services used"; its
+text, per-category descriptions and privacy policy link are editable on
+the same screen. The banner speaks the
 page's language (`/<locale>/…` or the default language): its built-in
 labels come in the seven site languages (`apps/sites/lib/consent-locale.ts`),
 and the owner's text is per language (`cookieBanner` for the default
@@ -1711,12 +1715,12 @@ consent cookie is `site_consent` (`__Host-` over HTTPS). Our own chat
 loader and RUM beacon store nothing before the visitor interacts, so they
 aren't gated. See docs/cookie-consent.md §10.
 
-Security posture (reconciling with §13.4's CSP): code injection is _by
+Security posture (reconciling with §13.4's CSP): code snippets are _by
 design_ arbitrary script on the team's **own** site — the same trust
 model as CourseLit and every site builder. Containment, not
 sanitization:
 
-- Editing it requires the team **owner** role (not mere members), and
+- Editing them requires the team **owner** role (not mere members), and
   writes are audit-logged.
 - The strict default CSP applies to tenants without injection; saving a
   non-empty snippet switches that tenant's site to a relaxed
@@ -1725,17 +1729,17 @@ sanitization:
 - Snippets never render on ticket thread pages (§11.2, they contain
   visitor PII) nor inside the chat embed iframe.
 - Stored verbatim (no lossy sanitization that would break legit
-  snippets), size-capped (≈16 KB per slot).
+  snippets), size-capped (30 snippets, 16 KB of code each).
 
 Contract: `GET /settings` / `PATCH /settings` (team-scoped; SendLit's
 `/settings/general` shape as precedent) + MCP twins `get_team_settings`,
 `update_team_settings` (§2 matrix). The generic settings payload excludes
 the internal shared-widget columns; those move only through page
 draft/publish operations. `apps/sites` reads public settings through
-`GET /public/:teamId/settings`, which returns branding, injection
-snippets and their categories, and the cookie banner (they're public by
-nature — they ship in the page HTML) but nothing else. Changing code
-injection, its categories or the banner is owner-only.
+`GET /public/:teamId/settings`, which returns branding, the code
+snippets and the cookie banner (they're public by nature — they ship in
+the page HTML) but nothing else. Changing code snippets or the banner is
+owner-only.
 
 ---
 

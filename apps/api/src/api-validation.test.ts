@@ -308,7 +308,7 @@ describe("API input validation schemas", () => {
     expect(
       updateTeamSettingsBodySchema.safeParse({
         title: "Acme",
-        codeInjectionHead: null,
+        codeSnippets: [],
       }).success,
     ).toBe(true);
     expect(

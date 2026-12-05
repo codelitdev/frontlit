@@ -152,34 +152,33 @@ function attributeOf(attrs: string, name: string): string | null {
 }
 
 /**
- * The optional categories the banner must list for these code fields: every
- * category named in a `data-category` attribute, plus a field's own category
- * when it has untagged markup that `gateFor` would gate. Reads the HTML as
- * text (comments and script bodies ignored), so it also runs on the server.
- * A `<link>` counts when its `href` is absolute or protocol-relative.
+ * What a piece of HTML asks consent for: every optional category named in a
+ * `data-category` attribute, and whether it has untagged markup that
+ * `gateFor` would gate (so it waits for its snippet's own category). Reads
+ * the HTML as text (comments and script bodies ignored), so it also runs on
+ * the server. A `<link>` counts when its `href` is absolute or
+ * protocol-relative.
  */
-export function categoriesInUse(
-  fields: ReadonlyArray<{ html?: string | null; category: FieldCategory }>,
-): OptionalCategory[] {
-  const found = new Set<OptionalCategory>();
-  for (const { html, category } of fields) {
-    if (!html?.trim()) continue;
-    let untagged = false;
-    for (const { tag, attrs } of openingTags(html)) {
-      const tagged = taggedCategory(attributeOf(attrs, "data-category"));
-      if (tagged) {
-        for (const id of optionalCategories(tagged.category)) found.add(id);
-        continue;
-      }
-      if (tag === "LINK") {
-        if (/^(?:https?:)?\/\//i.test((attributeOf(attrs, "href") ?? "").trim())) {
-          untagged = true;
-        }
-      } else if (GATED_TAGS.has(tag)) {
+export function scanMarkup(html: string | null | undefined): {
+  untagged: boolean;
+  tagged: OptionalCategory[];
+} {
+  const tagged = new Set<OptionalCategory>();
+  let untagged = false;
+  if (!html?.trim()) return { untagged, tagged: [] };
+  for (const { tag, attrs } of openingTags(html)) {
+    const found = taggedCategory(attributeOf(attrs, "data-category"));
+    if (found) {
+      for (const id of optionalCategories(found.category)) tagged.add(id);
+      continue;
+    }
+    if (tag === "LINK") {
+      if (/^(?:https?:)?\/\//i.test((attributeOf(attrs, "href") ?? "").trim())) {
         untagged = true;
       }
+    } else if (GATED_TAGS.has(tag)) {
+      untagged = true;
     }
-    if (untagged) for (const id of optionalCategories(category)) found.add(id);
   }
-  return sortCategories(found);
+  return { untagged, tagged: sortCategories(tagged) };
 }

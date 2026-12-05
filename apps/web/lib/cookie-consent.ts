@@ -8,71 +8,6 @@ import {
   type UpdateCookieConsentSettings,
 } from "@frontlit/api-contract";
 import { defaultPageBuilderLabels } from "@frontlit/page-builder/components";
-import { categoriesInUse } from "@frontlit/page-builder/consent/core";
-
-/** The category choices for a code injection field, as Wix offers them. */
-export const CODE_CATEGORY_OPTIONS: ReadonlyArray<{
-  value: string;
-  label: string;
-  description: string;
-  categories: CookieCategory[];
-}> = [
-  {
-    value: "analytics_and_marketing",
-    label: "Analytics and marketing",
-    description: "Runs only after a visitor accepts both analytics and marketing.",
-    categories: ["analytics", "marketing"],
-  },
-  {
-    value: "analytics",
-    label: "Analytics",
-    description: "Runs after a visitor accepts analytics cookies.",
-    categories: ["analytics"],
-  },
-  {
-    value: "marketing",
-    label: "Marketing",
-    description: "Runs after a visitor accepts marketing cookies.",
-    categories: ["marketing"],
-  },
-  {
-    value: "preferences",
-    label: "Preferences",
-    description: "Runs after a visitor accepts preference cookies.",
-    categories: ["preferences"],
-  },
-  {
-    value: "necessary",
-    label: "Necessary",
-    description:
-      "Runs at once, without asking. Only for code your site can't work without.",
-    categories: ["necessary"],
-  },
-];
-
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && a.every((item) => b.includes(item));
-
-/** The select value for a field's categories; null for a combination the
- * select doesn't offer (one saved through the API). */
-export function codeCategoryOption(
-  categories: readonly CookieCategory[],
-): string | null {
-  return (
-    CODE_CATEGORY_OPTIONS.find((option) => sameSet(option.categories, categories))
-      ?.value ?? null
-  );
-}
-
-export function categoriesForOption(value: string): CookieCategory[] | null {
-  const option = CODE_CATEGORY_OPTIONS.find((item) => item.value === value);
-  return option ? [...option.categories] : null;
-}
-
-export const sameCategories = (
-  a: readonly CookieCategory[],
-  b: readonly CookieCategory[],
-): boolean => sameSet(a, b);
 
 export const CATEGORY_LABELS: Record<CookieCategory, string> = {
   necessary: "Necessary",
@@ -103,21 +38,11 @@ export function bannerPlaceholders(locale: string) {
   return locale === "en" ? DEFAULT_BANNER_TEXT : null;
 }
 
-/** The categories the banner will list once saved, from the code as typed:
- * the same rules the API and the site use. */
-export function bannerCategories(
-  fields: ReadonlyArray<{ code: string; categories: readonly CookieCategory[] }>,
-): OptionalCookieCategory[] {
-  return categoriesInUse(
-    fields.map((field) => ({ html: field.code, category: field.categories })),
-  );
-}
-
 /** One language's editable text. Empty means the built-in text in that language. */
 export type BannerTextDraft = {
   title: string;
   description: string;
-  categories: Record<OptionalCookieCategory, { description: string; services: string }>;
+  categories: Record<OptionalCookieCategory, { description: string }>;
 };
 
 /** The banner form's editable values: one policy link, and the text of
@@ -132,7 +57,6 @@ export type CookieBannerDraft = {
 function textDraft(text: CookieBannerText | undefined): BannerTextDraft {
   const category = (id: OptionalCookieCategory) => ({
     description: text?.categories[id].description ?? "",
-    services: text?.categories[id].services ?? "",
   });
   return {
     title: text?.title ?? "",
@@ -192,16 +116,10 @@ function textPatch(
     if (orNull(before[key]) !== orNull(draft[key])) patch[key] = orNull(draft[key]);
   }
   for (const id of OPTIONAL) {
-    for (const key of ["description", "services"] as const) {
-      if (orNull(before.categories[id][key]) === orNull(draft.categories[id][key])) {
-        continue;
-      }
-      patch.categories ??= {};
-      patch.categories[id] = {
-        ...patch.categories[id],
-        [key]: orNull(draft.categories[id][key]),
-      };
-    }
+    const description = orNull(draft.categories[id].description);
+    if (orNull(before.categories[id].description) === description) continue;
+    patch.categories ??= {};
+    patch.categories[id] = { description };
   }
   return Object.keys(patch).length > 0 ? patch : null;
 }
@@ -233,11 +151,7 @@ export function hasOwnBannerText(text: BannerTextDraft | undefined): boolean {
   return Boolean(
     orNull(text.title) ||
       orNull(text.description) ||
-      OPTIONAL.some(
-        (id) =>
-          orNull(text.categories[id].description) ||
-          orNull(text.categories[id].services),
-      ),
+      OPTIONAL.some((id) => orNull(text.categories[id].description)),
   );
 }
 

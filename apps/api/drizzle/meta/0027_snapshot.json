@@ -9495,31 +9495,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "code_injection_head": {
-          "name": "code_injection_head",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_injection_body": {
-          "name": "code_injection_body",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "code_injection_head_categories": {
-          "name": "code_injection_head_categories",
+        "code_snippets": {
+          "name": "code_snippets",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'[\"analytics\",\"marketing\"]'::jsonb"
-        },
-        "code_injection_body_categories": {
-          "name": "code_injection_body_categories",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[\"analytics\",\"marketing\"]'::jsonb"
+          "default": "'[]'::jsonb"
         },
         "cookie_consent_enabled": {
           "name": "cookie_consent_enabled",

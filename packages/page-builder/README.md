@@ -133,36 +133,36 @@ import {
   ConsentProvider,
   InjectedCode,
   categoriesInUse,
+  servicesByCategory,
+  type CodeSnippet,
 } from "@frontlit/page-builder/consent";
 
-const fields = [
-  { html: settings.codeHead, category: ["analytics", "marketing"] as const },
-  { html: settings.codeBody, category: "necessary" as const },
-];
+// Each snippet: { id, name, code, location: "head" | "body", category }.
+const snippets: CodeSnippet[] = settings.codeSnippets;
+const services = servicesByCategory(snippets); // e.g. { analytics: "PostHog, Google Analytics" }
 
 <ConsentProvider
   theme={theme.theme}
   config={{
     revision: settings.consentRevision, // bump to ask everyone again
-    categories: categoriesInUse(fields).map((id) => ({ id })),
+    categories: categoriesInUse(snippets).map((id) => ({ id, services: services[id] })),
     cookie: { name: "site_consent" },
     policyUrl: "/privacy",
     onFirstConsent: (consent) => log(consent),
   }}
 >
   {children}
-  <InjectedCode head={settings.codeHead} category={["analytics", "marketing"]} />
-  <InjectedCode body={settings.codeBody} category="necessary" />
+  <InjectedCode snippets={snippets} />
 </ConsentProvider>;
 ```
 
 - With no categories in use the provider renders only its children: no banner, no cookie, no Consent Mode signals.
-- `InjectedCode` gates untagged scripts, iframes, images, `<noscript>`, `<object>`, `<embed>` and links to other origins by its `category` (a list means all must be accepted; the default is `["analytics", "marketing"]`; `"necessary"` runs at once). Inline `<style>` and `<meta>` always run. Markup written for consent tools works unchanged: `<script type="text/plain" data-category="analytics">`, `data-src`, `data-type`, and `data-category="!analytics"` for code that runs when the category is off. `essential`, `functional`, `statistics`, `advertising` and `ads` are accepted as aliases. Accepting a category activates its code without a reload; withdrawing one deletes its `autoClear` cookies and reloads the page. Outside a provider, everything runs at once.
+- `InjectedCode` adds each snippet to `<head>` or `<body>`, in order, and gates its untagged scripts, iframes, images, `<noscript>`, `<object>`, `<embed>` and links to other origins by the snippet's `category` (`"necessary"` runs at once). `CODE_SNIPPET_LIMITS` holds the suggested caps (30 snippets, 100-character names, 16 KB of code each). Inline `<style>` and `<meta>` always run. Markup written for consent tools works unchanged: `<script type="text/plain" data-category="analytics">`, `data-src`, `data-type`, and `data-category="!analytics"` for code that runs when the category is off. `essential`, `functional`, `statistics`, `advertising` and `ads` are accepted as aliases. Accepting a category activates its code without a reload; withdrawing one deletes its `autoClear` cookies and reloads the page. Outside a provider, everything runs at once.
 - `useConsent()` gives `ready`, `validConsent()`, `acceptedCategory(cat)`, `acceptCategory("all" | [] | cats)`, `show()` and `showPreferences()`; `<ConsentGate category="marketing" fallback={…}>` renders its children only after consent.
 - Any link to `#cookie-settings` opens the preferences dialog; `showPreferences()` does the same from outside React.
 - Google Consent Mode v2 is on by default (`googleConsentMode: false` turns it off): `default` with everything denied before any gated code, `update` on every decision.
 - The decision is a first-party cookie (`Path=/`, `SameSite=Lax`, `Secure` over HTTPS) holding URL-encoded JSON `{categories, revision, consentId, consentTimestamp, lastConsentTimestamp}` for 182 days (`cookie.expiresAfterDays`). `onChange` runs just before a withdrawal reloads the page, so send logs with `keepalive` or `navigator.sendBeacon`.
-- The React-free logic (`categoriesInUse`, `parseConsentCookie`, `isConsentValid`, `consentModeState`, `createConsentStore`, …) is also exported from `@frontlit/page-builder/consent/core`, which is safe to import in server components.
+- The React-free logic (`categoriesInUse`, `servicesByCategory`, `parseConsentCookie`, `isConsentValid`, `consentModeState`, `createConsentStore`, …) is also exported from `@frontlit/page-builder/consent/core`, which is safe to import in server components.
 
 ## What's inside
 

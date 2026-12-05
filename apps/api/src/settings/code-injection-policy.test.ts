@@ -20,10 +20,17 @@ import {
 } from "../mcp/policy";
 
 const OWNER_ONLY = [
-  { codeInjectionHead: "<script></script>" },
-  { codeInjectionBody: null },
-  { codeInjectionHeadCategories: ["necessary"] },
-  { codeInjectionBodyCategories: ["analytics"] },
+  {
+    codeSnippets: [
+      {
+        name: "GA",
+        code: "<script></script>",
+        location: "head",
+        category: "analytics",
+      },
+    ],
+  },
+  { codeSnippets: [] },
   { cookieConsent: { enabled: false } },
   { cookieConsent: { title: "Cookies" } },
   { cookieConsent: { localized: { fr: { title: "Témoins" } } } },
@@ -52,8 +59,8 @@ function context(
   } as unknown as ServerContext;
 }
 
-describe("code injection and cookie banner settings are owner-only", () => {
-  it("routes REST updates of code, its categories or the banner to the owner operation", () => {
+describe("code snippets and cookie banner settings are owner-only", () => {
+  it("routes REST updates of snippets or the banner to the owner operation", () => {
     for (const body of OWNER_ONLY) {
       expect(settingsUpdateOperation(body)).toBe("settings.updateCodeInjection");
     }

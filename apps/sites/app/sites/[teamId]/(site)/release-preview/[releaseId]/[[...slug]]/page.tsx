@@ -51,7 +51,10 @@ async function ReleasePreview({ params, searchParams }: Props) {
       layout={page.layout}
       themeId={siteTheme.themeId}
       themeStyle={siteTheme.themeStyle}
-      cookieSettingsLink={cookieConsentActive(settings?.cookieConsent)}
+      cookieSettingsLink={cookieConsentActive(
+        settings?.cookieConsent,
+        settings?.codeSnippets,
+      )}
       locale={settings?.defaultLocale}
       pageData={{
         teamId,

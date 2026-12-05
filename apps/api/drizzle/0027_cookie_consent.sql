@@ -21,8 +21,34 @@ CREATE TABLE IF NOT EXISTS "cookie_consent_revisions" (
 	CONSTRAINT "cookie_consent_revisions_team_revision_unique" UNIQUE("team_id","revision")
 );
 --> statement-breakpoint
-ALTER TABLE "team_settings" ADD COLUMN "code_injection_head_categories" jsonb DEFAULT '["analytics","marketing"]'::jsonb NOT NULL;--> statement-breakpoint
-ALTER TABLE "team_settings" ADD COLUMN "code_injection_body_categories" jsonb DEFAULT '["analytics","marketing"]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "team_settings" ADD COLUMN "code_snippets" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+-- Keep each site's code: a non-blank Head or Body field becomes a snippet in
+-- that location, in the most restrictive category (marketing), as Wix
+-- advises when a snippet's purpose is unknown. Head comes first.
+UPDATE "team_settings" SET "code_snippets" = (
+	SELECT COALESCE(jsonb_agg("snippet" ORDER BY "position"), '[]'::jsonb)
+	FROM (
+		SELECT 1 AS "position", jsonb_build_object(
+			'id', 'snip_' || substr(md5(random()::text || clock_timestamp()::text || "team_settings"."id" || 'head'), 1, 24),
+			'name', 'Head code',
+			'code', "team_settings"."code_injection_head",
+			'location', 'head',
+			'category', 'marketing'
+		) AS "snippet"
+		WHERE "team_settings"."code_injection_head" ~ '\S'
+		UNION ALL
+		SELECT 2, jsonb_build_object(
+			'id', 'snip_' || substr(md5(random()::text || clock_timestamp()::text || "team_settings"."id" || 'body'), 1, 24),
+			'name', 'Body code',
+			'code', "team_settings"."code_injection_body",
+			'location', 'body',
+			'category', 'marketing'
+		)
+		WHERE "team_settings"."code_injection_body" ~ '\S'
+	) AS "converted"
+);--> statement-breakpoint
+ALTER TABLE "team_settings" DROP COLUMN IF EXISTS "code_injection_head";--> statement-breakpoint
+ALTER TABLE "team_settings" DROP COLUMN IF EXISTS "code_injection_body";--> statement-breakpoint
 ALTER TABLE "team_settings" ADD COLUMN "cookie_consent_enabled" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "team_settings" ADD COLUMN "cookie_banner" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "team_settings" ADD COLUMN "cookie_banner_localized" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
