@@ -1,4 +1,4 @@
-import { ServerPageRenderer } from "@frontlit/page-builder/server";
+import { generateThemeStyles, ServerPageRenderer } from "@frontlit/page-builder/server";
 import type { PageData, WidgetInstance } from "@frontlit/page-builder/models";
 import { resolveSiteTheme } from "@/lib/site-theme";
 import { SiteProviders } from "@/components/site-providers";
@@ -39,6 +39,9 @@ export function SitePageRenderer({
 
   return (
     <SiteProviders theme={theme}>
+      {/* The team theme on <html> too, so <body> and the overscroll area
+          past the page's top and bottom paint the theme's background. */}
+      <style>{generateThemeStyles(theme, ":root")}</style>
       <ServerPageRenderer
         layout={
           cookieSettingsLink

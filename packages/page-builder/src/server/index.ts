@@ -3,6 +3,7 @@
  * pulls in no builder UI and only the client islands the page actually needs.
  */
 export * from "./page-renderer";
+export { generateThemeStyles } from "../renderer/generate-theme-styles";
 export {
   defaultPageBuilderLabels,
   resolvePageBuilderLabels,
