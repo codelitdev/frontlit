@@ -18,6 +18,7 @@ import { getTeamThemeStyle } from "@/lib/team-theme";
 import { getSiteHosts } from "@/lib/api";
 import type { ThemeStyle } from "@frontlit/page-builder/models";
 import { DocsSearch } from "@/components/docs-search";
+import { DocsPageActions } from "@/components/docs-page-actions";
 import { collectionHref, type DocsCollection, type DocsNavItem } from "@/lib/docs-tree";
 import { ApiNavGroups } from "@/components/api-reference/api-nav";
 import { countLabel, DEFAULT_DOCS_LANG, type DocsLang } from "@/lib/docs-locale";
@@ -509,7 +510,26 @@ export async function ThemedDocArticle({
                 />
               </div>
             )}
-            <Header1 theme={theme}>{title}</Header1>
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <Header1 theme={theme} className="min-w-0">
+                {title}
+              </Header1>
+              <DocsPageActions
+                path={`${lang.base}/${currentSlug}`}
+                labels={{
+                  copyPage: lang.strings.copyPage,
+                  copied: lang.strings.copied,
+                  pageActions: lang.strings.pageActions,
+                  copyPageHint: lang.strings.copyPageHint,
+                  viewMarkdown: lang.strings.viewMarkdown,
+                  viewMarkdownHint: lang.strings.viewMarkdownHint,
+                  openInChatGpt: lang.strings.openIn("ChatGPT"),
+                  openInClaude: lang.strings.openIn("Claude"),
+                  askHint: lang.strings.askHint,
+                  askAbout: lang.strings.askAbout("{url}"),
+                }}
+              />
+            </div>
             {content && (
               <TextRenderer
                 json={content}
