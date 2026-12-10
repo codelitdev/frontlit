@@ -23,6 +23,15 @@ export interface DocsStrings {
   articles: string;
   language: string;
   notTranslated: (name: string) => string;
+  copyPage: string;
+  copied: string;
+  pageActions: string;
+  copyPageHint: string;
+  viewMarkdown: string;
+  viewMarkdownHint: string;
+  openIn: (name: string) => string;
+  askHint: string;
+  askAbout: (url: string) => string;
 }
 
 const STRINGS: Record<string, DocsStrings> = {
@@ -41,6 +50,15 @@ const STRINGS: Record<string, DocsStrings> = {
     articles: "articles",
     language: "Language",
     notTranslated: (name: string) => `This page is not available in ${name} yet.`,
+    copyPage: "Copy page",
+    copied: "Copied",
+    pageActions: "More page actions",
+    copyPageHint: "Copy page as Markdown for LLMs",
+    viewMarkdown: "View as Markdown",
+    viewMarkdownHint: "View this page as plain text",
+    openIn: (name: string) => `Open in ${name}`,
+    askHint: "Ask questions about this page",
+    askAbout: (url: string) => `Read ${url} and help me with questions about it.`,
   },
   fr: {
     helpCenter: "Centre d'aide",
@@ -58,6 +76,16 @@ const STRINGS: Record<string, DocsStrings> = {
     language: "Langue",
     notTranslated: (name: string) =>
       `Cette page n'est pas encore disponible en ${name}.`,
+    copyPage: "Copier la page",
+    copied: "Copié",
+    pageActions: "Autres actions",
+    copyPageHint: "Copier la page en Markdown pour les LLM",
+    viewMarkdown: "Voir en Markdown",
+    viewMarkdownHint: "Voir cette page en texte brut",
+    openIn: (name: string) => `Ouvrir dans ${name}`,
+    askHint: "Poser des questions sur cette page",
+    askAbout: (url: string) =>
+      `Lis ${url} et aide-moi à répondre à mes questions à ce sujet.`,
   },
   de: {
     helpCenter: "Hilfe-Center",
@@ -75,6 +103,15 @@ const STRINGS: Record<string, DocsStrings> = {
     language: "Sprache",
     notTranslated: (name: string) =>
       `Diese Seite ist noch nicht auf ${name} verfügbar.`,
+    copyPage: "Seite kopieren",
+    copied: "Kopiert",
+    pageActions: "Weitere Aktionen",
+    copyPageHint: "Seite als Markdown für LLMs kopieren",
+    viewMarkdown: "Als Markdown anzeigen",
+    viewMarkdownHint: "Diese Seite als reinen Text anzeigen",
+    openIn: (name: string) => `In ${name} öffnen`,
+    askHint: "Fragen zu dieser Seite stellen",
+    askAbout: (url: string) => `Lies ${url} und hilf mir bei Fragen dazu.`,
   },
   es: {
     helpCenter: "Centro de ayuda",
@@ -91,6 +128,15 @@ const STRINGS: Record<string, DocsStrings> = {
     articles: "artículos",
     language: "Idioma",
     notTranslated: (name: string) => `Esta página aún no está disponible en ${name}.`,
+    copyPage: "Copiar página",
+    copied: "Copiado",
+    pageActions: "Más acciones",
+    copyPageHint: "Copiar la página como Markdown para LLM",
+    viewMarkdown: "Ver como Markdown",
+    viewMarkdownHint: "Ver esta página como texto plano",
+    openIn: (name: string) => `Abrir en ${name}`,
+    askHint: "Hacer preguntas sobre esta página",
+    askAbout: (url: string) => `Lee ${url} y ayúdame con mis preguntas al respecto.`,
   },
   "pt-BR": {
     helpCenter: "Central de ajuda",
@@ -108,6 +154,15 @@ const STRINGS: Record<string, DocsStrings> = {
     language: "Idioma",
     notTranslated: (name: string) =>
       `Esta página ainda não está disponível em ${name}.`,
+    copyPage: "Copiar página",
+    copied: "Copiado",
+    pageActions: "Mais ações",
+    copyPageHint: "Copiar a página como Markdown para LLMs",
+    viewMarkdown: "Ver como Markdown",
+    viewMarkdownHint: "Ver esta página como texto simples",
+    openIn: (name: string) => `Abrir no ${name}`,
+    askHint: "Fazer perguntas sobre esta página",
+    askAbout: (url: string) => `Leia ${url} e me ajude com perguntas sobre ela.`,
   },
   ja: {
     helpCenter: "ヘルプセンター",
@@ -124,6 +179,15 @@ const STRINGS: Record<string, DocsStrings> = {
     articles: "件の記事",
     language: "言語",
     notTranslated: (name: string) => `このページはまだ${name}で利用できません。`,
+    copyPage: "ページをコピー",
+    copied: "コピーしました",
+    pageActions: "その他の操作",
+    copyPageHint: "LLM 向けに Markdown としてコピー",
+    viewMarkdown: "Markdown で表示",
+    viewMarkdownHint: "このページをプレーンテキストで表示",
+    openIn: (name: string) => `${name} で開く`,
+    askHint: "このページについて質問する",
+    askAbout: (url: string) => `${url} を読んで、内容についての質問に答えてください。`,
   },
   "zh-CN": {
     helpCenter: "帮助中心",
@@ -140,6 +204,15 @@ const STRINGS: Record<string, DocsStrings> = {
     articles: "篇文章",
     language: "语言",
     notTranslated: (name: string) => `此页面尚无${name}版本。`,
+    copyPage: "复制页面",
+    copied: "已复制",
+    pageActions: "更多操作",
+    copyPageHint: "将页面复制为 Markdown，供 LLM 使用",
+    viewMarkdown: "以 Markdown 查看",
+    viewMarkdownHint: "以纯文本查看此页面",
+    openIn: (name: string) => `在 ${name} 中打开`,
+    askHint: "就此页面提问",
+    askAbout: (url: string) => `阅读 ${url}，并帮我解答相关问题。`,
   },
 };
 

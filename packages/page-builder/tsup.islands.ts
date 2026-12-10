@@ -8,7 +8,7 @@ import path from "node:path";
  * Each island is bundled on its own and marked `"use client"`. The server
  * entry imports them by that output path instead of bundling them, so React
  * keeps the client boundary. Everything an island receives from the server
- * must be serialisable. `nav-link` and `theme-mode-switcher` are also public
+ * must be serialisable. `nav-link`, `theme-mode-switcher` and `dropdown-menu` are also public
  * (`@frontlit/page-builder/islands/*`) so hosts can use them without loading
  * the full client bundle.
  */
@@ -19,6 +19,7 @@ export const islands: Record<string, string> = {
   "components/video-with-preview": "video-with-preview",
   "primitives/code-snippet": "code-snippet",
   "primitives/tabs": "tabs",
+  "primitives/dropdown-menu": "dropdown-menu",
   "blocks/header/mobile-menu": "header-mobile-menu",
   "blocks/header/github-stars": "header-github-stars",
   "blocks/marquee/marquee-track": "marquee-track",
