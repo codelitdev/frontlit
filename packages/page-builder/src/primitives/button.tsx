@@ -22,6 +22,17 @@ export const Button: React.FC<ButtonProps> = ({
   const buttonStyles = theme?.interactives?.button;
   const typographyStyles = theme?.typography?.button;
   const isIcon = size === "icon";
+  // An outline button is its border. Themes whose filled buttons drop the
+  // border would otherwise leave it invisible on the page.
+  const outline = variant === "outline";
+  const borderWidth =
+    outline && buttonStyles?.border?.width === "border-0"
+      ? undefined
+      : buttonStyles?.border?.width;
+  const borderStyle =
+    outline && buttonStyles?.border?.style === "border-none"
+      ? undefined
+      : buttonStyles?.border?.style;
 
   const classes = cn(
     // Base styles
@@ -39,9 +50,9 @@ export const Button: React.FC<ButtonProps> = ({
     // would stretch them off the size="icon" box.
     !isIcon && buttonStyles?.padding?.x,
     !isIcon && buttonStyles?.padding?.y,
-    buttonStyles?.border?.width,
+    borderWidth,
     buttonStyles?.border?.radius,
-    buttonStyles?.border?.style,
+    borderStyle,
     // buttonStyles?.border?.color,
     buttonStyles?.shadow,
     // Theme disabled states
