@@ -1,5 +1,11 @@
 # @frontlit/page-builder
 
+## 0.6.1
+
+### Patch Changes
+
+- 9284378: Editing a system theme no longer saves an untouched "X - Copy" in the custom themes. The copy joins the custom themes on its first change, or when it's used as the site theme, so opening the theme editor and leaving it saves nothing.
+
 ## 0.6.0
 
 ### Minor Changes
