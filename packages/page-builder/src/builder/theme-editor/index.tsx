@@ -11,6 +11,7 @@ import {
   Type,
 } from "lucide-react";
 import type { Theme, ThemeStyle, Typography } from "../../models";
+import { withCustomTheme } from "./custom-themes";
 import { cn } from "../../primitives/lib/utils";
 import { generateUniqueId } from "../../utils";
 import { ColorSelector } from "../controls";
@@ -286,9 +287,7 @@ export function ThemeEditor({
       } else {
         onPreview(updated);
       }
-      onCustomThemesChange(
-        customThemes.map((t) => (t.id === updated.id ? updated : t)),
-      );
+      onCustomThemesChange(withCustomTheme(customThemes, updated));
     },
     [appliedThemeId, customThemes, onApply, onPreview, onCustomThemesChange],
   );
@@ -299,10 +298,12 @@ export function ThemeEditor({
   );
 
   /**
-   * Opens a theme for editing. System themes are copied into the custom
-   * collection first ("X - Copy"), so the original stays pristine; the
-   * copy (or the custom theme itself) is previewed on the canvas; it only
-   * becomes the site theme through "Use".
+   * Opens a theme for editing. System themes are edited as a copy
+   * ("X - Copy"), so the original stays pristine. The copy joins the custom
+   * collection only on its first edit or when it is used (`commitTheme`,
+   * `applyEditedTheme`), so opening and leaving the editor saves nothing. The copy
+   * (or the custom theme itself) is previewed on the canvas; it only becomes
+   * the site theme through "Use".
    */
   const startEditing = useCallback(
     (themeItem: Theme, isSystem: boolean) => {
@@ -314,12 +315,22 @@ export function ThemeEditor({
           name: copyName(themeItem.name, takenNames),
           theme: JSON.parse(JSON.stringify(themeItem.theme)),
         };
-        onCustomThemesChange([...customThemes, target]);
       }
       onPreview(target);
       setNavigationStack([{ id: "categories", label: target.name }]);
     },
-    [systemThemes, customThemes, onPreview, onCustomThemesChange],
+    [systemThemes, customThemes, onPreview],
+  );
+
+  /** Makes the theme being edited the site theme, saving an unsaved copy first. */
+  const applyEditedTheme = useCallback(
+    (themeItem: Theme) => {
+      if (!systemThemes.some((t) => t.id === themeItem.id)) {
+        onCustomThemesChange(withCustomTheme(customThemes, themeItem));
+      }
+      onApply(themeItem);
+    },
+    [systemThemes, customThemes, onApply, onCustomThemesChange],
   );
 
   const renderDrillButton = (label: string, onClick: () => void) => (
@@ -633,7 +644,7 @@ export function ThemeEditor({
                 <button
                   type="button"
                   className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-                  onClick={() => onApply(theme)}
+                  onClick={() => applyEditedTheme(theme)}
                 >
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
                   Use this theme
