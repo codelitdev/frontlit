@@ -1,5 +1,18 @@
 # @frontlit/page-builder
 
+## 0.6.0
+
+### Minor Changes
+
+- 1ba2bf8: `PageBuilder` takes a `blockStarterSettings` prop: an app's own starter copy for new blocks, keyed by block name (such as its hero title or FAQ questions). It's written into a block when the block is added, and into the starter layout of a blank page, so the copy is stored with the page. `createWidgetInstance` and `createDefaultLayout` accept it too. Block defaults are unchanged, so existing pages render exactly as before.
+- 956716c: `DropdownMenu` is now a client island at `@frontlit/page-builder/islands/dropdown-menu`, so hosts can use the themed menu without loading the full client bundle.
+
+### Patch Changes
+
+- 5d5112d: Outline buttons keep their border in themes whose buttons have none (`border-0` or `border-none`), so they no longer blend into the page.
+- Updated dependencies [d39f2a3]
+  - @frontlit/text-editor@0.3.2
+
 ## 0.5.0
 
 ### Minor Changes
