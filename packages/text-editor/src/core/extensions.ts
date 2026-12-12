@@ -17,6 +17,7 @@ import Link from "@tiptap/extension-link";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { Dropcursor, Gapcursor, Placeholder, TrailingNode } from "@tiptap/extensions";
 import { createId } from "../create-id";
+import { LeadingGap } from "./leading-gap";
 import { lowlight } from "./lowlight";
 import { isSafeUrl } from "./urls";
 import type { BlockSchema, Profile } from "./types";
@@ -146,7 +147,8 @@ const AnchoredHeading = Heading.extend({
 export interface ProfileExtensionOptions {
   /**
    * Adds editing behaviour that doesn't change the schema: placeholder,
-   * drop and gap cursors, a trailing paragraph, syntax highlighting,
+   * drop and gap cursors (with a click target above a leading block),
+   * a trailing paragraph, syntax highlighting,
    * resizable tables and link autolinking.
    */
   editing?: boolean;
@@ -237,6 +239,7 @@ export function createProfileExtensions(
       Placeholder.configure({ placeholder: placeholder || "Write something…" }),
       Dropcursor.configure({ color: "hsl(var(--foreground))", width: 2 }),
       Gapcursor,
+      LeadingGap,
       TrailingNode,
     );
   return extensions;
