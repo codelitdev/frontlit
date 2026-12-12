@@ -4,12 +4,21 @@ import { themes } from "./primitives";
 import { blockRegistry } from "./registry";
 
 /**
+ * Starter copy an app gives new blocks, keyed by block name, such as its own
+ * hero title or FAQ questions. It's written into a block when the block is
+ * added, so it's stored with the page like text the author typed. Block
+ * defaults stay neutral and the same in every app.
+ */
+export type BlockStarterSettings = Partial<Record<string, Record<string, unknown>>>;
+
+/**
  * Creates a new widget instance for the given block name, seeded with that
- * block's default settings.
+ * block's default settings, then the app's starter copy, then `overrides`.
  */
 export function createWidgetInstance(
   name: string,
   overrides?: Record<string, unknown>,
+  starter?: BlockStarterSettings,
 ): WidgetInstance {
   const definition = blockRegistry[name];
   return {
@@ -20,6 +29,7 @@ export function createWidgetInstance(
     shared: ["header", "footer"].includes(name),
     settings: {
       ...(definition?.getDefaultSettings?.() ?? {}),
+      ...(starter?.[name] ?? {}),
       ...(overrides ?? {}),
     },
   };
@@ -79,15 +89,15 @@ export function getDefaultTheme(): Theme {
  * available block — used both as the FrontLit marketing landing page and
  * as the page builder demo's starting point.
  */
-export function createDefaultLayout(): WidgetInstance[] {
+export function createDefaultLayout(starter?: BlockStarterSettings): WidgetInstance[] {
   return ensureRequiredSharedWidgets([
-    createWidgetInstance("header", { ctaHref: "/builder" }),
-    createWidgetInstance("hero", { buttonAction: "/builder" }),
-    createWidgetInstance("featured"),
-    createWidgetInstance("content"),
-    createWidgetInstance("pricing"),
-    createWidgetInstance("faq"),
-    createWidgetInstance("email-form"),
-    createWidgetInstance("footer"),
+    createWidgetInstance("header", { ctaHref: "/builder" }, starter),
+    createWidgetInstance("hero", { buttonAction: "/builder" }, starter),
+    createWidgetInstance("featured", undefined, starter),
+    createWidgetInstance("content", undefined, starter),
+    createWidgetInstance("pricing", undefined, starter),
+    createWidgetInstance("faq", undefined, starter),
+    createWidgetInstance("email-form", undefined, starter),
+    createWidgetInstance("footer", undefined, starter),
   ]);
 }

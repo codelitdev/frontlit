@@ -5,6 +5,7 @@ import type { PageData, PageSeo, Theme, WidgetInstance } from "../models";
 import { PageRenderer } from "../renderer";
 import { getAddableBlocks, getWidget } from "../registry";
 import {
+  type BlockStarterSettings,
   createDefaultLayout,
   createWidgetInstance,
   ensureRequiredSharedWidgets,
@@ -54,6 +55,12 @@ export interface PageBuilderProps {
    * preview's `PageRenderer`. Omit it to render native `<a>` tags.
    */
   linkComponent?: PageBuilderLinkComponent;
+  /**
+   * The app's starter copy for new blocks, keyed by block name. It's
+   * written into a block when it's added (and into the starter layout of a
+   * blank page), so each app can show its own example text.
+   */
+  blockStarterSettings?: BlockStarterSettings;
   className?: string;
 }
 
@@ -83,6 +90,7 @@ export function PageBuilder({
   onChange,
   allowThemeEditing = true,
   linkComponent,
+  blockStarterSettings,
   className,
 }: PageBuilderProps) {
   const [layout, setLayout] = useState<WidgetInstance[]>(() =>
@@ -97,7 +105,7 @@ export function PageBuilder({
             })),
           ),
         )
-      : createDefaultLayout(),
+      : createDefaultLayout(blockStarterSettings),
   );
   const [theme, setTheme] = useState<Theme>(() => initialTheme ?? getDefaultTheme());
   const [previewTheme, setPreviewTheme] = useState<Theme | null>(null);
@@ -214,7 +222,7 @@ export function PageBuilder({
   }
 
   function addWidget(name: string) {
-    const instance = createWidgetInstance(name);
+    const instance = createWidgetInstance(name, undefined, blockStarterSettings);
     setLayout((prev) => {
       if (insertAfter === "end" || insertAfter === null) {
         const footerIndex = prev.findIndex((w) => w.name === "footer");
