@@ -22,6 +22,12 @@ import {
 } from "../inbox-ai/usage";
 import { siteOriginForTeam } from "../utils/site-url";
 import { logger } from "../services/log";
+import {
+  buildLexicalIndex,
+  searchLexical,
+  type LexicalHit,
+  type LexicalIndex,
+} from "./lexical";
 
 export interface SearchResult {
   documentId: string;
@@ -38,40 +44,38 @@ export interface SearchResult {
   revisionId?: string;
   evidenceId?: string;
   url?: string;
+  /** The part of `content` around the match (always set by searchContent). */
+  snippet?: string;
+  /** Words in the result that matched, for highlighting. */
+  matches?: string[];
 }
 
 /** Reciprocal rank fusion constant; 60 is the usual default. */
 const RRF_K = 60;
 /** Cosine similarity below this isn't treated as a vector match. */
 const VECTOR_FLOOR = 0.25;
-const MAX_QUERY_TOKENS = 32;
 
 type Row = typeof searchChunks.$inferSelect;
 
-/** OR of the query's words (prefix-matched when 3+ characters), so a
- * chunk matching most words ranks above one matching a few, and a chunk
- * missing one word still matches. */
-export function toTsQuery(query: string): string | null {
-  const tokens = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(
-    0,
-    MAX_QUERY_TOKENS,
-  );
-  if (!tokens.length) return null;
-  return tokens.map((token) => (token.length >= 3 ? `${token}:*` : token)).join(" | ");
-}
-
-/** Fuses ranked lists; items in several lists, or high in one, win. */
-export function reciprocalRankFusion<T>(lists: T[][], key: (item: T) => string) {
+/** Fuses ranked lists; items in several lists, or high in one, win. A
+ * list's weight scales its votes. */
+export function reciprocalRankFusion<T>(
+  lists: T[][],
+  key: (item: T) => string,
+  weights: number[] = lists.map(() => 1),
+) {
   const scores = new Map<string, { item: T; score: number }>();
-  for (const list of lists) {
+  lists.forEach((list, l) => {
     list.forEach((item, index) => {
       const k = key(item);
       const entry = scores.get(k) ?? { item, score: 0 };
-      entry.score += 1 / (RRF_K + index + 1);
+      entry.score += weights[l] / (RRF_K + index + 1);
       scores.set(k, entry);
     });
-  }
-  const best = lists.filter((list) => list.length).length / (RRF_K + 1);
+  });
+  const best =
+    lists.reduce((sum, list, l) => sum + (list.length ? weights[l] : 0), 0) /
+    (RRF_K + 1);
   return [...scores.values()]
     .sort((a, b) => b.score - a.score)
     .map(({ item, score }) => ({ item, similarity: best ? score / best : 0 }));
@@ -138,29 +142,6 @@ async function liveScope(teamId: string, locale: string | null) {
   return { live, conditions };
 }
 
-async function keywordMatches(
-  teamId: string,
-  scope: SQL,
-  query: string,
-  limit: number,
-) {
-  const tsquery = toTsQuery(query);
-  if (!tsquery) return [];
-  const q = sql`to_tsquery('english', ${tsquery})`;
-  return db
-    .select()
-    .from(searchChunks)
-    .where(
-      and(
-        eq(searchChunks.teamId, teamId),
-        scope,
-        sql`${searchChunks.searchText} @@ ${q}`,
-      ),
-    )
-    .orderBy(sql`ts_rank_cd(${searchChunks.searchText}, ${q}) desc`)
-    .limit(limit);
-}
-
 async function vectorMatches(
   teamId: string,
   scope: SQL,
@@ -210,11 +191,17 @@ async function vectorMatches(
     .limit(limit);
 }
 
+/** Word matches outrank meaning matches: with this weight, every word
+ * match in the pool ranks above a chunk only the vector search found. */
+const WORD_WEIGHT = 2;
+
 /**
- * Hybrid retrieval over everything a team has published: Postgres
- * full-text search always, plus vector search when the team has an
- * embedding key, merged with reciprocal rank fusion. Returns up to `limit`
- * chunks, best first.
+ * The one search over everything a team has published, used by the site
+ * search box, support form, chatbot, help desk AI, MCP and admin. Word
+ * search (./lexical: typo-tolerant, prefix-matched, ranked like a docs
+ * search engine) always, plus vector search when the team has an
+ * embedding key, merged with weighted reciprocal rank fusion. Returns up
+ * to `limit` chunks, best first, each with a snippet around the match.
  */
 export async function searchContent(
   teamId: string,
@@ -225,44 +212,102 @@ export async function searchContent(
 ): Promise<SearchResult[]> {
   const { live, conditions } = await liveScope(teamId, locale);
   if (!conditions.length || !query.trim()) return [];
-  const scope = sql.join(
+  const scope = sql`(${sql.join(
     conditions.map((condition) => sql`(${condition})`),
     sql` or `,
-  );
-  const scoped = sql`(${scope})`;
+  )})`;
   const pool = Math.max(limit, 30);
-  const [keyword, vector] = await Promise.all([
-    keywordMatches(teamId, scoped, query, pool),
-    vectorMatches(teamId, scoped, query, pool),
+  const [{ rows, index }, vector] = await Promise.all([
+    lexicalIndexFor(teamId, locale, scope),
+    vectorMatches(teamId, scope, query, pool),
   ]);
-  const fused = reciprocalRankFusion([keyword, vector], (row) => row.id).slice(
-    0,
-    limit,
+  const hits = searchLexical(index, query, pool);
+  const hitById = new Map<string, LexicalHit>(
+    hits.map((hit) => [rows[hit.index].id, hit]),
   );
+  const fused = reciprocalRankFusion(
+    [hits.map((hit) => rows[hit.index]), vector],
+    (row) => row.id,
+    [WORD_WEIGHT, 1],
+  ).slice(0, limit);
   if (!fused.length) return [];
 
   const origin = await siteOriginForTeam(teamId);
   return fused.map(({ item: row, similarity }) => {
-    // Changelog entries are one page; link to the entry, not a heading.
-    const anchor = row.kind === "changelog" ? null : row.anchor;
-    const result: SearchResult = {
-      documentId: row.sourceId,
-      slug: row.slug,
-      title: row.title,
-      heading: row.heading,
-      anchor,
-      content: row.content,
-      similarity,
-      kind: row.kind,
-      url: `${origin}${locale && row.kind === "doc" ? `/${docsLocaleSegment(locale)}` : ""}${publicContentPath(row.kind, row.slug, anchor)}`,
+    const hit = hitById.get(row.id);
+    return {
+      ...toResult(row, similarity, { live, origin, locale }),
+      snippet: hit?.snippet ?? row.content.replace(/\s+/g, " ").slice(0, 180),
+      matches: hit?.matches ?? [],
     };
-    if (row.kind === "doc" && row.revisionId)
-      Object.assign(result, {
-        publicationId: live.publicationId,
-        policyEpoch: live.policyEpoch,
-        revisionId: row.revisionId,
-        evidenceId: `${row.revisionId}:${row.position}`,
-      });
-    return result;
   });
+}
+
+function toResult(
+  row: Row,
+  similarity: number,
+  {
+    live,
+    origin,
+    locale,
+  }: {
+    live: Awaited<ReturnType<typeof liveScope>>["live"];
+    origin: string;
+    locale: string | null;
+  },
+): SearchResult {
+  // Changelog entries are one page; link to the entry, not a heading.
+  const anchor = row.kind === "changelog" ? null : row.anchor;
+  const result: SearchResult = {
+    documentId: row.sourceId,
+    slug: row.slug,
+    title: row.title,
+    heading: row.heading,
+    anchor,
+    content: row.content,
+    similarity,
+    kind: row.kind,
+    url: `${origin}${locale && row.kind === "doc" ? `/${docsLocaleSegment(locale)}` : ""}${publicContentPath(row.kind, row.slug, anchor)}`,
+  };
+  if (row.kind === "doc" && row.revisionId)
+    Object.assign(result, {
+      publicationId: live.publicationId,
+      policyEpoch: live.policyEpoch,
+      revisionId: row.revisionId,
+      evidenceId: `${row.revisionId}:${row.position}`,
+    });
+  return result;
+}
+
+/** Built word indexes, by team and docs locale. Each is checked against
+ * the live chunks on every search and rebuilt when they changed. */
+const lexicalIndexes = new Map<
+  string,
+  { fingerprint: string; rows: Row[]; index: LexicalIndex }
+>();
+const MAX_LEXICAL_INDEXES = 200;
+
+async function lexicalIndexFor(teamId: string, locale: string | null, scope: SQL) {
+  const where = and(eq(searchChunks.teamId, teamId), scope);
+  const [{ fingerprint }] = await db
+    .select({
+      fingerprint: sql<string>`coalesce(md5(string_agg(${searchChunks.id} || ':' || ${searchChunks.sourceHash}, ',' order by ${searchChunks.id})), '')`,
+    })
+    .from(searchChunks)
+    .where(where);
+  const key = `${teamId}:${locale ?? ""}`;
+  const cached = lexicalIndexes.get(key);
+  if (cached?.fingerprint === fingerprint) {
+    // Most recently used last, so the oldest is evicted first.
+    lexicalIndexes.delete(key);
+    lexicalIndexes.set(key, cached);
+    return cached;
+  }
+  const rows = await db.select().from(searchChunks).where(where);
+  const built = { fingerprint, rows, index: buildLexicalIndex(rows) };
+  lexicalIndexes.delete(key);
+  lexicalIndexes.set(key, built);
+  if (lexicalIndexes.size > MAX_LEXICAL_INDEXES)
+    lexicalIndexes.delete(lexicalIndexes.keys().next().value!);
+  return built;
 }

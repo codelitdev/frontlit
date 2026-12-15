@@ -9,7 +9,7 @@ import { aiSettings, searchChunks, searchIndexRequests } from "../db/schema";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { createPage, publishPage, updatePage } from "../pages/queries";
 import { drainSearchIndex, requestSearchIndex, syncSearchChunks } from "./indexer";
-import { reciprocalRankFusion, searchContent, toTsQuery } from "./search";
+import { reciprocalRankFusion, searchContent } from "./search";
 import { extractPageChunks } from "./extract";
 import { parseRanking } from "./rerank";
 
@@ -52,13 +52,6 @@ async function publishBuilderPage(teamId: string, name: string, layout: unknown[
 }
 
 describe("query helpers", () => {
-  it("ORs the query's words and prefix-matches longer ones", () => {
-    expect(toTsQuery("How do I cancel my plan?")).toBe(
-      "how:* | do | i | cancel:* | my | plan:*",
-    );
-    expect(toTsQuery("  !!! ")).toBeNull();
-  });
-
   it("ranks items found by several lists above single-list hits", () => {
     const fused = reciprocalRankFusion(
       [
@@ -70,6 +63,13 @@ describe("query helpers", () => {
     expect(fused[0].item).toBe("c");
     expect(fused.map((f) => f.item)).toEqual(["c", "a", "b", "d"]);
     expect(fused[0].similarity).toBeLessThanOrEqual(1);
+  });
+
+  it("ranks every word match above meaning-only matches when weighted", () => {
+    const words = Array.from({ length: 30 }, (_, i) => `w${i}`);
+    const fused = reciprocalRankFusion([words, ["v", "w29"]], (x) => x, [2, 1]);
+    expect(fused[0].item).toBe("w29");
+    expect(fused.at(-1)?.item).toBe("v");
   });
 
   it("parses the reranker's reply and ignores out-of-range numbers", () => {
@@ -118,6 +118,32 @@ describe("page extraction", () => {
       },
       { heading: "FAQ", anchor: null, content: "Is there a free plan?\nYes, forever." },
     ]);
+  });
+});
+
+describe("searchContent word search", () => {
+  it("finds typos and prefixes, with a snippet, and sees new publishes", async () => {
+    const { team } = await seedTeam(db);
+    const documentId = await publishDoc(team.id, "Webhooks", [
+      heading("Verify the signature"),
+      paragraph("Every webhook request carries a signature header."),
+    ]);
+    await syncSearchChunks(team.id);
+
+    const [hit] = await searchContent(team.id, "webhok signa");
+    expect(hit).toMatchObject({
+      documentId,
+      heading: "Verify the signature",
+      anchor: "verify-the-signature",
+    });
+    expect(hit.snippet).toContain("signature header");
+    expect(hit.matches).toEqual(expect.arrayContaining(["webhook", "signature"]));
+
+    expect(await searchContent(team.id, "thumbnail")).toEqual([]);
+    await publishDoc(team.id, "Images", [paragraph("Thumbnails are made on upload.")]);
+    await syncSearchChunks(team.id);
+    const [image] = await searchContent(team.id, "thumbnial");
+    expect(image.title).toBe("Images");
   });
 });
 
