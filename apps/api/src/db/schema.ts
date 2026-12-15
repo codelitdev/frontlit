@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   foreignKey,
   index,
   integer,
@@ -510,6 +511,10 @@ export const docSections = pgTable(
   ],
 );
 
+const tsvector = customType<{ data: string }>({
+  dataType: () => "tsvector",
+});
+
 export const searchSourceKinds = [
   "doc",
   "page",
@@ -525,7 +530,7 @@ export type SearchSourceKind = (typeof searchSourceKinds)[number];
  * Rows are derived from published content by the search index worker
  * (`search/indexer.ts`) and rebuilt when a source's `sourceHash` changes.
  *
- * - Word search runs in memory over these rows (`search/lexical.ts`).
+ * - `searchText` powers Postgres full-text search for every team.
  * - `embedding` is only filled when the team configured an embedding key;
  *   `embeddingModel` says which model produced it, so a provider change
  *   re-embeds instead of mixing vector spaces. 1536 dims matches
@@ -562,12 +567,16 @@ export const searchChunks = pgTable(
     content: text("content").notNull(),
     /** Docs translation locale; null for the default locale and other kinds. */
     locale: text("locale"),
+    searchText: tsvector("search_text").generatedAlwaysAs(
+      sql`setweight(to_tsvector('english', coalesce(title, '') || ' ' || coalesce(heading, '')), 'A') || setweight(to_tsvector('english', content), 'B') || setweight(to_tsvector('english', context), 'C')`,
+    ),
     embedding: vector("embedding", { dimensions: 1536 }),
     embeddingModel: text("embedding_model"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
     index("search_chunks_source_idx").on(table.teamId, table.kind, table.sourceId),
+    index("search_chunks_text_idx").using("gin", table.searchText),
     index("search_chunks_embedding_idx").using(
       "hnsw",
       table.embedding.op("vector_cosine_ops"),

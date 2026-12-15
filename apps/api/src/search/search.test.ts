@@ -9,7 +9,12 @@ import { aiSettings, searchChunks, searchIndexRequests } from "../db/schema";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { createPage, publishPage, updatePage } from "../pages/queries";
 import { drainSearchIndex, requestSearchIndex, syncSearchChunks } from "./indexer";
-import { reciprocalRankFusion, searchContent } from "./search";
+import {
+  reciprocalRankFusion,
+  searchContent,
+  searchForVisitors,
+  toTsQuery,
+} from "./search";
 import { extractPageChunks } from "./extract";
 import { parseRanking } from "./rerank";
 
@@ -52,6 +57,13 @@ async function publishBuilderPage(teamId: string, name: string, layout: unknown[
 }
 
 describe("query helpers", () => {
+  it("ORs the query's words and prefix-matches longer ones", () => {
+    expect(toTsQuery("How do I cancel my plan?")).toBe(
+      "how:* | do | i | cancel:* | my | plan:*",
+    );
+    expect(toTsQuery("  !!! ")).toBeNull();
+  });
+
   it("ranks items found by several lists above single-list hits", () => {
     const fused = reciprocalRankFusion(
       [
@@ -121,7 +133,7 @@ describe("page extraction", () => {
   });
 });
 
-describe("searchContent word search", () => {
+describe("searchForVisitors", () => {
   it("finds typos and prefixes, with a snippet, and sees new publishes", async () => {
     const { team } = await seedTeam(db);
     const documentId = await publishDoc(team.id, "Webhooks", [
@@ -130,7 +142,7 @@ describe("searchContent word search", () => {
     ]);
     await syncSearchChunks(team.id);
 
-    const [hit] = await searchContent(team.id, "webhok signa");
+    const [hit] = await searchForVisitors(team.id, "webhok signa");
     expect(hit).toMatchObject({
       documentId,
       heading: "Verify the signature",
@@ -139,10 +151,10 @@ describe("searchContent word search", () => {
     expect(hit.snippet).toContain("signature header");
     expect(hit.matches).toEqual(expect.arrayContaining(["webhook", "signature"]));
 
-    expect(await searchContent(team.id, "thumbnail")).toEqual([]);
+    expect(await searchForVisitors(team.id, "thumbnail")).toEqual([]);
     await publishDoc(team.id, "Images", [paragraph("Thumbnails are made on upload.")]);
     await syncSearchChunks(team.id);
-    const [image] = await searchContent(team.id, "thumbnial");
+    const [image] = await searchForVisitors(team.id, "thumbnial");
     expect(image.title).toBe("Images");
   });
 });

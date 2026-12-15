@@ -44,7 +44,7 @@ export interface SearchResult {
   revisionId?: string;
   evidenceId?: string;
   url?: string;
-  /** The part of `content` around the match (always set by searchContent). */
+  /** The part of `content` around the match (set by searchForVisitors). */
   snippet?: string;
   /** Words in the result that matched, for highlighting. */
   matches?: string[];
@@ -54,8 +54,21 @@ export interface SearchResult {
 const RRF_K = 60;
 /** Cosine similarity below this isn't treated as a vector match. */
 const VECTOR_FLOOR = 0.25;
+const MAX_QUERY_TOKENS = 32;
 
 type Row = typeof searchChunks.$inferSelect;
+
+/** OR of the query's words (prefix-matched when 3+ characters), so a
+ * chunk matching most words ranks above one matching a few, and a chunk
+ * missing one word still matches. */
+export function toTsQuery(query: string): string | null {
+  const tokens = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])].slice(
+    0,
+    MAX_QUERY_TOKENS,
+  );
+  if (!tokens.length) return null;
+  return tokens.map((token) => (token.length >= 3 ? `${token}:*` : token)).join(" | ");
+}
 
 /** Fuses ranked lists; items in several lists, or high in one, win. A
  * list's weight scales its votes. */
@@ -142,6 +155,29 @@ async function liveScope(teamId: string, locale: string | null) {
   return { live, conditions };
 }
 
+async function keywordMatches(
+  teamId: string,
+  scope: SQL,
+  query: string,
+  limit: number,
+) {
+  const tsquery = toTsQuery(query);
+  if (!tsquery) return [];
+  const q = sql`to_tsquery('english', ${tsquery})`;
+  return db
+    .select()
+    .from(searchChunks)
+    .where(
+      and(
+        eq(searchChunks.teamId, teamId),
+        scope,
+        sql`${searchChunks.searchText} @@ ${q}`,
+      ),
+    )
+    .orderBy(sql`ts_rank_cd(${searchChunks.searchText}, ${q}) desc`)
+    .limit(limit);
+}
+
 async function vectorMatches(
   teamId: string,
   scope: SQL,
@@ -191,17 +227,22 @@ async function vectorMatches(
     .limit(limit);
 }
 
-/** Word matches outrank meaning matches: with this weight, every word
- * match in the pool ranks above a chunk only the vector search found. */
-const WORD_WEIGHT = 2;
+/** `liveScope` as one SQL condition, or null when nothing is live. */
+async function scopeFor(teamId: string, locale: string | null) {
+  const { live, conditions } = await liveScope(teamId, locale);
+  if (!conditions.length) return null;
+  const scope = sql`(${sql.join(
+    conditions.map((condition) => sql`(${condition})`),
+    sql` or `,
+  )})`;
+  return { live, scope };
+}
 
 /**
- * The one search over everything a team has published, used by the site
- * search box, support form, chatbot, help desk AI, MCP and admin. Word
- * search (./lexical: typo-tolerant, prefix-matched, ranked like a docs
- * search engine) always, plus vector search when the team has an
- * embedding key, merged with weighted reciprocal rank fusion. Returns up
- * to `limit` chunks, best first, each with a snippet around the match.
+ * Retrieval for AI answers and agents: the chatbot, help desk AI, MCP and
+ * the admin search that previews them. Postgres full-text search always,
+ * plus vector search when the team has an embedding key, merged with
+ * reciprocal rank fusion. Returns up to `limit` chunks, best first.
  */
 export async function searchContent(
   teamId: string,
@@ -210,16 +251,49 @@ export async function searchContent(
   /** A docs translation locale; default-language content when omitted. */
   locale: string | null = null,
 ): Promise<SearchResult[]> {
-  const { live, conditions } = await liveScope(teamId, locale);
-  if (!conditions.length || !query.trim()) return [];
-  const scope = sql`(${sql.join(
-    conditions.map((condition) => sql`(${condition})`),
-    sql` or `,
-  )})`;
+  const scoped = query.trim() ? await scopeFor(teamId, locale) : null;
+  if (!scoped) return [];
+  const pool = Math.max(limit, 30);
+  const [keyword, vector] = await Promise.all([
+    keywordMatches(teamId, scoped.scope, query, pool),
+    vectorMatches(teamId, scoped.scope, query, pool),
+  ]);
+  const fused = reciprocalRankFusion([keyword, vector], (row) => row.id).slice(
+    0,
+    limit,
+  );
+  if (!fused.length) return [];
+
+  const origin = await siteOriginForTeam(teamId);
+  return fused.map(({ item: row, similarity }) =>
+    toResult(row, similarity, { live: scoped.live, origin, locale }),
+  );
+}
+
+/** Word matches outrank meaning matches: with this weight, every word
+ * match in the pool ranks above a chunk only the vector search found. */
+const WORD_WEIGHT = 2;
+
+/**
+ * Search for people typing into a site's search box, support form or chat
+ * widget. Word search (./lexical: typo-tolerant, prefix-matched, ranked
+ * like a docs search engine) always, plus vector search when the team has
+ * an embedding key, merged with weighted reciprocal rank fusion. Returns
+ * up to `limit` chunks, best first, each with a snippet around the match.
+ */
+export async function searchForVisitors(
+  teamId: string,
+  query: string,
+  limit = 6,
+  /** A docs translation locale; default-language content when omitted. */
+  locale: string | null = null,
+): Promise<SearchResult[]> {
+  const scoped = query.trim() ? await scopeFor(teamId, locale) : null;
+  if (!scoped) return [];
   const pool = Math.max(limit, 30);
   const [{ rows, index }, vector] = await Promise.all([
-    lexicalIndexFor(teamId, locale, scope),
-    vectorMatches(teamId, scope, query, pool),
+    lexicalIndexFor(teamId, locale, scoped.scope),
+    vectorMatches(teamId, scoped.scope, query, pool),
   ]);
   const hits = searchLexical(index, query, pool);
   const hitById = new Map<string, LexicalHit>(
@@ -236,7 +310,7 @@ export async function searchContent(
   return fused.map(({ item: row, similarity }) => {
     const hit = hitById.get(row.id);
     return {
-      ...toResult(row, similarity, { live, origin, locale }),
+      ...toResult(row, similarity, { live: scoped.live, origin, locale }),
       snippet: hit?.snippet ?? row.content.replace(/\s+/g, " ").slice(0, 180),
       matches: hit?.matches ?? [],
     };

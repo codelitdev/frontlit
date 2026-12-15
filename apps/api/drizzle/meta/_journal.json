@@ -201,8 +201,8 @@
     {
       "idx": 28,
       "version": "7",
-      "when": 1797306792514,
-      "tag": "0028_drop_search_text",
+      "when": 1797345059396,
+      "tag": "0028_restore_search_text",
       "breakpoints": true
     }
   ]
