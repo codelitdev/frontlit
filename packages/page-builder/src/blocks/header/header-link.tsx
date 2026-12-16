@@ -17,7 +17,7 @@ export function HeaderLink({
 }) {
   if (link.isButton) {
     return (
-      <NavLink href={link.href} onClick={onClick}>
+      <NavLink href={link.href} onClick={onClick} eagerPrefetch>
         <Button
           size={fullWidth ? undefined : "sm"}
           theme={theme}
@@ -30,7 +30,7 @@ export function HeaderLink({
   }
 
   return (
-    <NavLink href={link.href} onClick={onClick} className="no-underline">
+    <NavLink href={link.href} onClick={onClick} className="no-underline" eagerPrefetch>
       <PrimitiveLink theme={theme} className="no-underline">
         {link.label}
       </PrimitiveLink>

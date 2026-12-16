@@ -50,7 +50,7 @@ export function HeaderWidget({
   const repo = parseGithubRepo(githubRepo);
 
   const logo = (
-    <NavLink href="/" className="no-underline">
+    <NavLink href="/" className="no-underline" eagerPrefetch>
       <div className="flex items-center gap-2">
         {resolvedLogoImage && (
           <Image
@@ -96,7 +96,7 @@ export function HeaderWidget({
       ))}
       {hasCta && (
         <div className="hidden lg:!block">
-          <NavLink href={ctaHref}>
+          <NavLink href={ctaHref} eagerPrefetch>
             <Button theme={overriddenTheme} size="sm">
               {ctaLabel}
             </Button>
