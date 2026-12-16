@@ -10,6 +10,9 @@ export interface PageBuilderLinkProps {
   onClick?: React.MouseEventHandler<HTMLAnchorElement>;
   target?: string;
   rel?: string;
+  /** Primary navigation (the header): a host may prefetch it as soon as it
+   * is visible instead of waiting for hover. */
+  eagerPrefetch?: boolean;
 }
 
 /**
@@ -54,6 +57,8 @@ interface NavLinkProps {
   style?: React.CSSProperties;
   className?: string;
   onClick?: () => void;
+  /** See `PageBuilderLinkProps.eagerPrefetch`. */
+  eagerPrefetch?: boolean;
 }
 
 /**
@@ -68,6 +73,7 @@ export function NavLink({
   style,
   className = "",
   onClick,
+  eagerPrefetch,
 }: NavLinkProps) {
   const LinkComponent = usePageBuilderLinkComponent();
   const isInternal = Boolean(href && href.startsWith("/"));
@@ -87,6 +93,7 @@ export function NavLink({
         onClick={handleClick}
         target={target}
         rel={rel}
+        eagerPrefetch={eagerPrefetch}
       >
         {children}
       </LinkComponent>

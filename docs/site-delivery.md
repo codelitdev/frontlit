@@ -361,6 +361,11 @@ Public pages are fully cached, so `next/link`'s default viewport prefetch
 would download every visible link's page, data and preloaded hero image (a
 docs sidebar alone lists every article). Public-site links use `SiteLink`,
 which prefetches on intent: hover, focus or touch.
+
+The header is the exception: its links (logo, nav links, CTA) prefetch when
+visible. They are few, and a hover rarely leaves a prefetch enough time
+before the click, so the click would wait on a full render instead. Blocks
+opt a link in with `NavLink`'s `eagerPrefetch`.
 - Tenant code injection never blocks rendering: injected scripts are
   deferred where possible.
 
