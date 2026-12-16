@@ -2,7 +2,7 @@ import { readDocumentation } from "../documentation/publications";
 import { readLocalizedDocumentation } from "../documentation/localized";
 import { getSiteLanguages } from "../site/languages";
 import { servedFeaturedImage } from "../documents/featured-image";
-import { searchContent } from "../search/search";
+import { searchForVisitors } from "../search/search";
 import { DocsContentError } from "@frontlit/text-editor/docs";
 import { documentationErrorBody } from "../documentation/content-validation";
 import { Router } from "express";
@@ -718,7 +718,7 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
 
-      const chunks = await searchContent(
+      const chunks = await searchForVisitors(
         team.id,
         query.q,
         query.k,

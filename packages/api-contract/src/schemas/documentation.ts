@@ -205,6 +205,10 @@ export const documentationSearchResultSchema = z.object({
   kind: z.enum(["blog", "doc", "changelog", "page", "api-operation"]).optional(),
   /** Public URL of the match on the team's site, #anchor included. */
   url: z.string().optional(),
+  /** The part of `content` around the match. */
+  snippet: z.string().optional(),
+  /** The result's words that matched, for highlighting. */
+  matches: z.array(z.string()).optional(),
 });
 
 export const documentationVersionBodySchema = z
