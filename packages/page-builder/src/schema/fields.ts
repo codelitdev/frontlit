@@ -134,6 +134,7 @@ export const pageWidthSchema = z.enum([
   "max-w-4xl",
   "max-w-5xl",
   "max-w-6xl",
+  "max-w-7xl",
 ]);
 const blendModeSchema = z.enum([
   "normal",

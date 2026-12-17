@@ -218,7 +218,7 @@
 @source inline("{lg:,}text-{sm,base,lg,xl,2xl,3xl,4xl,5xl,6xl,7xl,8xl,9xl}");
 @source inline("{p,px,py}-{0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,24,32,40,48,56,64}");
 @source inline("rounded-{none,sm,md,lg,xl,2xl,3xl,full}");
-@source inline("{lg:,}max-w-{2xl,3xl,4xl,5xl,6xl}");
+@source inline("{lg:,}max-w-{2xl,3xl,4xl,5xl,6xl,7xl}");
 @source inline("{hover:,dark:,}shadow-{2xs,xs,sm,md,lg,xl,2xl,inner,none}");
 @source inline("{hover:,disabled:,dark:,}bg-{slate,gray,zinc,neutral,stone,red,orange,amber,yellow,lime,green,emerald,teal,cyan,sky,blue,indigo,violet,purple,fuchsia,pink,rose}-{50,{100..900..100},950}");
 @source inline("{hover:,disabled:,dark:,}text-{slate,gray,zinc,neutral,stone,red,orange,amber,yellow,lime,green,emerald,teal,cyan,sky,blue,indigo,violet,purple,fuchsia,pink,rose}-{50,{100..900..100},950}");

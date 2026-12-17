@@ -268,7 +268,13 @@ export interface ThemeStyle {
   };
   structure: {
     page: {
-      width: "max-w-2xl" | "max-w-3xl" | "max-w-4xl" | "max-w-5xl" | "max-w-6xl";
+      width:
+        | "max-w-2xl"
+        | "max-w-3xl"
+        | "max-w-4xl"
+        | "max-w-5xl"
+        | "max-w-6xl"
+        | "max-w-7xl";
     };
     section: {
       /** Draw a 1px hairline between sections. */

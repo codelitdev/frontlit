@@ -93,6 +93,7 @@ export function DocsSearch({
   teamId,
   publicApiBaseUrl,
   size = "lg",
+  wideResults = false,
   locale = null,
   placeholder = "Search for articles…",
   label = "Search documentation",
@@ -101,6 +102,8 @@ export function DocsSearch({
   teamId: string;
   publicApiBaseUrl: string;
   size?: "sm" | "lg";
+  /** Lets results extend past a narrow input (the docs sidebar). */
+  wideResults?: boolean;
   /** A translated docs area searches only its own language. */
   locale?: string | null;
   placeholder?: string;
@@ -210,7 +213,7 @@ export function DocsSearch({
         (groups.length > 0 || status === "empty") && (
           <PageCard
             theme={theme}
-            className="absolute z-20 mt-2 max-h-[70vh] w-full overflow-auto shadow-lg"
+            className={`absolute z-20 mt-2 max-h-[70vh] w-full overflow-auto shadow-lg ${wideResults ? "@3xl:w-[28rem] @3xl:min-w-full" : ""}`}
           >
             <ul id={listId} role="listbox" aria-label={label}>
               {status === "empty" ? (

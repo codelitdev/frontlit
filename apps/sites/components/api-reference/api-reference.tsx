@@ -105,21 +105,26 @@ async function Shell({
     <Section theme={theme}>
       {/* Columns follow the theme's container width, not the viewport:
           narrow themes (Editorial) drop the code column below the content. */}
-      <div className="@container flex flex-col gap-8">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <Breadcrumb items={crumbs} theme={theme} />
-          <div className="w-full lg:max-w-xs">
-            <DocsSearch teamId={teamId} publicApiBaseUrl={publicApiBaseUrl} size="sm" />
-          </div>
-        </div>
+      <div className="@container">
         <div
           className={
             aside
-              ? "grid gap-10 @3xl:grid-cols-[220px_minmax(0,1fr)] @5xl:grid-cols-[220px_minmax(0,1fr)_minmax(0,360px)]"
-              : "grid gap-10 @3xl:grid-cols-[220px_minmax(0,1fr)]"
+              ? "grid gap-10 @3xl:grid-cols-[220px_minmax(0,1fr)] @5xl:grid-cols-[220px_minmax(0,1fr)_minmax(0,360px)] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)_minmax(0,360px)] @min-[76rem]:gap-12"
+              : "grid gap-10 @3xl:grid-cols-[220px_minmax(0,1fr)] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)] @min-[76rem]:gap-12"
           }
         >
-          <DocsSidebarFrame theme={theme} layout="container">
+          <DocsSidebarFrame
+            theme={theme}
+            layout="container"
+            search={
+              <DocsSearch
+                teamId={teamId}
+                publicApiBaseUrl={publicApiBaseUrl}
+                size="sm"
+                wideResults
+              />
+            }
+          >
             <DocsSidebar
               collections={collections}
               currentSlug={currentSlug}
@@ -128,7 +133,10 @@ async function Shell({
               publicApiBaseUrl={publicApiBaseUrl}
             />
           </DocsSidebarFrame>
-          <article className="flex min-w-0 flex-col gap-8">{children}</article>
+          <article className="flex min-w-0 flex-col gap-8">
+            <Breadcrumb items={crumbs} theme={theme} />
+            {children}
+          </article>
           {aside ? (
             <aside className="min-w-0 @3xl:col-start-2 @5xl:col-start-auto">
               <div className="flex flex-col gap-6 @5xl:sticky @5xl:top-24">{aside}</div>
