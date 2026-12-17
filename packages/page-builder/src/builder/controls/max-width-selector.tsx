@@ -13,10 +13,11 @@ const MAX_WIDTH_MAP: Record<number, PageWidth> = {
   3: "max-w-4xl",
   4: "max-w-5xl",
   5: "max-w-6xl",
+  6: "max-w-7xl",
 };
 
 export function getMaxWidthTWClass(value: number): PageWidth {
-  const roundedValue = Math.max(1, Math.min(5, Math.round(value)));
+  const roundedValue = Math.max(1, Math.min(6, Math.round(value)));
   return MAX_WIDTH_MAP[roundedValue] || MAX_WIDTH_MAP[5];
 }
 
@@ -53,7 +54,7 @@ export function MaxWidthSelector({
   return (
     <PageBuilderSlider
       title="Maximum width"
-      max={5}
+      max={6}
       min={1}
       onChange={handleChange}
       value={parseInt(numericValue)}

@@ -17,6 +17,7 @@ import {
 import { getTeamThemeStyle } from "@/lib/team-theme";
 import { getSiteHosts } from "@/lib/api";
 import type { ThemeStyle } from "@frontlit/page-builder/models";
+import { DocsNavScroll } from "@/components/docs-nav-scroll";
 import { DocsSearch } from "@/components/docs-search";
 import { DocsPageActions } from "@/components/docs-page-actions";
 import { collectionHref, type DocsCollection, type DocsNavItem } from "@/lib/docs-tree";
@@ -284,43 +285,57 @@ function DocsNavList({
  * "Browse articles" toggle above the content on narrow ones. The toggle is a
  * checkbox, so it needs no JavaScript and the sidebar isn't duplicated.
  * `container` follows the theme's container width (API reference pages)
- * instead of the viewport.
+ * instead of the viewport. `search` stays visible when the sidebar collapses.
  */
 export function DocsSidebarFrame({
   theme,
   layout = "viewport",
+  search,
   children,
   browseLabel = DEFAULT_DOCS_LANG.strings.browse,
 }: {
   theme: ThemeStyle;
   layout?: "viewport" | "container";
+  search?: React.ReactNode;
   children: React.ReactNode;
   browseLabel?: string;
 }) {
   const wide = layout === "container";
   return (
     <aside className="min-w-0">
-      <input
-        id="docs-nav-toggle"
-        type="checkbox"
-        className={`peer sr-only ${wide ? "@3xl:hidden" : "lg:hidden"}`}
-      />
-      <label
-        htmlFor="docs-nav-toggle"
-        className={`inline-flex cursor-pointer rounded-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${wide ? "@3xl:hidden" : "lg:hidden"}`}
-      >
-        <Text2 theme={theme} component="span" className="font-medium">
-          {browseLabel}
-        </Text2>
-      </label>
+      {/* Raised so the search results paint over the article. */}
       <div
         className={
           wide
-            ? "mt-4 hidden peer-checked:block @3xl:sticky @3xl:top-24 @3xl:mt-0 @3xl:block @3xl:max-h-[calc(100vh-7rem)] @3xl:overflow-y-auto @3xl:pr-1 [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin]"
-            : "mt-4 hidden peer-checked:block lg:sticky lg:top-24 lg:mt-0 lg:block"
+            ? "relative z-10 @3xl:sticky @3xl:top-24 @3xl:flex @3xl:max-h-[calc(100vh-7rem)] @3xl:flex-col"
+            : "relative z-10 lg:sticky lg:top-24 lg:flex lg:max-h-[calc(100vh-7rem)] lg:flex-col"
         }
       >
-        {children}
+        {search ? (
+          <div className={`mb-4 ${wide ? "@3xl:mb-6" : "lg:mb-6"}`}>{search}</div>
+        ) : null}
+        <input
+          id="docs-nav-toggle"
+          type="checkbox"
+          className={`peer sr-only ${wide ? "@3xl:hidden" : "lg:hidden"}`}
+        />
+        <label
+          htmlFor="docs-nav-toggle"
+          className={`inline-flex cursor-pointer rounded-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring ${wide ? "@3xl:hidden" : "lg:hidden"}`}
+        >
+          <Text2 theme={theme} component="span" className="font-medium">
+            {browseLabel}
+          </Text2>
+        </label>
+        <DocsNavScroll
+          className={`mt-4 hidden peer-checked:block [scrollbar-color:var(--border)_transparent] [scrollbar-width:thin] ${
+            wide
+              ? "@3xl:mt-0 @3xl:block @3xl:min-h-0 @3xl:overflow-y-auto @3xl:pr-1"
+              : "lg:mt-0 lg:block lg:min-h-0 lg:overflow-y-auto lg:pr-1"
+          }`}
+        >
+          {children}
+        </DocsNavScroll>
       </div>
     </aside>
   );
@@ -463,24 +478,24 @@ export async function ThemedDocArticle({
 
   return (
     <Section theme={theme}>
-      <div className="flex flex-col gap-8">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <Breadcrumb theme={theme} items={crumbs} />
-          <div className="flex w-full items-center gap-4 lg:w-auto">
-            {teamId && publicApiBaseUrl ? (
-              <div className="w-full lg:w-72">
+      {/* Roomier columns only when the theme's page width leaves space. */}
+      <div className="@container">
+        <div className="grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)_200px] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)_220px] @min-[76rem]:gap-16">
+          <DocsSidebarFrame
+            theme={theme}
+            browseLabel={lang.strings.browse}
+            search={
+              teamId && publicApiBaseUrl ? (
                 <DocsSearch
                   teamId={teamId}
                   publicApiBaseUrl={publicApiBaseUrl}
                   size="sm"
+                  wideResults
                   {...searchProps(lang)}
                 />
-              </div>
-            ) : null}
-          </div>
-        </div>
-        <div className="grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)_200px]">
-          <DocsSidebarFrame theme={theme} browseLabel={lang.strings.browse}>
+              ) : null
+            }
+          >
             <DocsSidebar
               collections={collections}
               currentSlug={currentSlug}
@@ -491,6 +506,7 @@ export async function ThemedDocArticle({
             />
           </DocsSidebarFrame>
           <article className="flex min-w-0 flex-col gap-8">
+            <Breadcrumb theme={theme} items={crumbs} />
             {notice && (
               <PageCard theme={theme} role="note">
                 <PageCardContent theme={theme}>
