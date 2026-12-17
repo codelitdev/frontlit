@@ -1,5 +1,13 @@
 # @frontlit/preview
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [76e4dcb]
+- Updated dependencies [512facc]
+  - @frontlit/page-builder@0.7.0
+
 ## 0.1.7
 
 ### Patch Changes
