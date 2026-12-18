@@ -1,5 +1,15 @@
 # @frontlit/page-builder
 
+## 0.7.0
+
+### Minor Changes
+
+- 512facc: Page width now goes up to `max-w-7xl` (1280px), for the theme and for each block's own maximum width.
+
+### Patch Changes
+
+- 76e4dcb: Header links (logo, nav links, CTA) now pass `eagerPrefetch` to the host link component, so a host can prefetch them as soon as they are visible. `NavLink` and `PageBuilderLinkProps` accept the new optional `eagerPrefetch` prop.
+
 ## 0.6.1
 
 ### Patch Changes
