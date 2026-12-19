@@ -226,6 +226,8 @@ export interface SitemapEntry {
   kind: "page" | "blog" | "doc" | "changelog";
   path: string;
   title?: string | null;
+  /** Meta description or excerpt, shown in `/llms.txt`. */
+  description?: string | null;
   lastmod: string | null;
   /** Docs translations: this URL's language (docs i18n PRD D8). */
   locale?: string | null;

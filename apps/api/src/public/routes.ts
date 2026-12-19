@@ -518,6 +518,7 @@ const impl = s.router(contract.public, {
         kind: "page" | "blog" | "doc" | "changelog";
         path: string;
         title: string | null;
+        description?: string | null;
         lastmod: string | null;
       }[] = [
         // /changelog is listed below, dated by its newest entry.
@@ -527,6 +528,7 @@ const impl = s.router(contract.public, {
             kind: "page" as const,
             path: pagePath(p.slug, p.locale),
             title: p.title,
+            description: p.description,
             locale: p.locale,
             alternates: pageAlternates(p.slug),
             lastmod: (p.updatedAt ?? p.publishedAt)?.toISOString() ?? null,
@@ -535,6 +537,7 @@ const impl = s.router(contract.public, {
           kind: "blog" as const,
           path: `/blog/${d.slug}`,
           title: d.title,
+          description: d.excerpt,
           lastmod: (d.updatedAt ?? d.publishedAt)?.toISOString() ?? null,
         })),
         // Each language version of a doc, with hreflang alternates (docs i18n D8).

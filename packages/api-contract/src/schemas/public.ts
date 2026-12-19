@@ -56,6 +56,8 @@ export const sitemapEntrySchema = z.object({
   path: z.string(),
   /** Page or document title, for link lists like `/llms.txt`. */
   title: z.string().nullable().optional(),
+  /** One line about the page (meta description or excerpt), for `/llms.txt`. */
+  description: z.string().nullable().optional(),
   lastmod: z.string().nullable(),
   /** Translations: the language of this URL (docs i18n PRD D8, pages P6). */
   locale: z.string().nullable().optional(),
