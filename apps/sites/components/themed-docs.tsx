@@ -19,6 +19,7 @@ import { getSiteHosts } from "@/lib/api";
 import type { ThemeStyle } from "@frontlit/page-builder/models";
 import { DocsNavScroll } from "@/components/docs-nav-scroll";
 import { DocsSearch } from "@/components/docs-search";
+import { DocsToc } from "@/components/docs-toc";
 import { DocsPageActions } from "@/components/docs-page-actions";
 import { collectionHref, type DocsCollection, type DocsNavItem } from "@/lib/docs-tree";
 import { ApiNavGroups } from "@/components/api-reference/api-nav";
@@ -480,7 +481,14 @@ export async function ThemedDocArticle({
     <Section theme={theme}>
       {/* Roomier columns only when the theme's page width leaves space. */}
       <div className="@container">
-        <div className="grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)_200px] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)_220px] @min-[76rem]:gap-16">
+        {/* No headings, no "On this page" column: the article takes its width. */}
+        <div
+          className={
+            headings.length > 0
+              ? "grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)_200px] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)_220px] @min-[76rem]:gap-16"
+              : "grid gap-10 lg:grid-cols-[220px_minmax(0,1fr)] @min-[76rem]:grid-cols-[240px_minmax(0,1fr)] @min-[76rem]:gap-16"
+          }
+        >
           <DocsSidebarFrame
             theme={theme}
             browseLabel={lang.strings.browse}
@@ -561,20 +569,10 @@ export async function ThemedDocArticle({
                 <Text2 theme={theme} className="font-semibold">
                   {lang.strings.onThisPage}
                 </Text2>
-                <ul className="flex flex-col gap-2">
-                  {headings.map((heading) => (
-                    <li key={heading.id}>
-                      <a href={`#${heading.id}`}>
-                        <Caption theme={theme}>{heading.text}</Caption>
-                      </a>
-                    </li>
-                  ))}
-                </ul>
+                <DocsToc headings={headings} theme={theme} />
               </div>
             </nav>
-          ) : (
-            <div className="hidden lg:block" />
-          )}
+          ) : null}
         </div>
       </div>
     </Section>
