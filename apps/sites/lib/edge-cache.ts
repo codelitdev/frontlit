@@ -47,8 +47,8 @@ export function edgeTags(teamId: string, pathname: string): string[] {
     if (path === "/changelog") tags.push(`page:${teamId}:changelog`);
   } else if (path === "/sitemap.xml") {
     tags.push(`sitemap:${teamId}`);
-  } else if (path === "/llms.txt") {
-    // Lists everything in the sitemap, plus the API reference.
+  } else if (path === "/llms.txt" || path.startsWith("/llms/")) {
+    // Lists everything in the sitemap, plus the docs nav and API reference.
     tags.push(`sitemap:${teamId}`, `docs:${teamId}`);
   } else if (!["robots.txt", "favicon.ico", "opengraph-image"].includes(first)) {
     tags.push(`page:${teamId}:${path.slice(1)}`);

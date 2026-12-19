@@ -108,9 +108,16 @@ Every site also serves its public content as Markdown:
   `/index.md` for the homepage). Browsers keep getting HTML.
 - A missing page requested as Markdown returns a 404 with a short Markdown
   body that links to `/llms.txt` and `/sitemap.xml`.
-- `/llms.txt` lists the site's pages, docs, blog posts, changelog and OpenAPI
-  spec with links to their `.md` URLs. Pages with `"robotsAllowed": false`
-  are left out, and the list is empty while the site is hidden from search.
+- `/llms.txt` is an index for AI agents, with links to `.md` URLs. It starts
+  with your agent instructions, then lists docs by section in navigation
+  order, the API reference, pages, blog posts and the changelog. Each link
+  shows the page's description (a doc's `description` front matter, or a
+  page's SEO description) when it has one.
+- To keep `/llms.txt` short, translations get their own file per language,
+  such as `/llms/fr.txt`, and the API reference's endpoints are listed on its
+  `.md` page. `/llms.txt` links to each with a label.
+- Pages with `"robotsAllowed": false` are left out, and the lists are empty
+  while the site is hidden from search.
 
 ## How a push is published
 

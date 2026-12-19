@@ -273,8 +273,9 @@ is imperfect but works. Everything below is phase 2.
 - `<html lang>` comes from the locale that the host rewrite passes (D3),
   instead of the hardcoded `"en"` in `app/layout.tsx`.
 - `/fr/docs/<slug>.md` and agent-markdown work through the same route
-  resolution. `llms.txt` lists default-locale pages, plus a section for each
-  locale.
+  resolution. `llms.txt` lists default-locale pages and links
+  to one file per locale (`/llms/<locale>.txt`) with that locale's docs and
+  pages.
 
 ### D9. Authoring: web editor, REST and MCP
 

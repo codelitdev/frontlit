@@ -110,5 +110,11 @@ describe("edgeCacheHeaders", () => {
       "sitemap:team_a",
       "docs:team_a",
     ]);
+    expect(edgeTags("team_a", "/llms/fr.txt")).toEqual([
+      "team:team_a",
+      "shell:team_a",
+      "sitemap:team_a",
+      "docs:team_a",
+    ]);
   });
 });

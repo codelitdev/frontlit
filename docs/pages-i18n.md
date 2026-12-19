@@ -142,7 +142,8 @@ translatedFromRevisionId: text("translated_from_revision_id"),
 - Translated pages carry hreflang alternates for every live translation plus
   `x-default`.
 - The sitemap lists translated page routes with alternates.
-- `llms.txt` lists pages per language, as it does for docs.
+- Translated pages are listed in `/llms/<locale>.txt`, with that
+  language's docs, and `llms.txt` links to each file.
 - `robotsAllowed` is per page, so a translation can opt out on its own.
 
 ### P7. Authoring surfaces

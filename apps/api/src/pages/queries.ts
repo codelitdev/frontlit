@@ -892,6 +892,7 @@ export async function listPublishedPages(teamId: string) {
       slug: entry.slug,
       locale: entry.locale ?? null,
       title: entry.revision.content.title || entry.name,
+      description: entry.revision.content.description ?? null,
       robotsAllowed: entry.revision.content.robotsAllowed !== false,
       // A revision is created when its content first appears, so this only
       // moves when the page itself changes.

@@ -19,11 +19,12 @@ import {
   type PublicSettings,
   type SitemapEntry,
 } from "./api";
-import { loadDocsTree } from "./docs-tree";
+import { API_REFERENCE_LABEL, type DocsCollection, loadDocsTree } from "./docs-tree";
 import { resolveDocsLocale } from "./docs-page";
 import {
   canonicalDocsLocale,
   docsLocaleName,
+  docsLocaleSegment,
   isDocsLocaleSegment,
 } from "@frontlit/api-contract";
 
@@ -305,59 +306,154 @@ export async function renderMarkdown(
   return pageMarkdown(teamId, segments.join("/"), segments.at(-1) ?? "Home");
 }
 
-/** `/llms.txt` (llmstxt.org): the site's title, summary, agent
- * instructions and links to the Markdown of every public page. Built from
- * the same read as the sitemap, so hidden pages stay out. */
+/** One line of an llms.txt entry: whitespace collapsed, long text cut. */
+function oneLine(text: string | null | undefined, max = 200): string | null {
+  const line = text?.replace(/\s+/g, " ").trim();
+  if (!line) return null;
+  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+}
+
+/** A language's sub-index: `/llms/fr.txt`, `/llms/pt-br.txt`. */
+export function llmsLocalePath(locale: string): string {
+  return `/llms/${docsLocaleSegment(locale)}.txt`;
+}
+
+/** The docs collections (nav order) as llms.txt sections, keeping only
+ * pages the sitemap lists. The API reference is left to the caller. */
+function docsSections(
+  collections: DocsCollection[],
+  listed: Set<string>,
+  link: (path: string) => string,
+) {
+  const docs = collections.filter((collection) => !collection.api);
+  return docs.map((collection) => ({
+    title:
+      docs.length === 1 && collection.sectionId === null
+        ? "Docs"
+        : `Docs: ${collection.name}`,
+    links: collection.items
+      .filter((item) => listed.has(`${collection.base}/${item.slug}`))
+      .map((item) => ({
+        title: item.title || item.slug,
+        url: link(`${collection.base}/${item.slug}`),
+        description: oneLine(item.excerpt),
+      })),
+  }));
+}
+
+/** `/llms.txt` (llmstxt.org), ordered for agents that read only the start
+ * of it: title, summary and agent instructions, then the default-language
+ * docs by section in nav order, the API reference, pages, blog and
+ * changelog. API operations and translations get their own files, linked
+ * with a label, so the root stays short. Only sitemap paths are listed, so
+ * hidden and noindex pages stay out. */
 export function buildLlmsTxt(
   settings: PublicSettings | null,
   entries: SitemapEntry[],
-  hasOpenApi: boolean,
+  docs: DocsCollection[],
 ): string {
   const host = settings?.canonicalHost ?? "localhost";
+  const link = (path: string) => `https://${host}${markdownUrl(path)}`;
+  const listed = new Set(entries.map((e) => e.path));
   // A builder page at /changelog also comes back as the changelog entry;
   // list each path once.
   const seen = new Set<string>();
-  const of = (kind: SitemapEntry["kind"], locale: string | null = null) =>
+  const of = (kind: SitemapEntry["kind"]) =>
     entries
       .filter(
-        (e) =>
-          e.kind === kind &&
-          (e.locale ?? null) === locale &&
-          !seen.has(e.path) &&
-          seen.add(e.path),
+        (e) => e.kind === kind && !e.locale && !seen.has(e.path) && seen.add(e.path),
       )
       .map((e) => ({
         title: e.title || e.path,
-        url: `https://${host}${markdownUrl(e.path)}`,
+        url: link(e.path),
+        description: oneLine(e.description),
       }));
-  const sections = [
-    { title: "Pages", links: of("page") },
-    { title: "Docs", links: of("doc") },
-    { title: "Blog", links: of("blog") },
-    { title: "Changelog", links: of("changelog") },
-  ];
-  // Translations, one section per language (docs i18n PRD D8, pages P6).
+
+  const api = docs.find((collection) => collection.api)?.api;
+  const overview = api && entries.find((e) => e.path === api.href);
+  const apiSection = {
+    title: "API reference",
+    links: overview
+      ? [
+          {
+            title: overview.title || API_REFERENCE_LABEL,
+            url: link(api.href),
+            description: `Every endpoint (${api.groups.reduce((n, g) => n + g.items.length, 0)}), grouped by ${api.groups
+              .slice(0, 10)
+              .map((group) => group.name)
+              .join(", ")}${api.groups.length > 10 ? ", …" : ""}`,
+          },
+          { title: "OpenAPI spec", url: `https://${host}/openapi.json` },
+        ]
+      : [],
+  };
+
   const locales = [
     ...new Set(entries.map((e) => e.locale).filter(Boolean)),
   ] as string[];
-  const translated = (kind: "page" | "doc", title: string) =>
-    locales
-      .map((locale) => ({
-        title: `${title} (${docsLocaleName(locale)})`,
-        links: of(kind, locale),
-      }))
-      .filter((section) => section.links.length);
-  sections.splice(2, 0, ...translated("doc", "Docs"));
-  sections.splice(1, 0, ...translated("page", "Pages"));
-  if (hasOpenApi)
-    sections.push({
-      title: "API",
-      links: [{ title: "OpenAPI spec", url: `https://${host}/openapi.json` }],
-    });
+  const translations = {
+    title: "Translations",
+    links: locales.map((locale) => {
+      const count = (kind: SitemapEntry["kind"]) =>
+        entries.filter((e) => e.kind === kind && e.locale === locale).length;
+      const parts = [
+        [count("doc"), "doc"],
+        [count("page"), "page"],
+      ]
+        .filter(([n]) => n)
+        .map(([n, noun]) => `${n} ${noun}${n === 1 ? "" : "s"}`);
+      const name = docsLocaleName(locale);
+      return {
+        title: name,
+        url: `https://${host}${llmsLocalePath(locale)}`,
+        description: `${parts.join(" and ")} in ${name}`,
+      };
+    }),
+  };
+
   return buildLlmsTxtFile({
     title: settings?.title || host,
     summary: settings?.subtitle,
     instructions: settings?.agentInstructions,
-    sections,
+    sections: [
+      ...docsSections(docs, listed, link),
+      apiSection,
+      { title: "Pages", links: of("page") },
+      { title: "Blog", links: of("blog") },
+      { title: "Changelog", links: of("changelog") },
+      translations,
+    ],
+  });
+}
+
+/** `/llms/<locale>.txt`: one language's docs (nav order) and pages. Null
+ * when the site has nothing public in that language. */
+export function buildLlmsLocaleTxt(
+  settings: PublicSettings | null,
+  entries: SitemapEntry[],
+  locale: string,
+  docs: DocsCollection[],
+): string | null {
+  const own = entries.filter((e) => e.locale === locale);
+  if (!own.length) return null;
+  const host = settings?.canonicalHost ?? "localhost";
+  const link = (path: string) => `https://${host}${markdownUrl(path)}`;
+  const name = docsLocaleName(locale);
+  return buildLlmsTxtFile({
+    title: `${settings?.title || host} (${name})`,
+    summary: `Pages and docs in ${name}. The main index is https://${host}/llms.txt.`,
+    sections: [
+      ...docsSections(docs, new Set(own.map((e) => e.path)), link),
+      {
+        title: "Pages",
+        links: own
+          .filter((e) => e.kind === "page")
+          .map((e) => ({
+            title: e.title || e.path,
+            url: link(e.path),
+            description: oneLine(e.description),
+          })),
+      },
+    ],
   });
 }

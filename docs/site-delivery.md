@@ -308,7 +308,8 @@ returns Markdown with `Vary: Accept`. That response is never cacheable
 ever stores the HTML. Next's page runtime replaces `Vary` on HTML pages, so
 the HTML can't carry `Accept` itself. Agents that want a cacheable copy use
 the `<path>.md` URL, which has its own cache key and the page's tags.
-`/llms.txt` is tagged with `sitemap` and `docs`.
+`/llms.txt` and the per-language `/llms/<locale>.txt` are tagged with
+`sitemap` and `docs`.
 
 **Static assets.** `/_next/static/*` is content-hashed and already
 `immutable`; any layer caches it. An optional `ASSET_PREFIX` serves it from a
