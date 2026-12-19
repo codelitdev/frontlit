@@ -16,6 +16,11 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 jobs:
     publish-docker-images:
         runs-on: ubuntu-latest
+        # Docker Hub credentials live only in the `release` environment, which
+        # accepts main and v* tags and waits for a maintainer's approval.
+        environment: release
+        permissions:
+            contents: read
         strategy:
             fail-fast: false
             matrix:
