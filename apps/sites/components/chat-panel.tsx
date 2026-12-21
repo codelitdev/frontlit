@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChatMessageList } from "@/components/chat-message-list";
 import { PaperclipIcon, SpinnerIcon } from "@/components/chat-icons";
 import { useVisitorChat } from "@/lib/use-visitor-chat";
@@ -209,9 +209,14 @@ export function ChatPanel({
   /** Docked sheet stays open after first engagement until Escape / blur-away. */
   const [sheetPinned, setSheetPinned] = useState(false);
 
+  /** Messages at the last scroll: a loaded history jumps to the end, and
+   * only a single new message glides in. */
+  const shownCountRef = useRef(0);
   useLayoutEffect(() => {
+    const added = messages.length - shownCountRef.current;
+    shownCountRef.current = messages.length;
     if (!stickToBottomRef.current) return;
-    scrollToBottom(messages.length <= 2 ? "auto" : "smooth");
+    scrollToBottom(messages.length <= 2 || added > 1 ? "auto" : "smooth");
   }, [messages, isSending, scrollToBottom, stickToBottomRef]);
 
   // The iframe is created when the visitor opens the chat, so the composer
@@ -324,13 +329,17 @@ export function ChatPanel({
             : "9999px";
   const widthPx = inputWidth === "sm" ? 220 : inputWidth === "lg" ? 340 : 280;
 
+  /** The AI is answering: on for the team and no person has the chat yet. */
+  const aiActive = aiAnswers && !chat.humanHandling;
   const subtitle = isSending
     ? "Typing…"
-    : aiAnswers
+    : aiActive
       ? hasDocs
         ? "AI assistant · answers from our docs"
         : "AI assistant"
-      : "We usually reply here";
+      : chat.humanHandling
+        ? "The team will reply here"
+        : "We usually reply here";
 
   const header = (minimize: boolean) => (
     <ChatHeader
@@ -345,7 +354,7 @@ export function ChatPanel({
 
   const footer = (
     <ChatFooter
-      aiAnswers={aiAnswers}
+      aiAnswers={aiActive}
       onTalkToPerson={
         chat.canTalkToHuman && !chat.askingEmail
           ? () => void chat.talkToHuman()
@@ -358,7 +367,7 @@ export function ChatPanel({
   // A new conversation opens on a hello and the starter questions; not while
   // a stored one is loading.
   const welcome =
-    hasThread || isHydrating ? undefined : (
+    hasThread || isHydrating || !chat.ready ? undefined : (
       <ChatWelcome
         name={name}
         accent={accent}
