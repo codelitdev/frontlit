@@ -42,6 +42,7 @@ const ICONS: Record<string, string> = {
   bot: '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 5v3M9 12h.01M15 12h.01M9 16h6"/>',
   help: '<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 015.8 1c0 2-3 3-3 3M12 17h.01"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  spinner: '<path d="M21 12a9 9 0 11-6.2-8.6"/>',
 };
 const RADIUS: Record<string, string> = {
   none: "0",
@@ -59,6 +60,8 @@ function css(el: HTMLElement, styles: Record<string, string>) {
   Object.assign(el.style, styles);
 }
 
+const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 (() => {
   const w = window as unknown as {
     FrontLit?: { q?: Command[] } & Record<string, unknown>;
@@ -74,9 +77,16 @@ function css(el: HTMLElement, styles: Record<string, string>) {
   let showLauncher = true;
   let launcher: HTMLButtonElement | null = null;
   let frame: HTMLIFrameElement | null = null;
-  /** The panel is showing. Closing hides the iframe rather than removing it,
-   * so the chat keeps watching for replies. */
+  /** The visitor opened the chat. Closing hides the iframe rather than
+   * removing it, so the chat keeps watching for replies. */
   let isOpen = false;
+  /** The chat inside the iframe has drawn its first screen. Until then an
+   * open chat waits, with a spinner on the launcher, instead of showing a
+   * blank or half-loaded panel. */
+  let frameReady = false;
+  let readyTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The panel is on screen: open and ready. */
+  const shown = () => isOpen && frameReady;
   /** Unread replies, as the chat reports them (it reads them when in view). */
   let unread = 0;
   let preview: { text: string; author: string } | null = null;
@@ -89,7 +99,7 @@ function css(el: HTMLElement, styles: Record<string, string>) {
   let token: string | undefined;
   /** `open` called before the settings arrived. */
   let pendingOpen: OpenOptions | null = null;
-  let preconnected = false;
+  let prewarmed = false;
 
   /** Host-page key remembering an ongoing anonymous chat for this team. */
   let activeKey = "";
@@ -107,13 +117,12 @@ function css(el: HTMLElement, styles: Record<string, string>) {
     return size === "sm" ? 48 : size === "lg" ? 64 : 56;
   };
 
-  function preconnect() {
-    if (preconnected || !chatOrigin) return;
-    preconnected = true;
-    const link = document.createElement("link");
-    link.rel = "preconnect";
-    link.href = chatOrigin;
-    document.head.appendChild(link);
+  /** The visitor is reaching for the launcher: load the chat hidden, so it
+   * is ready by the time they click. */
+  function prewarm() {
+    if (prewarmed || !chatOrigin) return;
+    prewarmed = true;
+    if (!frame) open(undefined, false);
   }
 
   /** Phones get a full-screen panel, like other chat widgets. */
@@ -149,17 +158,30 @@ function css(el: HTMLElement, styles: Record<string, string>) {
   function paintLauncher() {
     if (!launcher || !config) return;
     const open = isOpen;
+    const loading = isOpen && !frameReady;
     const name = config.name || "Chat";
     launcher.setAttribute("aria-expanded", String(open));
+    launcher.setAttribute("aria-busy", String(loading));
     if (docked()) {
       // A composer look-alike; the real composer lives in the iframe.
-      launcher.style.display = open ? "none" : "flex";
+      launcher.style.display = shown() ? "none" : "flex";
       return;
     }
     // The full-screen panel has its own close button.
-    launcher.style.display = open && phone() ? "none" : "flex";
+    launcher.style.display = shown() && phone() ? "none" : "flex";
     launcher.setAttribute("aria-label", open ? `Close ${name}` : `Open ${name}`);
-    launcher.innerHTML = svg(open ? "close" : config.style?.bubbleIcon || "chat");
+    const icon = loading
+      ? "spinner"
+      : open
+        ? "close"
+        : config.style?.bubbleIcon || "chat";
+    launcher.innerHTML = svg(icon);
+    if (loading && !reducedMotion()) {
+      launcher.firstElementChild?.animate(
+        [{ transform: "rotate(0deg)" }, { transform: "rotate(360deg)" }],
+        { duration: 700, iterations: Infinity },
+      );
+    }
     if (unread && !open) {
       const badge = document.createElement("span");
       badge.textContent = unread > 9 ? "9+" : String(unread);
@@ -283,6 +305,47 @@ function css(el: HTMLElement, styles: Record<string, string>) {
     frame?.contentWindow?.postMessage({ type: "frontlit:panel", open }, chatOrigin);
   }
 
+  /** Fades and lifts the panel in, or out. Hidden is `visibility: hidden`,
+   * so the chat keeps running and nothing inside it takes focus. */
+  function paintFrame() {
+    if (!frame) return;
+    const on = shown();
+    const lift = docked() ? "translateX(-50%) " : "";
+    const fast = reducedMotion();
+    css(frame, {
+      opacity: on ? "1" : "0",
+      transform: on || fast ? lift || "none" : `${lift}translateY(12px) scale(.98)`,
+      visibility: on ? "visible" : "hidden",
+      transition: fast
+        ? "none"
+        : on
+          ? "opacity .2s ease-out, transform .25s cubic-bezier(.2,.9,.3,1), visibility 0s"
+          : "opacity .15s ease-in, transform .15s ease-in, visibility 0s linear .15s",
+    });
+  }
+
+  /** Shows the panel if the visitor opened it, else keeps it hidden. */
+  function paint() {
+    paintFrame();
+    paintUnread();
+  }
+
+  /** The chat has drawn its first screen (or is taking too long). */
+  function markReady() {
+    clearTimeout(readyTimer);
+    if (frameReady) return;
+    frameReady = true;
+    if (isOpen) reveal();
+    else paint();
+  }
+
+  function reveal() {
+    paint();
+    // Move focus into the chat so its composer can take it.
+    frame?.focus();
+    tellPanel(true);
+  }
+
   function renderLauncher() {
     if (!config) return;
     const colors = config.colors;
@@ -342,11 +405,22 @@ function css(el: HTMLElement, styles: Record<string, string>) {
       });
     }
     button.addEventListener("click", () => (isOpen ? close() : open()));
-    button.addEventListener("pointerenter", preconnect);
-    button.addEventListener("focus", preconnect);
+    button.addEventListener("pointerenter", prewarm);
+    button.addEventListener("focus", prewarm);
+    button.addEventListener("touchstart", prewarm, { passive: true });
     document.body.appendChild(button);
     launcher = button;
     paintLauncher();
+    if (!reducedMotion()) {
+      const lift = docked() ? "translateX(-50%) " : "";
+      button.animate(
+        [
+          { opacity: 0, transform: `${lift}translateY(8px) scale(.9)` },
+          { opacity: 1, transform: `${lift}translateY(0) scale(1)` },
+        ],
+        { duration: 300, easing: "cubic-bezier(.2,.9,.3,1.2)" },
+      );
+    }
   }
 
   function onMessage(event: MessageEvent) {
@@ -354,6 +428,7 @@ function css(el: HTMLElement, styles: Record<string, string>) {
       return;
     const data = event.data as { type?: string; height?: number } | null;
     if (data?.type === "frontlit:close") close();
+    if (data?.type === "frontlit:ready") markReady();
     if (data?.type === "frontlit:conversation" && activeKey) {
       try {
         const active = (data as { active?: boolean }).active;
@@ -393,10 +468,11 @@ function css(el: HTMLElement, styles: Record<string, string>) {
       frame = null;
     }
     if (frame) {
-      frame.style.display = "";
+      if (!visible) return;
       isOpen = true;
-      tellPanel(true);
-      paintUnread();
+      waitForReady();
+      if (frameReady) reveal();
+      else paint();
       return;
     }
     const iframe = document.createElement("iframe");
@@ -435,21 +511,31 @@ function css(el: HTMLElement, styles: Record<string, string>) {
       });
     }
     if (token) iframe.dataset.token = token;
-    if (!visible) iframe.style.display = "none";
-    document.body.appendChild(iframe);
+    if (!docked()) iframe.style.transformOrigin = "bottom right";
+    frameReady = false;
     frame = iframe;
-    placeFrame();
     isOpen = visible;
+    paintFrame();
+    document.body.appendChild(iframe);
+    placeFrame();
+    if (visible) waitForReady();
     paintUnread();
+  }
+
+  /** Shows the panel anyway if the chat never says it is ready. */
+  function waitForReady() {
+    if (frameReady) return;
+    clearTimeout(readyTimer);
+    readyTimer = setTimeout(markReady, 5000);
   }
 
   function close() {
     pendingOpen = null;
     if (!frame || !isOpen) return;
-    frame.style.display = "none";
     isOpen = false;
+    clearTimeout(readyTimer);
+    paint();
     tellPanel(false);
-    paintUnread();
     launcher?.focus();
   }
 

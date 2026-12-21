@@ -144,6 +144,9 @@ export function useVisitorChat({
   const [input, setInput] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [isHydrating, setIsHydrating] = useState(false);
+  /** The first screen is settled: a stored chat has loaded, or there is
+   * none. The loader shows the panel only then, so nothing flashes. */
+  const [ready, setReady] = useState(false);
   const [pendingFiles, setPendingFiles] = useState<ChatAttachment[]>([]);
   const [attaching, setAttaching] = useState(false);
   const storageKey = useMemo(
@@ -350,6 +353,7 @@ export function useVisitorChat({
       const data = event.data as { type?: string; open?: boolean } | null;
       if (data?.type !== "frontlit:panel") return;
       panelOpenRef.current = Boolean(data.open);
+      if (data.open) inputRef.current?.focus();
       const last = lastUnreadRef.current;
       if (data.open && last) settleUnread(last.current, last.unread);
     };
@@ -371,12 +375,12 @@ export function useVisitorChat({
           body: JSON.stringify({ token: sessionToken }),
         },
       ).catch(() => null);
-      if (cancelled || !response) return;
-      if (response.status === 401) {
-        expireSession();
+      if (cancelled) return;
+      if (!response || response.status === 401 || !response.ok) {
+        if (response?.status === 401) expireSession();
+        setReady(true);
         return;
       }
-      if (!response.ok) return;
       const opened = (await response.json()) as {
         ticket: { ticketId: string; accessToken: string } | null;
         prefill: string | null;
@@ -388,9 +392,10 @@ export function useVisitorChat({
           id: opened.ticket.ticketId,
           token: opened.ticket.accessToken,
         });
-      } else if (opened.prefill) {
-        setInput((current) => current || opened.prefill!);
+        return;
       }
+      if (opened.prefill) setInput((current) => current || opened.prefill!);
+      setReady(true);
     })();
     return () => {
       cancelled = true;
@@ -400,17 +405,26 @@ export function useVisitorChat({
   useEffect(() => {
     if (sessionToken) return;
     const stored = localStorage.getItem(storageKey);
-    if (!stored) return;
     try {
-      const parsed = JSON.parse(stored) as Conversation;
-      if (parsed.id && parsed.token) {
+      const parsed = stored ? (JSON.parse(stored) as Conversation) : null;
+      if (parsed?.id && parsed.token) {
         setIsHydrating(true);
         setConversation(parsed);
+        return;
       }
     } catch {
       localStorage.removeItem(storageKey);
     }
+    setReady(true);
   }, [sessionToken, storageKey]);
+
+  // Tell the embed loader the panel can be shown. Not in a frame callback:
+  // browsers pause those in a hidden cross-origin iframe.
+  useEffect(() => {
+    if (ready && window.parent !== window) {
+      window.parent.postMessage({ type: "frontlit:ready" }, "*");
+    }
+  }, [ready]);
 
   // Tell the embed loader whether this visitor has an ongoing chat, so later
   // page loads can start the chat hidden and still notice replies. Session
@@ -427,8 +441,10 @@ export function useVisitorChat({
     if (!conversation) return;
     let cancelled = false;
     void (async () => {
-      await loadConversation(conversation);
-      if (!cancelled) setIsHydrating(false);
+      await loadConversation(conversation).catch(() => undefined);
+      if (cancelled) return;
+      setIsHydrating(false);
+      setReady(true);
     })();
     // Replies arrive over a WebSocket, which keeps working in background
     // tabs. A slow poll covers a dropped connection. The token goes in the
@@ -535,6 +551,7 @@ export function useVisitorChat({
       rememberConversation(nextConversation);
       if (!direct) setPendingFiles([]);
       const handedOff = body.outcome === "escalated" || body.escalate;
+      if (handedOff) setHumanHandling(true);
       // The assistant passed it on: ask an anonymous visitor where the team
       // can reach them.
       if (handedOff && !sessionToken && !replyEmail) setAskingEmail(true);
@@ -741,6 +758,9 @@ export function useVisitorChat({
     input,
     isSending,
     isHydrating,
+    ready,
+    /** A person has the chat (asked for, handed off, or taken over). */
+    humanHandling,
     canSend,
     hasThread,
     conversation,
