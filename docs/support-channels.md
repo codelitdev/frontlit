@@ -232,33 +232,44 @@ one app:
 
 ```ts
 interface ChannelAdapter {
-  /** Post one message. Returns the app's ID for it. */
-  send(connection: Connection, conversationId: string, message: Outgoing):
+  /** The app's limit for one message. */
+  maxLength: number;
+  /** Post Markdown to the thread. Returns the app's ID for it. */
+  send(input: { connection; conversationId: string; text: string; nonce: string }):
     Promise<{ externalMessageId: string }>;
 }
 
 type IncomingMessage = {
   connectionId: string;
-  /** Thread or chat ID. Null when this message should start one. */
-  conversationId: string | null;
+  /** Thread or chat ID. For a message that starts a thread, the ID the
+   * thread will have: Discord and Slack derive it from that message. */
+  conversationId: string;
+  /** The app's channel, checked against the selected ones. */
+  channelId?: string;
   externalMessageId: string;
   author: { id: string; name: string; isStaff: boolean };
   text: string;
   /** The message this one replies to, if any. */
   quoted?: { externalMessageId: string; text: string };
   mentionsBot: boolean;
+  /** A new forum post or direct message, which needs no mention. */
+  startsConversation: boolean;
+  audience: "public" | "private";
   url?: string;
 };
 ```
 
 Each adapter turns its events into an `IncomingMessage` and calls the shared
 `ingestChannelMessage`. Tickets, AI and permissions never appear in an adapter.
+It drops messages from bots and passes a thread's messages on one at a time.
+When sending fails, it throws a `ChannelSendError` that says whether to retry,
+give up on this message, or mark the connection as `error`.
 
 ### 7.3 Incoming messages
 
 `ingestChannelMessage` does the following:
 
-1. **Ignore** messages from bots, paused connections and unselected channels.
+1. **Ignore** paused connections and unselected channels.
 2. **Dedupe** on the external message ID, because all three apps can deliver an
    event twice.
 3. **Find the ticket** that isn't closed for this connection and conversation.
@@ -420,8 +431,9 @@ old names.
 - Identity: public ID, team, `channel` (`web`, `email`, `discord`, `telegram`,
   `slack`), display name, and the app's ID for the server, bot or workspace.
 - `status`: `active`, `paused`, `error` or `disconnected`.
-- Credentials, encrypted with `encryptSecret`, and `config` (selected channels,
-  staff roles).
+- `config` (selected channels, staff roles). Telegram and Slack also need
+  credentials, encrypted with `encryptSecret`. Discord's one bot token is in the
+  environment.
 - The AI policy columns that are in `inbox_ai_settings` today.
 - `content_scope` (§6.1).
 
@@ -486,8 +498,8 @@ because tools attach to channel connections.
 
 **Phase 1: Discord.** Tried first in the CourseLit community server.
 
-- [ ] Separate AI and delivery workers (§7.7).
-- [ ] Shared ingest, outbox and AI reply limits.
+- [x] Separate AI and delivery workers (§7.7).
+- [x] Shared ingest, outbox and AI reply limits.
 - [ ] Discord adapter: Gateway connection, threads, forum posts and sending.
 - [ ] OAuth install, and a connect screen to pick channels and staff roles.
 - [ ] Inbox: channel labels, link to the thread, public reply notice, and "Not

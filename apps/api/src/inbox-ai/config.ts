@@ -20,6 +20,10 @@ export const MAX_OUTPUT_TOKENS = 1500;
 export const CHAT_PROVIDER_TIMEOUT_MS = 20_000;
 export const TICKET_PROVIDER_TIMEOUT_MS = 30_000;
 export const TICKET_PROVIDER_RETRIES = 2;
+export const RETRY_DELAY_MS = 15_000;
+/** AI replies in chat apps, where anyone can ask (support-channels.md §10). */
+export const REPLIES_PER_PERSON = { windowMs: 10 * 60_000, max: 10 };
+export const REPLIES_PER_CONNECTION = { windowMs: 60 * 60_000, max: 60 };
 export const GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const DEFAULT_DAILY_TOKEN_BUDGET = 100_000;
 

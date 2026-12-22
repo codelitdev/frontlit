@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, ne, notInArray, sql } from "drizzle-orm";
 import type { Channel, ContentScope } from "@frontlit/api-contract";
 import { db } from "../db/client";
-import { channelConnections, channels, documentationSettings } from "../db/schema";
+import { channelConnections, documentationSettings, type tickets } from "../db/schema";
 import { getPublication } from "../documentation/publications";
 import { listDocSections } from "../documentation/queries";
 import { normalizeInboxText } from "../inbox-ai/normalize";
@@ -20,6 +20,10 @@ export type ChannelPatch = Partial<
     | "contentScope"
   >
 >;
+
+/** Every team has one connection to each of these. */
+const TEAM_CHANNELS = ["web", "email"] as const satisfies readonly Channel[];
+type TeamChannel = (typeof TEAM_CHANNELS)[number];
 
 export class ChannelSettingsError extends Error {
   constructor(
@@ -76,7 +80,7 @@ export function validateTurnCap(value: number | null): number | null {
  * first read creates them, with auto-reply off. */
 export async function getTeamChannel(
   teamId: string,
-  channel: Channel,
+  channel: TeamChannel,
 ): Promise<ChannelConnection> {
   const where = and(
     eq(channelConnections.teamId, teamId),
@@ -89,12 +93,38 @@ export async function getTeamChannel(
     .values({ teamId, channel })
     .onConflictDoNothing({
       target: [channelConnections.teamId, channelConnections.channel],
+      where: sql`${channelConnections.channel} in ('web', 'email')`,
     });
   return (await db.query.channelConnections.findFirst({ where }))!;
 }
 
 export async function listTeamChannels(teamId: string): Promise<ChannelConnection[]> {
-  return Promise.all(channels.map((channel) => getTeamChannel(teamId, channel)));
+  const [always, connected] = await Promise.all([
+    Promise.all(TEAM_CHANNELS.map((channel) => getTeamChannel(teamId, channel))),
+    db.query.channelConnections.findMany({
+      where: and(
+        eq(channelConnections.teamId, teamId),
+        notInArray(channelConnections.channel, [...TEAM_CHANNELS]),
+        ne(channelConnections.status, "disconnected"),
+      ),
+      orderBy: asc(channelConnections.createdAt),
+    }),
+  ]);
+  return [...always, ...connected];
+}
+
+/** The connection whose settings apply to a ticket. Null once a chat app's
+ * connection is gone. */
+export async function getTicketConnection(
+  ticket: Pick<typeof tickets.$inferSelect, "teamId" | "channel" | "connectionId">,
+): Promise<ChannelConnection | null> {
+  if (ticket.channel === "web" || ticket.channel === "email")
+    return getTeamChannel(ticket.teamId, ticket.channel);
+  if (!ticket.connectionId) return null;
+  const connection = await db.query.channelConnections.findFirst({
+    where: eq(channelConnections.id, ticket.connectionId),
+  });
+  return connection ?? null;
 }
 
 export async function getChannelConnection(teamId: string, connectionId: string) {

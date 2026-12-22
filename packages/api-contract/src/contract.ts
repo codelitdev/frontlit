@@ -1544,7 +1544,7 @@ const ticketsContract = c.router(
       method: "PATCH",
       path: "/tickets/:ticketId",
       body: updateTicketBodySchema,
-      responses: { 200: ticketSchema, 404: errorSchema },
+      responses: { 200: ticketSchema, 404: errorSchema, 409: errorSchema },
       summary: "Update a ticket's status and/or assignee",
     },
   },

@@ -30,7 +30,15 @@ function can(actor: ChannelActor, channel: Channel, action: "read" | "write") {
   return actor.isOwner || actor.permissions.includes(permission);
 }
 
-function toPublic({ id, teamId, ...connection }: ChannelConnection) {
+function toPublic({
+  id,
+  teamId,
+  status,
+  name,
+  externalId,
+  config,
+  ...connection
+}: ChannelConnection) {
   return serializeDates(connection);
 }
 

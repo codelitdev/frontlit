@@ -10,7 +10,7 @@ import { startOutboxWorker } from "./email/worker";
 import { describeChatProvider } from "./ai/provider";
 import { startAuthorizationMaintenance } from "./team/maintenance";
 import { attachInboxLive, startLiveBackplane } from "./tickets/live-server";
-import { startInboxAiWorker } from "./inbox-ai/worker";
+import { startDeliveryWorker, startInboxAiWorker } from "./inbox-ai/worker";
 import { startSearchIndexWorker } from "./search/indexer";
 import { startSiteCacheWorker } from "./services/site-cache";
 
@@ -32,6 +32,7 @@ checkConfig()
     startLiveBackplane();
     startOutboxWorker();
     startInboxAiWorker();
+    startDeliveryWorker();
     startSearchIndexWorker();
     startDocumentationPublicationWorker();
     startSiteCacheWorker();

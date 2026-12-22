@@ -1400,7 +1400,7 @@ export function updateChatbotSettings(
 // ---- Help desk (support tickets) -------------------------------------------
 
 export type TicketStatus = "open" | "pending" | "resolved" | "closed";
-export type TicketSource = "form" | "chatbot" | "api" | "email";
+export type TicketSource = "form" | "chatbot" | "api" | "email" | "discord";
 
 export interface TicketAttachment {
   attachmentId: string;

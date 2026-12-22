@@ -1,9 +1,10 @@
-import { Mail, MessageCircle } from "lucide-react";
+import { Mail, MessageCircle, MessagesSquare } from "lucide-react";
 import type { Channel } from "@frontlit/api-contract";
 
 export const CHANNEL_LABELS: Record<Channel, string> = {
   web: "Web chat",
   email: "Email",
+  discord: "Discord",
 };
 
 export const CHANNEL_INFO: Record<
@@ -23,6 +24,11 @@ export const CHANNEL_INFO: Record<
   email: {
     icon: <Mail />,
     description: "Support form, email and API tickets, answered by email.",
+    write: "helpdesk:write",
+  },
+  discord: {
+    icon: <MessagesSquare />,
+    description: "Questions asked in your Discord server.",
     write: "helpdesk:write",
   },
 };

@@ -14,40 +14,26 @@ import {
   listTickets,
   reissueTicketAccessToken,
   ticketMessageText,
+  TicketReopenError,
   updateTicket,
 } from "../../tickets/queries";
 import { notifyRequesterOfReply } from "../../tickets/notify";
 import { CHANNEL_RULES } from "../../channels/rules";
-import { omitInternal, serializeDates } from "../../utils/public";
-import { AUTH_ERROR, INTERNAL_ERROR, jsonResult, NOT_FOUND } from "./responses";
+import {
+  AUTH_ERROR,
+  errorResult,
+  INTERNAL_ERROR,
+  jsonResult,
+  NOT_FOUND,
+} from "./responses";
 import { getAuthAccount, getTeamId } from "./auth";
 import {
   createSupportSessionBodySchema,
   supportSessionSchema,
 } from "@frontlit/api-contract";
 import { findTeamById } from "../../team/queries";
+import { toPublicMessage, toPublicTicket } from "../../tickets/public";
 import { ContextTooLargeError, createSupportSession } from "../../support/sessions";
-
-/** Same projection as the REST twin: the declared output schema rejects
- * internal columns, and strict MCP clients fail the whole call on them. */
-function toPublicTicket(ticket: Record<string, unknown>) {
-  return serializeDates(
-    omitInternal(
-      ticket,
-      "teamId",
-      "accessTokenHash",
-      "id",
-      "aiGeneration",
-      "aiTriggerMessageId",
-      "aiStopReason",
-      "aiStoppedAt",
-    ),
-  );
-}
-
-function toPublicMessage(message: Record<string, unknown>) {
-  return serializeDates(omitInternal(message, "teamId", "ticketId"));
-}
 
 async function toTicketWithMessages(ticket: Record<string, unknown> & { id: string }) {
   const messages = await getTicketMessages(ticket.id);
@@ -262,7 +248,8 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
         });
         if (!ticket) return NOT_FOUND;
         return jsonResult(toPublicTicket(ticket));
-      } catch {
+      } catch (error) {
+        if (error instanceof TicketReopenError) return errorResult(error.message);
         return INTERNAL_ERROR;
       }
     },

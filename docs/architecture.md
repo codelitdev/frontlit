@@ -1192,9 +1192,11 @@ export const tickets = pgTable("tickets", {
     requesterEmail: text("requester_email"), // null for anonymous chat
     requesterName: text("requester_name"),
     source: text("source",
-        { enum: ["form", "chatbot", "api", "email"] }).notNull().default("form"),
+        { enum: ["form", "chatbot", "api", "email", "discord"] }).notNull().default("form"),
     /** where the conversation happens (§11.4) */
-    channel: text("channel", { enum: ["web", "email"] }).notNull(),
+    channel: text("channel", { enum: ["web", "email", "discord"] }).notNull(),
+    // Chat apps also set connectionId, audience, externalConversationId and
+    // externalUrl (§11.4).
     /** hashed secret behind the visitor's magic thread link */
     accessTokenHash: text("access_token_hash").notNull(),
     assigneeAccountId: text("assignee_account_id")
@@ -1279,7 +1281,21 @@ reply style. Code branches on those rules, not on `tickets.source`.
 
 Settings are at `GET /channels` and `PATCH /channels/:connectionId` (MCP
 `list_channels`, `update_channel`) and in the workspace under **Settings →
-Channels**. Chat apps come next: [support-channels.md](support-channels.md).
+Channels**.
+
+Chat apps share one path ([support-channels.md](support-channels.md) §7), used
+by the Discord connection that comes next:
+
+- **In:** an adapter passes each message to `ingestChannelMessage`
+  (`channels/ingest.ts`), which finds or creates the ticket and queues an AI run
+  if the message should get a reply. A thread has at most one active ticket.
+- **Out:** `addTicketMessage` queues bot, teammate and system messages in
+  `channel_outbox`. They are sent in order for each ticket and retried up to 8
+  times. Messages written in the app are never sent back to it.
+
+Two workers in `inbox-ai/worker.ts` do the queued work: one runs up to 5 AI
+replies at once, never two for the same ticket, and the other sends email and
+chat app messages.
 
 ---
 

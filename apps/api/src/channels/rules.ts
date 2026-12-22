@@ -11,8 +11,13 @@ type ChannelRules = {
   /** Record "Sam has joined" in the thread when a teammate takes over. */
   showsJoined: boolean;
   /** Email replies as they are sent, or only those left unread. */
-  replyEmail: "immediate" | "if_unread";
+  replyEmail: "immediate" | "if_unread" | "never";
   style: ReplyStyle;
+  /** Wait this long before the AI answers. People split a question over
+   * several quick messages, and only the last one gets a reply. */
+  aiDelayMs: number;
+  /** Tell the requester a teammate will reply when the AI doesn't answer. */
+  acknowledges: boolean;
 };
 
 export const CHANNEL_RULES: Record<Channel, ChannelRules> = {
@@ -21,17 +26,30 @@ export const CHANNEL_RULES: Record<Channel, ChannelRules> = {
     showsJoined: true,
     replyEmail: "if_unread",
     style: "im",
+    aiDelayMs: 0,
+    acknowledges: false,
   },
   email: {
     aiReply: "queued",
     showsJoined: false,
     replyEmail: "immediate",
     style: "email",
+    aiDelayMs: 0,
+    acknowledges: false,
+  },
+  discord: {
+    aiReply: "queued",
+    showsJoined: true,
+    replyEmail: "never",
+    style: "im",
+    aiDelayMs: 4_000,
+    acknowledges: true,
   },
 };
 
 export function channelForSource(source: TicketSource): Channel {
-  return source === "chatbot" ? "web" : "email";
+  if (source === "chatbot") return "web";
+  return source === "discord" ? "discord" : "email";
 }
 
 /** What the requester reads when a teammate takes over from the AI. */
@@ -39,6 +57,9 @@ export const HANDOFF_COPY: Record<ReplyStyle, string> = {
   im: "I'm handing this conversation to our team. A teammate will join here.",
   email: "I'm handing this conversation to our team. A teammate will reply by email.",
 };
+
+/** Posted when the AI doesn't answer and nobody has the conversation yet. */
+export const ACKNOWLEDGEMENT_COPY = "Thanks, a teammate will reply here.";
 
 export function handoffCopy(channel: Channel): string {
   return HANDOFF_COPY[CHANNEL_RULES[channel].style];

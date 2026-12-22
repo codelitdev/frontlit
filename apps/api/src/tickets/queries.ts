@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
+import { and, count, desc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
 import { db } from "../db/client";
 import { authUser } from "../db/auth-schema";
 import {
@@ -25,6 +25,7 @@ import { enqueueInboxAiRun } from "../inbox-ai/schedule";
 import { enqueueTicketMail, scheduleReplyEmail } from "../inbox-ai/mail";
 import { enqueueNeedsReplyPush } from "../push/send";
 import { CHANNEL_RULES, channelForSource, handoffCopy } from "../channels/rules";
+import { enqueueChannelMessage } from "../channels/outbox";
 import { parseDocsMarkdown } from "@frontlit/text-editor/docs";
 
 function ticketContactSourcePath(source: TicketSource): string {
@@ -63,6 +64,23 @@ export function ticketMessageText(content: unknown): string {
   return `${ownText}${childText}`;
 }
 
+/** A message that came from a chat app. */
+export type ExternalMessage = {
+  messageId: string;
+  authorId: string;
+  authorName: string;
+};
+
+function externalColumns(external?: ExternalMessage) {
+  return external
+    ? {
+        externalMessageId: external.messageId,
+        externalAuthorId: external.authorId,
+        externalAuthorName: external.authorName,
+      }
+    : {};
+}
+
 export async function createTicket(input: {
   teamId: string;
   subject: string;
@@ -78,6 +96,14 @@ export async function createTicket(input: {
   /** Email the requester a receipt with the magic link. Default true;
    * in-app chats skip it, since the user is in the chat. */
   sendReceipt?: boolean;
+  /** The chat app thread it belongs to (docs/support-channels.md §7). */
+  conversation?: {
+    connectionId: string;
+    externalId: string;
+    url?: string;
+    audience: "public" | "private";
+  };
+  external?: ExternalMessage;
 }) {
   const { token, tokenHash } = generateTicketToken();
   const channel = channelForSource(input.source);
@@ -95,6 +121,10 @@ export async function createTicket(input: {
         context: input.context ?? null,
         source: input.source,
         channel,
+        connectionId: input.conversation?.connectionId,
+        externalConversationId: input.conversation?.externalId,
+        externalUrl: input.conversation?.url,
+        audience: input.conversation?.audience,
         accessTokenHash: tokenHash,
       })
       .returning();
@@ -106,6 +136,7 @@ export async function createTicket(input: {
         ticketId: created.id,
         author: "requester",
         content: textTicketMessage(input.message),
+        ...externalColumns(input.external),
       })
       .returning();
 
@@ -281,9 +312,16 @@ export async function addTicketMessage(input: {
   authorAccountId?: string;
   content: TextEditorContentRow;
   sources?: TicketMessageSource[];
+  /** Set when it was written in the chat app, so it isn't sent back there. */
+  external?: ExternalMessage;
+  /** False for a requester message that gets no reply, like other people
+   * talking in the thread. Default true. */
+  triggersAi?: boolean;
 }) {
-  // A teammate's first reply takes the conversation over: say so first.
-  if (input.author === "agent") {
+  const asks = input.author === "requester" && input.triggersAi !== false;
+  // A teammate's first reply takes the conversation over: say so first. In
+  // the chat app itself, everyone can see who wrote it.
+  if (input.author === "agent" && !input.external) {
     const current = await db.query.tickets.findFirst({
       where: eq(tickets.id, input.ticketDbId),
     });
@@ -301,6 +339,7 @@ export async function addTicketMessage(input: {
       authorAccountId: input.authorAccountId,
       content: input.content,
       sources: input.sources ?? [],
+      ...externalColumns(input.external),
     })
     .returning();
 
@@ -320,7 +359,7 @@ export async function addTicketMessage(input: {
       patch.aiStopReason = "agent_takeover";
       patch.aiStoppedAt = new Date();
       patch.aiGeneration = existing.aiGeneration + 1;
-    } else if (input.author === "requester") {
+    } else if (asks) {
       patch.status = "open";
       patch.aiGeneration = existing.aiGeneration + 1;
       patch.aiTriggerMessageId = message.id;
@@ -332,7 +371,7 @@ export async function addTicketMessage(input: {
 
   if (
     existing &&
-    input.author === "requester" &&
+    asks &&
     rules?.aiReply === "queued" &&
     existing.aiState !== "escalated" &&
     existing.aiState !== "taken_over"
@@ -358,13 +397,21 @@ export async function addTicketMessage(input: {
     await scheduleReplyEmail(input.teamId, existing.id);
   }
 
+  if (existing?.connectionId && input.author !== "requester" && !input.external) {
+    await enqueueChannelMessage({
+      teamId: input.teamId,
+      ticketDbId: existing.id,
+      messageDbId: message.id,
+    });
+  }
+
   if (existing) {
     publishInboxUpdate(input.teamId, existing.ticketId);
     // A human already owns the conversation and no AI run follows: alert
     // agents now. Chat messages always go through the AI run, which alerts
     // when it does not answer (notifyUnanswered).
     if (
-      input.author === "requester" &&
+      asks &&
       rules?.aiReply === "queued" &&
       (existing.aiState === "escalated" || existing.aiState === "taken_over")
     ) {
@@ -515,11 +562,23 @@ export async function notifyUnanswered(
   ]);
   if (!ticket || !message || message.author !== "requester") return;
   const alert = {
-    from: ticket.requesterName || ticket.requesterEmail || "Website visitor",
+    from:
+      message.externalAuthorName ||
+      ticket.requesterName ||
+      ticket.requesterEmail ||
+      "Website visitor",
     text: ticketMessageText(message.content),
   };
   publishNeedsReply(teamId, ticket.ticketId, alert);
   await enqueueNeedsReplyPush(teamId, ticket.ticketId, alert);
+}
+
+/** Reopening would leave a chat app thread with two active tickets. */
+export class TicketReopenError extends Error {
+  constructor() {
+    super("This thread already has a newer conversation. Continue there instead.");
+    this.name = "TicketReopenError";
+  }
 }
 
 export async function updateTicket(
@@ -529,6 +588,22 @@ export async function updateTicket(
 ) {
   const existing = await getTicketByTicketId(teamId, ticketId);
   if (!existing) return null;
+  if (
+    existing.status === "closed" &&
+    patch.status &&
+    patch.status !== "closed" &&
+    existing.connectionId &&
+    existing.externalConversationId
+  ) {
+    const newer = await db.query.tickets.findFirst({
+      where: and(
+        eq(tickets.connectionId, existing.connectionId),
+        eq(tickets.externalConversationId, existing.externalConversationId),
+        ne(tickets.status, "closed"),
+      ),
+    });
+    if (newer) throw new TicketReopenError();
+  }
 
   const [ticket] = await db
     .update(tickets)
