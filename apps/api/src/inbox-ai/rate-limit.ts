@@ -4,7 +4,12 @@ import { db } from "../db/client";
 import { rateLimitBuckets } from "../db/schema";
 import { incrementCounter } from "../services/metrics";
 
-async function hit(key: string, windowMs: number, max: number): Promise<boolean> {
+/** Counts one use of `key`. False once it is over `max` for the window. */
+export async function hit(
+  key: string,
+  windowMs: number,
+  max: number,
+): Promise<boolean> {
   const now = new Date();
   const existing = await db.query.rateLimitBuckets.findFirst({
     where: eq(rateLimitBuckets.key, key),

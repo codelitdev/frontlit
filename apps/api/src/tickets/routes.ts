@@ -16,6 +16,7 @@ import {
   takeOverTicket,
   ticketMessageText,
   updateTicket,
+  TicketReopenError,
 } from "./queries";
 import {
   attachFilesToMessage,
@@ -26,32 +27,13 @@ import {
 } from "./attachments";
 import { notifyRequesterOfReply } from "./notify";
 import { CHANNEL_RULES } from "../channels/rules";
-import { omitInternal, serializeDates } from "../utils/public";
+import { toPublicMessage, toPublicTicket } from "./public";
 import { ticketAiOptics } from "../inbox-ai/optics";
 
 const router = Router();
 router.use("/tickets", requireAuth, requireTeam);
 
 const s = initServer();
-
-function toPublicTicket<T extends Record<string, unknown>>(ticket: T) {
-  return serializeDates(
-    omitInternal(
-      ticket,
-      "teamId",
-      "accessTokenHash",
-      "id",
-      "aiGeneration",
-      "aiTriggerMessageId",
-      "aiStopReason",
-      "aiStoppedAt",
-    ),
-  );
-}
-
-function toPublicMessage<T extends Record<string, unknown>>(message: T) {
-  return serializeDates(omitInternal(message, "teamId", "ticketId"));
-}
 
 async function toTicketWithMessages(ticket: any) {
   const [messages, byMessage] = await Promise.all([
@@ -205,9 +187,18 @@ const impl = s.router(
         return { status: 200, body: await toTicketWithMessages(updated ?? ticket) };
       },
       update: async ({ params, body, req }) => {
-        const ticket = await updateTicket((req as any).teamId, params.ticketId, body);
-        if (!ticket) return { status: 404, body: { error: "Not found" } };
-        return { status: 200, body: toPublicTicket(ticket) };
+        try {
+          const ticket = await updateTicket((req as any).teamId, params.ticketId, body);
+          if (!ticket) return { status: 404, body: { error: "Not found" } };
+          return { status: 200, body: toPublicTicket(ticket) };
+        } catch (error) {
+          if (error instanceof TicketReopenError)
+            return {
+              status: 409,
+              body: { error: "newer_conversation", error_description: error.message },
+            };
+          throw error;
+        }
       },
       presignAttachment: async ({ params, req }) => {
         const ticket = await getTicketByTicketId((req as any).teamId, params.ticketId);

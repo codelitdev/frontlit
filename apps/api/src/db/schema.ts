@@ -1,6 +1,7 @@
 import {
   type AnyPgColumn,
   bigint,
+  bigserial,
   boolean,
   check,
   customType,
@@ -1077,12 +1078,16 @@ export type TicketStatus = (typeof ticketStatuses)[number];
 
 /** "form" = support-form page-builder block, "chatbot" = RAG escalation
  * (§11.2), "api" = headless MCP/REST submission, "email" = inbound
- * support@ mailbox. */
-export const ticketSources = ["form", "chatbot", "api", "email"] as const;
+ * support@ mailbox. Chat apps have a source each. */
+export const ticketSources = ["form", "chatbot", "api", "email", "discord"] as const;
 export type TicketSource = (typeof ticketSources)[number];
 
 /** Where a conversation happens (docs/support-channels.md). */
-export const channels = ["web", "email"] as const satisfies readonly Channel[];
+export const channels = [
+  "web",
+  "email",
+  "discord",
+] as const satisfies readonly Channel[];
 
 export const ticketAiStates = [
   "idle",
@@ -1126,6 +1131,20 @@ export const tickets = pgTable(
     /** Where the conversation happens. Email covers form, email and API
      * tickets, which are all answered by email. */
     channel: text("channel", { enum: channels }).notNull(),
+    /** The chat app connection it came through. Null for Web and Email, which
+     * have one connection per team. */
+    connectionId: text("connection_id").references(
+      (): AnyPgColumn => channelConnections.id,
+      { onDelete: "set null" },
+    ),
+    /** Who can read the conversation: anyone in a community thread is
+     * `public`, even if the server itself is private. */
+    audience: text("audience", { enum: ["public", "private"] })
+      .notNull()
+      .default("private"),
+    /** The thread's ID in the chat app, and a link to it. */
+    externalConversationId: text("external_conversation_id"),
+    externalUrl: text("external_url"),
     /** SHA-256 hash of the visitor's first magic-link token. Additional
      * grants live in `ticket_access_grants`; this column stays so older
      * links remain valid. */
@@ -1169,6 +1188,10 @@ export const tickets = pgTable(
       table.lastMessageAt,
     ),
     index("tickets_team_external_id_idx").on(table.teamId, table.requesterExternalId),
+    // One active ticket per chat app thread.
+    uniqueIndex("tickets_active_conversation_idx")
+      .on(table.connectionId, table.externalConversationId)
+      .where(sql`${table.status} <> 'closed'`),
     publicIdCheck("ticket_id", "tkt"),
   ],
 );
@@ -1243,10 +1266,19 @@ export const ticketMessages = pgTable(
       .default(sql`'[]'::jsonb`),
     /** Visitor rating of a bot answer from the chat widget. */
     feedback: text("feedback", { enum: ["up", "down"] }),
+    /** The message's ID in the chat app, whichever side wrote it. */
+    externalMessageId: text("external_message_id"),
+    /** Who wrote it in the chat app, for messages that came from there. */
+    externalAuthorId: text("external_author_id"),
+    externalAuthorName: text("external_author_name"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [
     index("ticket_messages_ticket_idx").on(table.ticketId),
+    uniqueIndex("ticket_messages_external_idx").on(
+      table.ticketId,
+      table.externalMessageId,
+    ),
     publicIdCheck("message_id", "tmsg"),
   ],
 );
@@ -1285,9 +1317,22 @@ export const ticketAttachments = pgTable(
   ],
 );
 
+export const channelConnectionStatuses = [
+  "active",
+  "paused",
+  /** The app refused us, e.g. the bot was removed. */
+  "error",
+  "disconnected",
+] as const;
+
+export type ChannelConnectionConfig = {
+  /** Where the bot listens, as the app's channel IDs. */
+  channelIds?: string[];
+};
+
 /** A team's connection to a support channel, with its AI settings
  * (docs/support-channels.md §9). Web and Email have one per team, created
- * on first use. */
+ * on first use. A team can connect several chat app servers. */
 export const channelConnections = pgTable(
   "channel_connections",
   {
@@ -1300,6 +1345,16 @@ export const channelConnections = pgTable(
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
     channel: text("channel", { enum: channels }).notNull(),
+    status: text("status", { enum: channelConnectionStatuses })
+      .notNull()
+      .default("active"),
+    /** The connected server's name and ID in the chat app. */
+    name: text("name"),
+    externalId: text("external_id"),
+    config: jsonb("config")
+      .$type<ChannelConnectionConfig>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     autoReply: boolean("auto_reply").notNull().default(false),
     escalateOnVisitorRequest: boolean("escalate_on_visitor_request")
       .notNull()
@@ -1316,7 +1371,13 @@ export const channelConnections = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("channel_connections_team_channel_idx").on(table.teamId, table.channel),
+    uniqueIndex("channel_connections_team_channel_idx")
+      .on(table.teamId, table.channel)
+      .where(sql`${table.channel} in ('web', 'email')`),
+    // A chat app server answers for one team at a time.
+    uniqueIndex("channel_connections_external_idx")
+      .on(table.channel, table.externalId)
+      .where(sql`${table.status} <> 'disconnected'`),
     publicIdCheck("connection_id", "chn"),
   ],
 );
@@ -1367,6 +1428,9 @@ export const inboxAiRuns = pgTable(
       .$type<InboxAiRetrievalHit[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    /** Not before this: chat apps wait for the rest of a question, and a
+     * failed run waits before its retry. */
+    runAfter: timestamp("run_after").notNull().defaultNow(),
     leaseExpiresAt: timestamp("lease_expires_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -1378,11 +1442,7 @@ export const inboxAiRuns = pgTable(
       table.ticketId,
       table.triggerMessageId,
     ),
-    index("inbox_ai_runs_poll_idx").on(
-      table.status,
-      table.leaseExpiresAt,
-      table.createdAt,
-    ),
+    index("inbox_ai_runs_poll_idx").on(table.status, table.runAfter),
   ],
 );
 
@@ -1451,6 +1511,41 @@ export const ticketMailOutbox = pgTable(
   (table) => [
     uniqueIndex("ticket_mail_outbox_ticket_seq_idx").on(table.ticketId, table.sequence),
     index("ticket_mail_outbox_poll_idx").on(table.status, table.nextAttemptAt),
+  ],
+);
+
+/** Replies on their way to a chat app (docs/support-channels.md §7.5). A row
+ * being sent stays `pending`, with `nextAttemptAt` moved ahead as its lease. */
+export const channelOutbox = pgTable(
+  "channel_outbox",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    /** Send order within a ticket. */
+    sequence: bigserial("sequence", { mode: "number" }).notNull(),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    ticketId: text("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    messageId: text("message_id")
+      .notNull()
+      .unique()
+      .references(() => ticketMessages.id, { onDelete: "cascade" }),
+    status: text("status", { enum: ["pending", "sent", "failed"] })
+      .notNull()
+      .default("pending"),
+    /** Parts of a long message already posted, so a retry doesn't repeat them. */
+    sentParts: integer("sent_parts").notNull().default(0),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("channel_outbox_poll_idx").on(table.status, table.nextAttemptAt),
+    index("channel_outbox_ticket_idx").on(table.ticketId, table.sequence),
   ],
 );
 

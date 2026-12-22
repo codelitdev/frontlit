@@ -367,8 +367,10 @@ Tickets executes it from a durable worker.
    persisted history. Client-supplied history is never authoritative.
 3. Apply hard stops. A stopped run records a machine-readable skip reason and
    does not write a bot message.
-4. Atomically set `aiState: "generating"`, increment `aiGeneration`, store the
-   trigger message, and retain that generation value as the claim token.
+4. Atomically set `aiState: "generating"` and increment `aiGeneration`, only if
+   the trigger is still the ticket's `aiTriggerMessageId`. Retain that generation
+   value as the claim token. In a chat app thread, messages that get no reply
+   (other people talking) don't become the trigger.
 5. Apply deterministic visitor-request, topic, and completed-answer turn-cap
    escalation, in that order. These cases do not retrieve or call the model.
 6. Retrieve help chunks (`searchChunks`). If retrieval returns no useful
@@ -405,7 +407,9 @@ Tickets executes it from a durable worker.
 Provider calls use at most the latest 20 persisted messages, 4,000 characters
 per message, and an 800-output-token cap. Chat has a 20-second provider
 timeout and no automatic retry in the request. Ticket jobs have a 30-second
-timeout and retry transient provider failures at most twice with backoff.
+timeout and retry provider failures at most twice, 15 seconds apart. Teammates
+are alerted after the last attempt. Chat app replies also have limits: 10 per
+person per 10 minutes and 60 per connection per hour (`rate_limited`).
 Validation, policy, budget, and hard-stop failures are never retried.
 
 ### 11.2 Chatbot

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Where support conversations happen (docs/support-channels.md). */
-export const channelSchema = z.enum(["web", "email"]);
+export const channelSchema = z.enum(["web", "email", "discord"]);
 export type Channel = z.infer<typeof channelSchema>;
 
 /** Published content other than docs pages that AI can answer from. */

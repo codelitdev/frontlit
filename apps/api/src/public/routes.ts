@@ -26,6 +26,7 @@ import {
   readApiSpec,
 } from "../documentation/openapi/service";
 import { getChatbotSettings } from "../chatbot/queries";
+import { INTERNAL_TICKET_COLUMNS, toPublicMessage } from "../tickets/public";
 import { getTeamChannel } from "../channels/connections";
 import { rateBotAnswer } from "../chatbot/feedback";
 import { findTeamById, findTeamByPublicId } from "../team/queries";
@@ -326,14 +327,8 @@ function toPublicTicketThread(
     ...serializeDates(
       omitInternal(
         ticket,
-        "teamId",
-        "accessTokenHash",
-        "id",
+        ...INTERNAL_TICKET_COLUMNS,
         "aiState",
-        "aiGeneration",
-        "aiTriggerMessageId",
-        "aiStopReason",
-        "aiStoppedAt",
         // Host-app data for agents (docs/embedded-support.md §6.4-6.5).
         "requesterExternalId",
         "requesterAccount",
@@ -343,7 +338,7 @@ function toPublicTicketThread(
     ),
     humanHandling: ticket.aiState === "escalated" || ticket.aiState === "taken_over",
     messages: messages.map((m) => ({
-      ...serializeDates(omitInternal(m, "teamId", "ticketId")),
+      ...toPublicMessage(m),
       attachments: m.id
         ? (byMessage?.get(m.id) ?? []).map((row) => toPublicAttachment(row as any))
         : [],

@@ -27,14 +27,18 @@ import {
   MAX_HISTORY_MESSAGES,
   MAX_MESSAGE_CHARS,
   MAX_OUTPUT_TOKENS,
+  REPLIES_PER_CONNECTION,
+  REPLIES_PER_PERSON,
+  RETRY_DELAY_MS,
   TICKET_PROVIDER_RETRIES,
   TICKET_PROVIDER_TIMEOUT_MS,
   estimateTokens,
   inboxAiEnabled,
 } from "./config";
 import type { Channel } from "@frontlit/api-contract";
-import { getTeamChannel } from "../channels/connections";
+import { getTicketConnection } from "../channels/connections";
 import { CHANNEL_RULES, handoffCopy } from "../channels/rules";
+import { hit } from "./rate-limit";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
   InboxAiProviderError,
@@ -132,6 +136,9 @@ async function markRun(
       stopReason: extra.stopReason ?? null,
       lastError: extra.lastError?.slice(0, 500),
       retrieval: extra.retrieval ?? [],
+      ...(status === "failed"
+        ? { runAfter: new Date(Date.now() + RETRY_DELAY_MS) }
+        : {}),
       finishedAt: new Date(),
       leaseExpiresAt: null,
       updatedAt: new Date(),
@@ -181,12 +188,12 @@ async function claimTicketGeneration(
     .set({
       aiState: "generating",
       aiGeneration: sql`${tickets.aiGeneration} + 1`,
-      aiTriggerMessageId: triggerMessageId,
       updatedAt: new Date(),
     })
     .where(
       and(
         eq(tickets.id, ticket.id),
+        eq(tickets.aiTriggerMessageId, triggerMessageId),
         sql`${tickets.aiState} NOT IN ('escalated', 'taken_over')`,
         sql`${tickets.status} <> 'closed'`,
       ),
@@ -228,16 +235,24 @@ async function finalizeTicket(input: {
   return Boolean(updated);
 }
 
-function historyFromMessages(
-  messages: Array<{ author: string; content: unknown; id: string }>,
-  triggerId: string,
-) {
+type MessageRow = typeof ticketMessages.$inferSelect;
+
+/** The message's text, after its author's name if it came from a chat app,
+ * where several people can write in one thread. */
+function messageForModel(message: MessageRow) {
+  const text = ticketMessageText(message.content);
+  return (
+    message.externalAuthorName ? `${message.externalAuthorName}: ${text}` : text
+  ).slice(0, MAX_MESSAGE_CHARS);
+}
+
+function historyFromMessages(messages: MessageRow[], triggerId: string) {
   return messages
     .filter((message) => message.id !== triggerId && message.author !== "system")
     .slice(-MAX_HISTORY_MESSAGES)
     .map((message) => ({
       role: message.author === "requester" ? ("user" as const) : ("assistant" as const),
-      content: ticketMessageText(message.content).slice(0, MAX_MESSAGE_CHARS),
+      content: messageForModel(message),
     }));
 }
 
@@ -383,11 +398,9 @@ export async function runInboxAi(input: {
     return { ...empty, skipReason: "lease_wait" };
   }
 
-  const leaseMs =
-    input.mode === "sync"
-      ? CHAT_PROVIDER_TIMEOUT_MS + 5_000
-      : TICKET_PROVIDER_TIMEOUT_MS + 10_000;
-  if (runId) await claimInboxAiRun(runId, leaseMs);
+  const leaseMs = CHAT_PROVIDER_TIMEOUT_MS + 5_000;
+  // A job's run was claimed by the worker.
+  if (runId && input.mode === "sync") await claimInboxAiRun(runId, leaseMs);
 
   const finishSkip = async (reason: string) => {
     if (runId) await markRun(runId, "skipped", { skipReason: reason });
@@ -405,7 +418,8 @@ export async function runInboxAi(input: {
   const stop = hardStopReason(ticket);
   if (stop) return finishSkip(stop);
 
-  const policy = await getTeamChannel(input.teamId, ticket.channel);
+  const policy = await getTicketConnection(ticket);
+  if (policy?.status !== "active") return finishSkip("channel_inactive");
   if (!policy.autoReply) return finishSkip("auto_reply_off");
 
   const aiConfig = await getResolvedAiConfig(input.teamId);
@@ -423,17 +437,14 @@ export async function runInboxAi(input: {
   if (messages.some((message) => message.author === "agent")) {
     return finishSkip("takeover");
   }
-  const latestRequester = [...messages]
-    .reverse()
-    .find((message) => message.author === "requester");
-  if (!latestRequester || latestRequester.id !== trigger.id) {
+  if (ticket.aiTriggerMessageId !== trigger.id) {
     return finishSkip("stale_trigger");
   }
 
   const claim = await claimTicketGeneration(ticket, trigger.id);
   if (claim === null) return finishSkip("claim_failed");
 
-  const visitorText = ticketMessageText(trigger.content).slice(0, MAX_MESSAGE_CHARS);
+  const visitorText = messageForModel(trigger);
 
   const escalateDeterministic = async (
     reason: NonNullable<TicketRow["aiStopReason"]>,
@@ -486,6 +497,18 @@ export async function runInboxAi(input: {
     // Prompt overhead plus reranking (about 6k tokens per search).
     25000;
 
+  if (ticket.connectionId) {
+    const limits = [
+      [
+        `ai-reply:${ticket.connectionId}:${trigger.externalAuthorId}`,
+        REPLIES_PER_PERSON,
+      ],
+      [`ai-reply:${ticket.connectionId}`, REPLIES_PER_CONNECTION],
+    ] as const;
+    for (const [key, { windowMs, max }] of limits)
+      if (!(await hit(key, windowMs, max))) return finishSkip("rate_limited");
+  }
+
   const reserved = await reserveTokens(input.teamId, estimated);
   if (!reserved) return finishSkip("budget_exhausted");
 
@@ -505,6 +528,7 @@ export async function runInboxAi(input: {
       escalateTopics: policy.escalateTopics,
       contentScope: policy.contentScope,
       style: CHANNEL_RULES[ticket.channel].style,
+      audience: ticket.audience,
       context: ticket.context,
       timeoutMs:
         input.mode === "sync" ? CHAT_PROVIDER_TIMEOUT_MS : TICKET_PROVIDER_TIMEOUT_MS,
@@ -642,8 +666,9 @@ async function canCommit(
     return { ok: false, reason: "agent_takeover" };
   }
   if (!inboxAiEnabled()) return { ok: false, reason: "global_disabled" };
-  const latestPolicy = await getTeamChannel(ticket.teamId, ticket.channel);
-  if (!latestPolicy.autoReply) return { ok: false, reason: "policy_disabled" };
+  const latestPolicy = await getTicketConnection(ticket);
+  if (latestPolicy?.status !== "active" || !latestPolicy.autoReply)
+    return { ok: false, reason: "policy_disabled" };
   const aiConfig = await getResolvedAiConfig(ticket.teamId);
   const model = await getLanguageModel(aiConfig, "chatbot");
   if (!model) return { ok: false, reason: "ai_removed" };
