@@ -1,11 +1,14 @@
 import type { Channels, Ticket, TicketStatus } from "./api";
 
-/** With AI on, "people" holds what a person owns: chats the AI handed off,
- * chats a teammate took over, and channels where AI doesn't reply. "ai"
- * holds what the AI is handling. */
+/** With AI on, "people" holds what a person owns: chats the AI handed off or
+ * didn't answer, chats a teammate took over, and channels where AI doesn't
+ * reply. "ai" holds what the AI is handling. */
 export type InboxFilter = "open" | "people" | "ai" | "closed";
 
-type QueuedTicket = Pick<Ticket, "status" | "channel" | "aiState" | "thread">;
+type QueuedTicket = Pick<
+  Ticket,
+  "status" | "channel" | "aiState" | "aiUnanswered" | "thread"
+>;
 
 /** Channels where AI replies: "web", "email", or the connection ID of a chat
  * app server. Empty when the team has no AI provider. */
@@ -32,7 +35,11 @@ export function ticketQueue(
 ): InboxFilter {
   if (isClosed(ticket.status)) return "closed";
   if (aiChannels.size === 0) return "open";
-  if (ticket.aiState === "escalated" || ticket.aiState === "taken_over")
+  if (
+    ticket.aiState === "escalated" ||
+    ticket.aiState === "taken_over" ||
+    ticket.aiUnanswered
+  )
     return "people";
   return aiChannels.has(ticket.thread?.connectionId ?? ticket.channel)
     ? "ai"

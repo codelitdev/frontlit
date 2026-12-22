@@ -1503,6 +1503,8 @@ export interface Ticket {
   requesterLastReadAt?: string | null;
   assigneeAccountId?: string | null;
   aiState?: "idle" | "generating" | "waiting" | "escalated" | "taken_over";
+  /** AI was off or failed for the newest question, so the team has to answer. */
+  aiUnanswered?: boolean;
   lastMessageAt: string | null;
   /** Plain text of the newest message, on list reads. */
   lastMessagePreview?: string | null;

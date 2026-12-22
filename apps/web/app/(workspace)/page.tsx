@@ -166,8 +166,21 @@ function aiStopLabel(reason: string | null | undefined, retrievalCount = 0) {
       return "A teammate took over";
     case "app_error":
       return "The app reported an error the docs don't explain";
+    // Why AI skipped a message.
+    case "auto_reply_off":
+      return "AI replies were off for this channel";
+    case "channel_inactive":
+      return "This channel was paused or disconnected";
+    case "no_ai":
+      return "No AI provider was set up";
+    case "budget_exhausted":
+      return "The daily AI limit was reached";
+    case "rate_limited":
+      return "Too many AI replies in a short time";
+    case "documentation_changed":
+      return "The published content changed while AI was answering";
     default:
-      return reason || "AI activity";
+      return reason ? "AI didn't answer this message" : "AI activity";
   }
 }
 

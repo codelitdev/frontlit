@@ -1,5 +1,6 @@
-import { Mail, MessageCircle, MessagesSquare } from "lucide-react";
+import { Mail, MessageCircle } from "lucide-react";
 import type { Channel } from "@frontlit/api-contract";
+import { DiscordLogo } from "./discord-logo";
 
 export const CHANNEL_LABELS: Record<Channel, string> = {
   web: "Web chat",
@@ -33,7 +34,7 @@ export const CHANNEL_INFO: Record<
     write: "helpdesk:write",
   },
   discord: {
-    icon: <MessagesSquare />,
+    icon: <DiscordLogo />,
     description: "Questions asked in your Discord server, answered in a thread.",
     write: "helpdesk:write",
   },

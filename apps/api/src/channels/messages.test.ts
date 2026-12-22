@@ -30,6 +30,7 @@ import {
   processOneChannelMessage,
 } from "../inbox-ai/worker";
 import { enqueueNeedsReplyPush } from "../push/send";
+import { toPublicTicket } from "../tickets/public";
 import {
   TicketReopenError,
   addTicketMessage,
@@ -256,6 +257,22 @@ describe("AI replies", () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a question with the team until AI answers a newer one", async () => {
+    const unanswered = async () =>
+      (await toPublicTicket((await allTickets())[0])).aiUnanswered;
+    await connectionPatch({ autoReply: false });
+    await say("Hello?", { mentionsBot: true });
+    expect(await unanswered()).toBe(false);
+    await runAi();
+    expect(await unanswered()).toBe(true);
+    await connectionPatch({ autoReply: true });
+    expect(await unanswered()).toBe(true);
+    await say("Anyone?");
+    await runAi();
+    expect((await thread()).at(-1)).toEqual(["bot", "Like this."]);
+    expect(await unanswered()).toBe(false);
+  });
+
   it("stops at 10 replies per person, but keeps the messages", async () => {
     for (let index = 0; index < 11; index++) {
       await say(`Question ${index}`, {
@@ -278,10 +295,12 @@ describe("AI replies", () => {
     await processOneAiJob();
     expect(await processOneAiJob()).toBe(false);
     expect(enqueueNeedsReplyPush).not.toHaveBeenCalled();
+    expect((await toPublicTicket((await allTickets())[0])).aiUnanswered).toBe(false);
     for (let index = 0; index < 5; index++) await runAi();
     expect(generateInboxAnswer).toHaveBeenCalledTimes(3);
     expect(enqueueNeedsReplyPush).toHaveBeenCalledTimes(1);
     expect((await thread()).at(-1)).toEqual(["system", ACKNOWLEDGEMENT_COPY]);
+    expect((await toPublicTicket((await allTickets())[0])).aiUnanswered).toBe(true);
   });
 
   it("runs one job per ticket at a time", async () => {
