@@ -85,6 +85,7 @@ describe("agent alerts and requester read state", () => {
         requesterEmail: "jane@example.com",
         requesterName: "Jane",
         source: "email",
+        channel: "email",
         accessTokenHash: "x",
         aiState: "taken_over",
       })

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { inboxAiRuns } from "../db/schema";
-import { isAiConfigured } from "./routes";
+import { isAiConfigured } from "../channels/access";
 
 export async function ticketAiOptics(
   teamId: string,

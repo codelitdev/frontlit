@@ -1,5 +1,10 @@
 import { and, cosineDistance, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { docsLocaleSegment, publicContentPath } from "@frontlit/api-contract";
+import {
+  docsLocaleSegment,
+  publicContentPath,
+  type ContentScope,
+  type ContentScopeKind,
+} from "@frontlit/api-contract";
 import { db } from "../db/client";
 import {
   documentationSettings,
@@ -57,6 +62,7 @@ const VECTOR_FLOOR = 0.25;
 const MAX_QUERY_TOKENS = 32;
 
 type Row = typeof searchChunks.$inferSelect;
+type LiveDocs = Awaited<ReturnType<typeof readDocumentation>>["items"];
 
 /** OR of the query's words (prefix-matched when 3+ characters), so a
  * chunk matching most words ranks above one matching a few, and a chunk
@@ -94,9 +100,14 @@ export function reciprocalRankFusion<T>(
     .map(({ item, score }) => ({ item, similarity: best ? score / best : 0 }));
 }
 
-/** What is live right now. Search only returns chunks from these, so an
- * index that lags behind a publish/unpublish never leaks old content. */
-async function liveScope(teamId: string, locale: string | null) {
+/** What is live right now, narrowed to `contentScope` when given. Search only
+ * returns chunks from these, so an index that lags behind a
+ * publish/unpublish never leaks old content. */
+async function liveScope(
+  teamId: string,
+  locale: string | null,
+  contentScope: ContentScope | null,
+) {
   const [live, settings, release] = await Promise.all([
     readDocumentation(teamId, undefined, { locale }),
     db.query.documentationSettings.findFirst({
@@ -104,15 +115,20 @@ async function liveScope(teamId: string, locale: string | null) {
     }),
     getActiveRelease(teamId),
   ]);
+  const inScope = await docsInScope(teamId, locale, live.items, contentScope);
   const docRevisions = live.indexing.enabled
-    ? live.items.filter((i) => i.meta?.indexable !== false).map((i) => i.revisionId)
+    ? inScope.filter((i) => i.meta?.indexable !== false).map((i) => i.revisionId)
     : [];
-  const pages = (release?.pages ?? []).filter(
-    (page) => page.revision.content.robotsAllowed !== false,
-  );
+  const allows = (kind: ContentScopeKind) =>
+    !contentScope || contentScope.kinds.includes(kind);
+  const pages = allows("page")
+    ? (release?.pages ?? []).filter(
+        (page) => page.revision.content.robotsAllowed !== false,
+      )
+    : [];
   const articleKinds: SearchSourceKind[] = [];
   for (const kind of ["blog", "changelog"] as const)
-    if (await teamIndexesKind(teamId, kind)) articleKinds.push(kind);
+    if (allows(kind) && (await teamIndexesKind(teamId, kind))) articleKinds.push(kind);
 
   const conditions: SQL[] = [];
   if (docRevisions.length)
@@ -124,7 +140,11 @@ async function liveScope(teamId: string, locale: string | null) {
     );
   // A translated docs area searches only that language's pages (docs i18n D7).
   if (locale) return { live, conditions };
-  if (settings?.activeApiSpecId && settings.indexing?.enabled !== false)
+  if (
+    allows("api-operation") &&
+    settings?.activeApiSpecId &&
+    settings.indexing?.enabled !== false
+  )
     conditions.push(
       and(
         eq(searchChunks.kind, "api-operation"),
@@ -153,6 +173,29 @@ async function liveScope(teamId: string, locale: string | null) {
       )!,
     );
   return { live, conditions };
+}
+
+/** The live docs pages a channel may answer from (support-channels.md §6.1).
+ * A translated page belongs to its source page's section. */
+async function docsInScope(
+  teamId: string,
+  locale: string | null,
+  items: LiveDocs,
+  contentScope: ContentScope | null,
+): Promise<LiveDocs> {
+  if (!contentScope) return items;
+  const sources = locale ? (await readDocumentation(teamId)).items : items;
+  const sectionOf = new Map(
+    sources.map((item) => [item.documentId, item.meta?.sectionId ?? null]),
+  );
+  return items.filter((item) => {
+    const sectionId = sectionOf.get(item.translationOf ?? item.documentId);
+    // No live source page: its section is unknown, so leave it out.
+    if (sectionId === undefined) return false;
+    return sectionId === null
+      ? contentScope.unsectionedDocs
+      : contentScope.docSectionIds.includes(sectionId);
+  });
 }
 
 async function keywordMatches(
@@ -228,8 +271,12 @@ async function vectorMatches(
 }
 
 /** `liveScope` as one SQL condition, or null when nothing is live. */
-async function scopeFor(teamId: string, locale: string | null) {
-  const { live, conditions } = await liveScope(teamId, locale);
+async function scopeFor(
+  teamId: string,
+  locale: string | null,
+  contentScope: ContentScope | null = null,
+) {
+  const { live, conditions } = await liveScope(teamId, locale, contentScope);
   if (!conditions.length) return null;
   const scope = sql`(${sql.join(
     conditions.map((condition) => sql`(${condition})`),
@@ -248,10 +295,17 @@ export async function searchContent(
   teamId: string,
   query: string,
   limit = 6,
-  /** A docs translation locale; default-language content when omitted. */
-  locale: string | null = null,
+  options: {
+    /** A docs translation locale; default-language content when omitted. */
+    locale?: string | null;
+    /** What a support channel may answer from; everything when omitted. */
+    contentScope?: ContentScope | null;
+  } = {},
 ): Promise<SearchResult[]> {
-  const scoped = query.trim() ? await scopeFor(teamId, locale) : null;
+  const locale = options.locale ?? null;
+  const scoped = query.trim()
+    ? await scopeFor(teamId, locale, options.contentScope)
+    : null;
   if (!scoped) return [];
   const pool = Math.max(limit, 30);
   const [keyword, vector] = await Promise.all([

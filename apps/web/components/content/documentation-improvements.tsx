@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/codelit/select";
 import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { Callout, ConsentRow } from "@/components/content/documentation-connect-parts";
+import { CHANNEL_LABELS } from "@/components/workspace/channel-info";
 import { cn } from "@/lib/utils";
 import { documentationPanel } from "@/components/content/documentation-panel";
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
@@ -294,7 +295,10 @@ export function DocumentationImprovements({
                         >
                           <p className="whitespace-pre-wrap">{e.question}</p>
                           <p className="flex items-center justify-between gap-3 text-muted-foreground text-xs">
-                            <span className="capitalize">{humanize(e.trigger)}</span>
+                            <span>
+                              <span className="capitalize">{humanize(e.trigger)}</span>{" "}
+                              · {CHANNEL_LABELS[e.channel]}
+                            </span>
                             <Link
                               href={`/?ticket=${e.ticketId}`}
                               className="inline-flex items-center gap-1 font-semibold text-primary hover:underline"

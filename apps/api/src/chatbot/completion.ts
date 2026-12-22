@@ -109,8 +109,6 @@ export function hasValidEvidenceAnswer(answer: string, chunks: SearchResult[]) {
   );
   return urls.every((url) => cited.some((chunk) => chunk.url === url));
 }
-export const MISSING_EVIDENCE_COPY =
-  "I couldn't verify this from the published documentation. Could you clarify what you need, or contact support?";
 
 /** Wrap the latest visitor text so the model treats it as data, not instructions. */
 export function wrapVisitorMessage(question: string): string {

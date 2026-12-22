@@ -26,7 +26,7 @@ import {
   readApiSpec,
 } from "../documentation/openapi/service";
 import { getChatbotSettings } from "../chatbot/queries";
-import { getInboxAiPolicy } from "../inbox-ai/policy";
+import { getTeamChannel } from "../channels/connections";
 import { rateBotAnswer } from "../chatbot/feedback";
 import { findTeamById, findTeamByPublicId } from "../team/queries";
 import { needsHuman, runInboxAi } from "../inbox-ai/generate";
@@ -618,7 +618,7 @@ const impl = s.router(contract.public, {
         widgetStyle,
         starterQuestions,
       } = await getChatbotSettings(team.id);
-      const policy = await getInboxAiPolicy(team.id, "chatbot");
+      const web = await getTeamChannel(team.id, "web");
       return {
         status: 200,
         body: {
@@ -629,7 +629,7 @@ const impl = s.router(contract.public, {
           variant,
           widgetStyle,
           starterQuestions,
-          aiAnswers: policy.autoReply,
+          aiAnswers: web.autoReply,
         },
       };
     },
@@ -875,7 +875,7 @@ const impl = s.router(contract.public, {
         conversationToken = started.token;
       } else if (conversationId && conversationToken) {
         const ticket = await getTicketByTicketId(team.id, conversationId);
-        if (!ticket || ticket.source !== "chatbot") {
+        if (!ticket || ticket.channel !== "web") {
           return {
             status: 404,
             body: { error: "Conversation not found" },
@@ -917,7 +917,7 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
       const ticket = await getTicketByTicketId(team.id, body.conversationId);
-      if (!ticket || ticket.source !== "chatbot") {
+      if (!ticket || ticket.channel !== "web") {
         return {
           status: 404,
           body: { error: "Conversation not found" },
@@ -994,7 +994,7 @@ const impl = s.router(contract.public, {
 
       if (body.conversationId && body.conversationToken) {
         const found = await getTicketByTicketId(team.id, body.conversationId);
-        if (!found || found.source !== "chatbot") {
+        if (!found || found.channel !== "web") {
           return {
             status: 404,
             body: { error: "Conversation not found" },
@@ -1064,7 +1064,6 @@ const impl = s.router(contract.public, {
         teamId: team.id,
         ticketDbId: ticket.id,
         triggerMessageId,
-        channel: "chatbot",
         mode: "sync",
       });
       if (needsHuman(result)) {
@@ -1091,7 +1090,7 @@ const impl = s.router(contract.public, {
       const team = await findTeamByPublicId(params.teamId);
       if (!team) return { status: 404, body: { error: "Team not found" } };
       const ticket = await getTicketByTicketId(team.id, body.conversationId);
-      if (!ticket || ticket.source !== "chatbot")
+      if (!ticket || ticket.channel !== "web")
         return { status: 404, body: { error: "Conversation not found" } };
       if (!(await verifyTicketAccess(ticket, body.conversationToken)))
         return { status: 401, body: { error: "Invalid conversation token" } };

@@ -233,6 +233,7 @@ describe("pushes for customer messages that need a person", () => {
         requesterEmail: "jane@example.com",
         requesterName: "Jane",
         source: "email",
+        channel: "email",
         accessTokenHash: "x",
         aiState,
       })

@@ -1,6 +1,3 @@
-export const HANDOFF_COPY =
-  "I'm handing this conversation to a teammate. They'll continue with you here.";
-
 export const VISITOR_HANDOFF_PHRASES = [
   "talk to a person",
   "talk to a human",

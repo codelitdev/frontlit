@@ -32,7 +32,7 @@ import type { TextEditorContent } from "@frontlit/text-editor";
 import {
   completeTicketAttachment,
   getChatbotSettings,
-  getInboxAiSettings,
+  listChannels,
   getTicket,
   listTickets,
   replyToTicket,
@@ -88,11 +88,11 @@ function plainText(node: unknown): string {
 function requesterLabel(ticket: Ticket) {
   if (ticket.requesterName) return ticket.requesterName;
   if (ticket.requesterEmail) return ticket.requesterEmail;
-  return ticket.source === "chatbot" ? "Website visitor" : "Support requester";
+  return ticket.channel === "web" ? "Website visitor" : "Support requester";
 }
 
 function sourceLabel(ticket: Ticket) {
-  if (ticket.source === "chatbot") return "Chat";
+  if (ticket.channel === "web") return "Chat";
   if (ticket.source === "form") return "Support";
   if (ticket.source === "email") return "Email";
   return "API";
@@ -396,12 +396,10 @@ export default function InboxPage() {
 
   useEffect(() => {
     let cancelled = false;
-    getInboxAiSettings()
+    listChannels()
       .then((settings) => {
         if (cancelled) return;
-        const autoReplyOn = Boolean(
-          settings.channels.chatbot?.autoReply || settings.channels.tickets?.autoReply,
-        );
+        const autoReplyOn = settings.items.some((channel) => channel.autoReply);
         setAiQueues(settings.aiConfigured && autoReplyOn);
       })
       .catch(() => {
@@ -784,7 +782,7 @@ export default function InboxPage() {
                     </span>
                   </div>
                   <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                    {ticket.source === "chatbot" && <Bot className="size-3" />}
+                    {ticket.channel === "web" && <Bot className="size-3" />}
                     <span>{sourceLabel(ticket)}</span>
                     {ticket.requesterEmail && (
                       <span className="truncate">· {ticket.requesterEmail}</span>
@@ -800,7 +798,7 @@ export default function InboxPage() {
                       </span>
                     )}
                   </div>
-                  {ticket.source !== "chatbot" && ticket.lastMessagePreview && (
+                  {ticket.channel !== "web" && ticket.lastMessagePreview && (
                     <p className="mt-2 truncate text-sm font-medium">
                       {ticket.subject}
                     </p>
@@ -808,7 +806,7 @@ export default function InboxPage() {
                   <p
                     className={cn(
                       "truncate text-sm text-foreground/80",
-                      ticket.source !== "chatbot" && ticket.lastMessagePreview
+                      ticket.channel !== "web" && ticket.lastMessagePreview
                         ? "mt-0.5"
                         : "mt-2",
                     )}

@@ -89,8 +89,8 @@ describe("FrontLit MCP server", () => {
         "create_documentation_improvement_draft",
         "list_product_updates",
         "publish_product_update",
-        "get_inbox_ai_settings",
-        "update_inbox_ai_settings",
+        "list_channels",
+        "update_channel",
         "list_cookie_consents",
       ]),
     );

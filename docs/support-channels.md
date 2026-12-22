@@ -194,8 +194,9 @@ Answers from
   `liveScope` applies it to both keyword and vector search, so the model never
   sees other content. A translated page belongs to its source page's section.
 - **Fails closed.** Content published later in an unselected section stays out.
-  If every selected section is deleted, search finds nothing and the settings
-  page shows a warning. It never falls back to everything.
+  If every selected section is deleted, search finds nothing once the deletion
+  is published, and the settings page shows a warning. It never falls back to
+  everything.
 - **Not covered by the chosen content** means the bot can't verify an answer
   and follows the usual rules. The documentation-gap report names the channel,
   because the answer may exist in content that channel doesn't use.
@@ -473,15 +474,15 @@ rest.
 **Phase 0: groundwork.** No new chat apps. MCP connections also depend on this,
 because tools attach to channel connections.
 
-- [ ] Replace `inbox_ai_settings` with `channel_connections`. Rename `chatbot`
+- [x] Replace `inbox_ai_settings` with `channel_connections`. Rename `chatbot`
       and `tickets` to `web` and `email`.
-- [ ] Add `channel` to tickets and replace the `source === "chatbot"` checks
+- [x] Add `channel` to tickets and replace the `source === "chatbot"` checks
       with rules for each channel.
-- [ ] Add the `email` and `im` reply styles and handoff copy.
-- [ ] Replace the inbox AI API, MCP tools and settings screens. Add
+- [x] Add the `email` and `im` reply styles and handoff copy.
+- [x] Replace the inbox AI API, MCP tools and settings screens. Add
       **Settings → Channels** and redirect the old Help desk addresses.
-- [ ] Add "Answers from" to each channel (§6.1).
-- [ ] Update `architecture.md` §7 and §11, and `apps/api/docs/ai-agent.md`.
+- [x] Add "Answers from" to each channel (§6.1).
+- [x] Update `architecture.md` §7 and §11, and `apps/api/docs/ai-agent.md`.
 
 **Phase 1: Discord.** Tried first in the CourseLit community server.
 

@@ -202,6 +202,7 @@ async function project(
       ticketId: ticket.ticketId,
       messageId: message.messageId,
       question: ticketMessageText(message.content).slice(0, 4000),
+      channel: ticket.channel,
       retrieved: ref.retrieved,
       createdAt: ref.createdAt,
     })),

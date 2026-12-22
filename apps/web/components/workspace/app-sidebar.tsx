@@ -20,7 +20,7 @@ import {
   Plug,
   Send,
   Settings,
-  LifeBuoy,
+  MessagesSquare,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -49,7 +49,6 @@ const WEBSITE_TAB_ICONS = {
   domain: Globe,
   "code-injection": Code,
   chatbot: Bot,
-  "help-desk": LifeBuoy,
 } as const;
 
 const NAV: NavItem[] = [
@@ -90,6 +89,7 @@ const FOOTER_NAV: NavItem[] = [
       { href: "/settings/esp", label: "ESP", icon: Send },
       { href: "/settings/ai", label: "AI", icon: Sparkles },
       { href: "/settings/content", label: "Content", icon: Library },
+      { href: "/settings/channels", label: "Channels", icon: MessagesSquare },
       { href: "/settings/integrations", label: "Integrations", icon: Plug },
     ],
   },

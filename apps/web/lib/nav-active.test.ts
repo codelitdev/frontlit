@@ -62,10 +62,11 @@ describe("isNavItemActive", () => {
       true,
     );
     expect(canAccessWorkspacePath("/website/code-injection", readOnlyDocs)).toBe(false);
-    expect(canAccessWorkspacePath("/website?tab=help-desk", readOnlyDocs)).toBe(false);
-    expect(
-      canAccessWorkspacePath("/website?tab=help-desk", team(["helpdesk:read"])),
-    ).toBe(true);
+    expect(canAccessWorkspacePath("/settings/channels", readOnlyDocs)).toBe(false);
+    for (const permission of ["chatbot:read", "helpdesk:read"] as const)
+      expect(
+        canAccessWorkspacePath("/settings/channels/chn_1", team([permission])),
+      ).toBe(true);
   });
 
   it("keeps owner-only workspace routes hidden from non-owner updaters", () => {
@@ -80,9 +81,7 @@ describe("isNavItemActive", () => {
     expect(getWorkspaceLandingPath(team(["chatbot:read"]))).toBe(
       "/website?tab=chatbot",
     );
-    expect(getWorkspaceLandingPath(team(["helpdesk:read"]))).toBe(
-      "/website?tab=help-desk",
-    );
+    expect(getWorkspaceLandingPath(team(["helpdesk:read"]))).toBe("/settings/channels");
     expect(getWorkspaceLandingPath(team([]))).toBeNull();
   });
 });

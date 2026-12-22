@@ -14,7 +14,7 @@ import { registerEmailTools } from "./tools/email";
 import { registerDocumentationTools } from "./tools/documentation";
 import { registerDocumentationGitHubTools } from "./tools/documentation-github";
 import { registerChatbotTools } from "./tools/chatbot";
-import { registerInboxAiTools } from "./tools/inbox-ai";
+import { registerChannelTools } from "./tools/channels";
 import { registerHelpdeskTools } from "./tools/helpdesk";
 import { registerDomainTools } from "./tools/domains";
 import { registerSettingsTools } from "./tools/settings";
@@ -34,7 +34,7 @@ export function registerAllTools(tools: McpToolRegistrar): void {
   registerDocumentationTools(tools);
   registerDocumentationGitHubTools(tools);
   registerChatbotTools(tools);
-  registerInboxAiTools(tools);
+  registerChannelTools(tools);
   registerHelpdeskTools(tools);
   registerDomainTools(tools);
   registerSettingsTools(tools);

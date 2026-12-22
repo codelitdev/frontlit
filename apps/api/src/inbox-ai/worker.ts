@@ -1,6 +1,7 @@
-import { and, asc, eq, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { inboxAiRuns } from "../db/schema";
+import { channels, inboxAiRuns } from "../db/schema";
+import { CHANNEL_RULES } from "../channels/rules";
 import { logger } from "../services/log";
 import { incrementCounter } from "../services/metrics";
 import { TICKET_PROVIDER_RETRIES } from "./config";
@@ -8,11 +9,16 @@ import { needsHuman, runInboxAi, ticketHasActiveLease } from "./generate";
 import { notifyUnanswered } from "../tickets/queries";
 import { claimNextTicketMail, failTicketMailJob, processTicketMailJob } from "./mail";
 
+/** Other channels answer in the request that brought the message. */
+const QUEUED_CHANNELS = channels.filter(
+  (channel) => CHANNEL_RULES[channel].aiReply === "queued",
+);
+
 async function claimNextAiJob() {
   const now = new Date();
   const [job] = await db.query.inboxAiRuns.findMany({
     where: and(
-      eq(inboxAiRuns.channel, "tickets"),
+      inArray(inboxAiRuns.channel, QUEUED_CHANNELS),
       or(
         eq(inboxAiRuns.status, "queued"),
         and(eq(inboxAiRuns.status, "generating"), lte(inboxAiRuns.leaseExpiresAt, now)),
@@ -44,7 +50,6 @@ async function processOneAiJob(): Promise<boolean> {
     teamId: job.teamId,
     ticketDbId: job.ticketId,
     triggerMessageId: job.triggerMessageId,
-    channel: "tickets",
     mode: "job",
     runId: job.id,
   });

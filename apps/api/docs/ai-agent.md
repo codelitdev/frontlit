@@ -4,6 +4,12 @@
 **Last updated:** 2026-08-16
 **Primary owners:** Product and API engineering
 
+> **Updated by [support-channels.md](../../../docs/support-channels.md)
+> (2026-12).** Policy now lives on a channel connection: **Web** (the chat
+> widget, called *Chatbot* below) and **Email** (form, email and API tickets,
+> called *Tickets* below). §9.4, §10.2, §12 and §13 describe the current
+> design; the rest keeps the original wording.
+
 ## 1. Summary
 
 FrontLit will treat team AI credentials as a **capability**, and Chatbot /
@@ -227,9 +233,10 @@ replied yet, the bot stays silent (hard stop: the thread is already with
 humans). If a team wants the bot to retry after escalation, that is a
 later feature.
 
-The fixed English handoff copy for alpha is: “I’m handing this conversation
-to a teammate. They’ll continue with you here.” A model answer is never used
-as handoff copy. Localization and per-team copy are later features.
+The fixed English handoff copy depends on the channel's reply style
+(`apps/api/src/channels/rules.ts`): "A teammate will join here." for Web and
+"A teammate will reply by email." for Email. A model answer is never used as
+handoff copy. Localization and per-team copy are later features.
 
 ## 10. Data requirements
 
@@ -248,41 +255,30 @@ but every generate path must no-op.
 
 ### 10.2 Channel policy
 
-Store one policy per team per channel. Suggested shape (names may change at
-implementation as long as the fields and constraints remain):
+The policy is stored on the team's `channel_connections` row, together with
+`content_scope`, the published content the channel answers from
+(support-channels.md §6.1). Web and Email have one connection per team, created
+on first use:
 
 ```ts
-export const inboxAiSettings = pgTable(
-    "inbox_ai_settings",
-    {
-        id: text("id").primaryKey(),
-        teamId: text("team_id")
-            .notNull()
-            .references(() => teams.id, { onDelete: "cascade" }),
-        channel: text("channel", {
-            enum: ["chatbot", "tickets"],
-        }).notNull(),
-        autoReply: boolean("auto_reply").notNull().default(false),
-        escalateOnVisitorRequest: boolean("escalate_on_visitor_request")
-            .notNull()
-            .default(true),
-        escalateWhenUnsure: boolean("escalate_when_unsure")
-            .notNull()
-            .default(true),
-        escalateTopics: text("escalate_topics").array().notNull().default([]),
-        escalateAfterBotTurns: integer("escalate_after_bot_turns"),
-        createdAt / updatedAt,
-    },
-    (table) => [
-        uniqueIndex("inbox_ai_settings_team_channel_idx").on(
-            table.teamId,
-            table.channel,
-        ),
-    ],
-);
+export const channelConnections = pgTable("channel_connections", {
+    id,
+    connectionId, // public ID, chn_…
+    teamId,
+    channel: text("channel", { enum: ["web", "email"] }).notNull(),
+    autoReply: boolean("auto_reply").notNull().default(false),
+    escalateOnVisitorRequest: boolean("escalate_on_visitor_request")
+        .notNull()
+        .default(true),
+    escalateWhenUnsure: boolean("escalate_when_unsure").notNull().default(true),
+    escalateTopics: text("escalate_topics").array().notNull().default([]),
+    escalateAfterBotTurns: integer("escalate_after_bot_turns"),
+    contentScope: jsonb("content_scope"), // null = everything published
+    createdAt / updatedAt,
+}); // unique (team_id, channel)
 ```
 
-Defaults when no row exists: `autoReply = false`, visitor-request and
+Defaults: `autoReply = false`, visitor-request and
 unsure escalation on, empty topics, no turn cap.
 
 Validation and patch semantics:
@@ -292,7 +288,7 @@ Validation and patch semantics:
 - `escalateAfterBotTurns` is `null` or an integer from 1 through 100.
 - A PATCH changes only supplied fields. Supplying `null` for the turn cap
   disables it; an empty topic array disables topic escalation.
-- Policy creation and update use an upsert on `(teamId, channel)`.
+- `contentScope` is replaced whole. Section IDs that never existed are rejected.
 
 `chatbot_settings.escalationEnabled` is superseded by the chatbot
 channel policy. Implementation may keep the column during migration and
@@ -463,11 +459,11 @@ Do not generate on agent or bot messages.
 
 Team-scoped, twins on REST and MCP like other settings:
 
-- `GET /inbox/ai` returns `{ aiConfigured, channels }`. `channels` contains
-  only policies the caller may read.
-- `PATCH /inbox/ai` accepts `{ channels: { chatbot?, tickets? } }`, requires at
-  least one channel, and returns the same shape as GET. It patches supplied
-  fields only.
+- `GET /channels` returns `{ aiConfigured, items, docSections }`. `items` has
+  only the connections the caller may read; `docSections` are the sections a
+  `contentScope` can choose from.
+- `PATCH /channels/:connectionId` patches the supplied fields of one
+  connection and returns it.
 - Invalid policy values return `400`. Enabling `autoReply` without locally
   complete AI configuration returns `409`. Runtime still rechecks capability,
   so concurrent AI removal is safe.
@@ -505,16 +501,15 @@ either both `conversationId` and `conversationToken` or neither. Clients don't
 send history; persisted ticket messages are the only history supplied to the
 model.
 
-Permissions are field-level:
+Permissions depend on the channel:
 
-- chatbot policy read/write requires `chatbot:read` / `chatbot:write`;
-- tickets policy read/write requires `helpdesk:read` / `helpdesk:write`;
-- a request touching both channels requires permission for both;
+- Web requires `chatbot:read` / `chatbot:write`;
+- Email requires `helpdesk:read` / `helpdesk:write`;
 - `ai:write` is not required because this endpoint never changes credentials.
 
-REST authorization applies the same rules as MCP tools
-`get_inbox_ai_settings` and `update_inbox_ai_settings`, using the existing
-chatbot/helpdesk MCP scopes. Unauthorized channel reads are omitted; writes
+REST authorization applies the same rules as MCP tools `list_channels` and
+`update_channel`, using the existing chatbot/helpdesk MCP scopes. Channels the
+caller can't read are omitted and return `404`; writes without permission
 return `403`.
 
 ## 13. Dashboard requirements
@@ -530,24 +525,23 @@ shows the channel toggles as disabled with a link back here.
 
 ### 13.2 Website → Chatbot
 
-Keep launcher, name, greeting, accent, variants.
+Launcher, name, greeting, accent, variants, and a link to Web's channel page.
+`enabled` means "show the chat launcher." It is independent of auto-reply: a
+team can take live chat with no bot.
 
-Replace the current “Offer talk to a human” switch with:
+### 13.3 Settings → Channels
 
-- **Use AI to auto-reply** — disabled, with “Configure AI in Settings,”
+A list of connections, and a page for each with:
+
+- **Reply with AI**: can't be turned on, with a link to **Settings → AI**,
   unless `aiConfigured`.
-- Escalation checklist: visitor asks; bot is unsure; topics (tag input);
-  turn cap (optional number).
+- When to hand off: someone asks; the content has no answer; topics; after N
+  replies.
+- **Answers from**: everything published, or chosen docs sections and kinds of
+  content.
 
-`enabled` remains “show the chat launcher.” It is independent of
-auto-reply: a team can take live chat with no bot.
-
-### 13.3 Settings → Help desk
-
-Add a **Help desk** settings page with the same auto-reply and escalation
-controls for the **Tickets** channel. Form, email, API, and MCP share this
-policy. Do not add per-source toggles in v1. Hide or make read-only the
-controls when the member lacks the corresponding help-desk permission.
+Form, email, API, and MCP tickets share Email's settings. Controls are
+read-only when the member lacks the channel's write permission.
 
 ### 13.4 Inbox thread
 
@@ -678,8 +672,8 @@ dashboard can expose these; alpha only needs structured logs + counters.
 
 ## 18. Resolved first-release decisions
 
-- Two channels only: `chatbot` and `tickets`. Email is not a third
-  policy.
+- Two channels at first: `web` and `email`. Form, email and API tickets share
+  `email`.
 - Both channels use the `chatbot` model purpose.
 - No new ticket status; reuse `open` / `pending`.
 - Persist separate AI thread/run state; `open` alone is not an escalation

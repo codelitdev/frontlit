@@ -21,10 +21,10 @@ import {
   seedLegacyGrant,
   verifyTicketAccessToken,
 } from "../inbox-ai/grants";
-import { enqueueInboxAiRun, ticketsChannelForSource } from "../inbox-ai/schedule";
+import { enqueueInboxAiRun } from "../inbox-ai/schedule";
 import { enqueueTicketMail, scheduleReplyEmail } from "../inbox-ai/mail";
 import { enqueueNeedsReplyPush } from "../push/send";
-import { HANDOFF_COPY } from "../inbox-ai/config";
+import { CHANNEL_RULES, channelForSource, handoffCopy } from "../channels/rules";
 import { parseDocsMarkdown } from "@frontlit/text-editor/docs";
 
 function ticketContactSourcePath(source: TicketSource): string {
@@ -80,6 +80,7 @@ export async function createTicket(input: {
   sendReceipt?: boolean;
 }) {
   const { token, tokenHash } = generateTicketToken();
+  const channel = channelForSource(input.source);
 
   const { ticket, firstMessage } = await withDbTransaction(async (tx) => {
     const [created] = await tx
@@ -93,6 +94,7 @@ export async function createTicket(input: {
         requesterAccount: input.requesterAccount ?? null,
         context: input.context ?? null,
         source: input.source,
+        channel,
         accessTokenHash: tokenHash,
       })
       .returning();
@@ -143,16 +145,13 @@ export async function createTicket(input: {
     });
   }
 
-  if (input.scheduleAi !== false) {
-    const channel = ticketsChannelForSource(input.source);
-    if (channel === "tickets") {
-      await enqueueInboxAiRun({
-        teamId: input.teamId,
-        ticketDbId: ticket.id,
-        triggerMessageId: firstMessage.id,
-        channel: "tickets",
-      });
-    }
+  if (input.scheduleAi !== false && CHANNEL_RULES[channel].aiReply === "queued") {
+    await enqueueInboxAiRun({
+      teamId: input.teamId,
+      ticketDbId: ticket.id,
+      triggerMessageId: firstMessage.id,
+      channel,
+    });
   }
 
   publishInboxUpdate(input.teamId, ticket.ticketId);
@@ -308,6 +307,7 @@ export async function addTicketMessage(input: {
   const existing = await db.query.tickets.findFirst({
     where: eq(tickets.id, input.ticketDbId),
   });
+  const rules = existing && CHANNEL_RULES[existing.channel];
 
   const patch: Record<string, unknown> = {
     lastMessageAt: new Date(),
@@ -333,7 +333,7 @@ export async function addTicketMessage(input: {
   if (
     existing &&
     input.author === "requester" &&
-    existing.source !== "chatbot" &&
+    rules?.aiReply === "queued" &&
     existing.aiState !== "escalated" &&
     existing.aiState !== "taken_over"
   ) {
@@ -341,7 +341,7 @@ export async function addTicketMessage(input: {
       teamId: input.teamId,
       ticketDbId: existing.id,
       triggerMessageId: message.id,
-      channel: "tickets",
+      channel: existing.channel,
     });
   }
 
@@ -350,7 +350,7 @@ export async function addTicketMessage(input: {
   // tickets are answered by email straight away instead.
   if (
     existing &&
-    existing.source === "chatbot" &&
+    rules?.replyEmail === "if_unread" &&
     existing.requesterEmail &&
     existing.status !== "closed" &&
     (input.author === "agent" || input.author === "bot")
@@ -365,7 +365,7 @@ export async function addTicketMessage(input: {
     // when it does not answer (notifyUnanswered).
     if (
       input.author === "requester" &&
-      existing.source !== "chatbot" &&
+      rules?.aiReply === "queued" &&
       (existing.aiState === "escalated" || existing.aiState === "taken_over")
     ) {
       await notifyUnanswered(input.teamId, existing.id, message.id);
@@ -388,10 +388,10 @@ async function teammateName(accountId?: string) {
  * Email threads have no such moment, so they get no line. */
 async function addJoinedMessage(
   teamId: string,
-  ticket: { id: string; source: TicketSource },
+  ticket: Pick<typeof tickets.$inferSelect, "id" | "channel">,
   accountId?: string,
 ) {
-  if (ticket.source !== "chatbot") return;
+  if (!CHANNEL_RULES[ticket.channel].showsJoined) return;
   const name = (await teammateName(accountId)) ?? "A teammate";
   await addTicketMessage({
     teamId,
@@ -465,7 +465,7 @@ export async function escalateByRequester(
     teamId,
     ticketDbId: ticket.id,
     author: "bot",
-    content: textTicketMessage(HANDOFF_COPY),
+    content: textTicketMessage(handoffCopy(ticket.channel)),
   });
   const latest = await db.query.ticketMessages.findFirst({
     where: and(

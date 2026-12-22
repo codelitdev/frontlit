@@ -85,7 +85,7 @@ export async function findOpenSessionTicket(session: SupportSession) {
   return db.query.tickets.findFirst({
     where: and(
       eq(tickets.teamId, session.teamId),
-      eq(tickets.source, "chatbot"),
+      eq(tickets.channel, "web"),
       inArray(tickets.status, ["open", "pending"]),
       requester,
     ),

@@ -63,6 +63,23 @@ const nextConfig = {
         destination: "/website/chatbot",
         permanent: true,
       },
+      // Help desk settings became the Email channel.
+      {
+        source: "/website",
+        has: [{ type: "query", key: "tab", value: "help-desk" }],
+        destination: "/settings/channels",
+        permanent: true,
+      },
+      {
+        source: "/website/help-desk",
+        destination: "/settings/channels",
+        permanent: true,
+      },
+      {
+        source: "/settings/help-desk",
+        destination: "/settings/channels",
+        permanent: true,
+      },
     ];
   },
 };

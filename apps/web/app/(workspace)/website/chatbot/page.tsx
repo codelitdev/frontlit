@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   getChatbotSettings,
-  getInboxAiSettings,
+  listChannels,
   searchDocumentation,
   updateChatbotSettings,
+  type ChannelConnection,
   type ChatbotSettings,
   type ChatbotWidgetStyle,
   type ChatbotWidgetVariant,
@@ -21,9 +23,7 @@ import { Switch } from "@/components/ui/codelit/switch";
 import { Button } from "@/components/ui/codelit/button";
 import { cn } from "@/lib/utils";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
-import { InboxAiPolicyForm } from "@/components/workspace/inbox-ai-policy-form";
 import { EmbedSnippetCard } from "@/components/workspace/embed-snippet-card";
-import type { InboxAiSettings } from "@/lib/api";
 
 const VARIANTS: {
   id: ChatbotWidgetVariant;
@@ -293,7 +293,7 @@ export default function ChatbotPage() {
     { label: "Chatbot" },
   ]);
   const [settings, setSettings] = useState<ChatbotSettings | null>(null);
-  const [inboxAi, setInboxAi] = useState<InboxAiSettings | null>(null);
+  const [webChannel, setWebChannel] = useState<ChannelConnection | null>(null);
   /** Kept apart from `settings`: saving returns settings without it. */
   const [embed, setEmbed] = useState<ChatbotSettings["embed"]>(undefined);
   const [loading, setLoading] = useState(true);
@@ -306,11 +306,11 @@ export default function ChatbotPage() {
   const [asking, setAsking] = useState(false);
 
   useEffect(() => {
-    Promise.all([getChatbotSettings(), getInboxAiSettings()])
-      .then(([chatbot, ai]) => {
+    Promise.all([getChatbotSettings(), listChannels()])
+      .then(([chatbot, channels]) => {
         setSettings(chatbot);
         setEmbed(chatbot.embed);
-        setInboxAi(ai);
+        setWebChannel(channels.items.find((c) => c.channel === "web") ?? null);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -485,21 +485,23 @@ export default function ChatbotPage() {
           </CardContent>
         </Card>
 
-        {inboxAi && (
+        {webChannel && (
           <Card>
-            <CardContent className="space-y-5">
+            <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-semibold">AI auto-reply</h2>
+                <h2 className="text-base font-semibold">
+                  AI replies are {webChannel.autoReply ? "on" : "off"}
+                </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Independent of the launcher. Live chat still works with auto-reply
-                  off.
+                  Choose what AI answers from and when it hands off. Live chat with your
+                  team works either way.
                 </p>
               </div>
-              <InboxAiPolicyForm
-                channel="chatbot"
-                initial={inboxAi.channels.chatbot}
-                aiConfigured={inboxAi.aiConfigured}
-              />
+              <Button asChild variant="outline">
+                <Link href={`/settings/channels/${webChannel.connectionId}`}>
+                  AI reply settings
+                </Link>
+              </Button>
             </CardContent>
           </Card>
         )}
