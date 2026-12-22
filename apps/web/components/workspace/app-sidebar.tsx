@@ -38,6 +38,7 @@ import { TeamSwitcher } from "@/components/workspace/team-switcher";
 import { Banner } from "@/components/workspace/banner";
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 import { CONTENT_TYPE_NAV } from "@/components/content/content-type-nav";
+import { useInboxCount } from "@/lib/use-inbox-count";
 import { canAccessWorkspacePath } from "@/lib/workspace-access";
 import { WEBSITE_TABS, websiteTabHref } from "@/lib/website-tabs";
 
@@ -139,7 +140,14 @@ export function AppSidebar() {
     (href: string) => canAccessWorkspacePath(href, currentTeam),
     [currentTeam],
   );
-  const mainNav = useMemo(() => visibleNavItems(NAV, canAccess), [canAccess]);
+  const waiting = useInboxCount(canAccess("/") ? currentTeamId : null);
+  const mainNav = useMemo(
+    () =>
+      visibleNavItems(NAV, canAccess).map((item) =>
+        item.href === "/" ? { ...item, waiting } : item,
+      ),
+    [canAccess, waiting],
+  );
   const footerNav = useMemo(() => visibleNavItems(FOOTER_NAV, canAccess), [canAccess]);
 
   return (

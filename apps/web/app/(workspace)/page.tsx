@@ -48,6 +48,13 @@ import {
 } from "@/lib/api";
 import { useMediaLit } from "@/lib/use-medialit";
 import { ApiError } from "@/lib/api-client";
+import {
+  aiReplyChannels,
+  isClosed,
+  needsTeamReply,
+  ticketQueue,
+  type InboxFilter,
+} from "@/lib/inbox-queue";
 import { useInboxLive } from "@/lib/use-inbox-live";
 import { Button } from "@/components/ui/codelit/button";
 import {
@@ -60,22 +67,6 @@ import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 import { cn } from "@/lib/utils";
 import { RequesterDetails } from "@/components/workspace/requester-details";
 import { workspaceContentPath } from "@frontlit/api-contract";
-
-/** With AI on, "people" holds what a person owns: chats the AI handed off
- * and chats a teammate took over. "ai" holds what the AI is handling. */
-type InboxFilter = "open" | "people" | "ai" | "closed";
-
-function isClosed(status: TicketStatus) {
-  return status === "resolved" || status === "closed";
-}
-
-function ticketQueue(ticket: Ticket, splitAiQueues: boolean): InboxFilter {
-  if (isClosed(ticket.status)) return "closed";
-  if (!splitAiQueues) return "open";
-  if (ticket.aiState === "escalated" || ticket.aiState === "taken_over")
-    return "people";
-  return "ai";
-}
 
 /** Text of a one-line message such as "Sam has joined". */
 function plainText(node: unknown): string {
@@ -303,7 +294,10 @@ export default function InboxPage() {
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [filter, setFilter] = useState<InboxFilter>("open");
-  const [aiQueues, setAiQueues] = useState(false);
+  const [aiChannels, setAiChannels] = useState<ReturnType<typeof aiReplyChannels>>(
+    () => new Set(),
+  );
+  const aiQueues = aiChannels.size > 0;
   const [query, setQuery] = useState("");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
   const [selectedTicket, setSelectedTicket] = useState<TicketWithMessages | null>(null);
@@ -357,7 +351,7 @@ export default function InboxPage() {
       .then((ticket) => {
         if (cancelled) return;
         // The queue it sits in: a chat the AI is handling opens in the AI tab.
-        setFilter(ticketQueue(ticket, aiQueues));
+        setFilter(ticketQueue(ticket, aiChannels));
         setQuery("");
         setTickets((previous) =>
           previous.some((row) => row.ticketId === ticketId)
@@ -370,7 +364,7 @@ export default function InboxPage() {
     return () => {
       cancelled = true;
     };
-  }, [aiQueues, currentTeamId, linkedTicketId]);
+  }, [aiChannels, currentTeamId, linkedTicketId]);
 
   useEffect(() => {
     setPendingFiles([]);
@@ -398,12 +392,10 @@ export default function InboxPage() {
     let cancelled = false;
     listChannels()
       .then((settings) => {
-        if (cancelled) return;
-        const autoReplyOn = settings.items.some((channel) => channel.autoReply);
-        setAiQueues(settings.aiConfigured && autoReplyOn);
+        if (!cancelled) setAiChannels(aiReplyChannels(settings));
       })
       .catch(() => {
-        if (!cancelled) setAiQueues(false);
+        if (!cancelled) setAiChannels(new Set());
       });
     return () => {
       cancelled = true;
@@ -455,7 +447,7 @@ export default function InboxPage() {
   const visibleTickets = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
     return tickets.filter((ticket) => {
-      if (ticketQueue(ticket, aiQueues) !== filter) return false;
+      if (ticketQueue(ticket, aiChannels) !== filter) return false;
       if (!normalizedQuery) return true;
       return [
         ticket.subject,
@@ -470,7 +462,7 @@ export default function InboxPage() {
         .filter(Boolean)
         .some((value) => value!.toLocaleLowerCase().includes(normalizedQuery));
     });
-  }, [aiQueues, filter, query, tickets]);
+  }, [aiChannels, filter, query, tickets]);
 
   useEffect(() => {
     const inQueue = visibleTickets.some(
@@ -571,7 +563,7 @@ export default function InboxPage() {
 
   // The AI owns this conversation: the reply box waits for Take over.
   const aiHandling =
-    !!selectedTicket && aiQueues && ticketQueue(selectedTicket, aiQueues) === "ai";
+    !!selectedTicket && aiQueues && ticketQueue(selectedTicket, aiChannels) === "ai";
 
   async function takeOver() {
     if (!selectedTicket || takingOver) return;
@@ -626,11 +618,11 @@ export default function InboxPage() {
   }
 
   const queueCounts = {
-    open: tickets.filter((ticket) => ticketQueue(ticket, aiQueues) === "open").length,
-    people: tickets.filter((ticket) => ticketQueue(ticket, aiQueues) === "people")
+    open: tickets.filter((ticket) => ticketQueue(ticket, aiChannels) === "open").length,
+    people: tickets.filter((ticket) => ticketQueue(ticket, aiChannels) === "people")
       .length,
-    ai: tickets.filter((ticket) => ticketQueue(ticket, aiQueues) === "ai").length,
-    closed: tickets.filter((ticket) => ticketQueue(ticket, aiQueues) === "closed")
+    ai: tickets.filter((ticket) => ticketQueue(ticket, aiChannels) === "ai").length,
+    closed: tickets.filter((ticket) => ticketQueue(ticket, aiChannels) === "closed")
       .length,
   };
 
@@ -658,12 +650,9 @@ export default function InboxPage() {
   }));
 
   // Conversations waiting on your team's reply.
-  const inboxBadge = aiQueues
-    ? tickets.filter(
-        (ticket) =>
-          ticket.status === "open" && ticketQueue(ticket, aiQueues) === "people",
-      ).length
-    : queueCounts.open;
+  const inboxBadge = tickets.filter((ticket) =>
+    needsTeamReply(ticket, aiChannels),
+  ).length;
 
   return (
     <div

@@ -72,16 +72,29 @@ export async function processWebPush(teamId: string, payload: Record<string, unk
         } else if (status === undefined || status === 429 || status >= 500) {
           retryable = error instanceof Error ? error.message : String(error);
         } else {
-          logger.warn(
-            { status, error: error instanceof Error ? error.message : String(error) },
-            "Web push rejected",
-          );
+          logger.warn(rejectionDetails(error), "Web push rejected");
         }
       }
     }),
   );
   await deletePushSubscriptionsByEndpoint(gone);
   if (retryable) throw new Error(`Web push failed: ${retryable}`);
+}
+
+/** Why a push service said no: its reply body, and for Edge the reason
+ * headers. Only the service's host, since the full endpoint lets anyone
+ * holding it address that browser. */
+function rejectionDetails(error: unknown) {
+  if (!(error instanceof WebPushError)) return { error: String(error) };
+  const reasons = Object.entries(error.headers ?? {}).filter(([name]) =>
+    /^x-wns-|^www-authenticate$/i.test(name),
+  );
+  return {
+    status: error.statusCode,
+    service: URL.canParse(error.endpoint) ? new URL(error.endpoint).host : undefined,
+    reason: error.body?.slice(0, 500),
+    headers: Object.fromEntries(reasons),
+  };
 }
 
 /** Push services replace an undelivered message with the same topic, so an

@@ -1623,7 +1623,8 @@ static renderer. `/blog` and `/changelog` advertise their feeds with
 - **App shell**: shadcn sidebar layout as in sendlit — `SidebarProvider` +
   `AppSidebar` + `SidebarInset` with a `SidebarTrigger` header
   (`components/workspace/app-sidebar.tsx`). Nav is a single unlabeled
-  group rather than sendlit's content/engage/library split: **Inbox** (`/`),
+  group rather than sendlit's content/engage/library split: **Inbox** (`/`,
+  with a live count of conversations waiting on the team),
   **Website**, **Content**, Email and Contacts. Content contains Articles,
   Documentation, and Product updates as permission-aware views. The
   sidebar footer holds **Account** (`/teams` — team rename/
