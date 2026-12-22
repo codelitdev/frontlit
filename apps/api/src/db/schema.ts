@@ -1142,8 +1142,9 @@ export const tickets = pgTable(
     audience: text("audience", { enum: ["public", "private"] })
       .notNull()
       .default("private"),
-    /** The thread's ID in the chat app, and a link to it. */
+    /** The thread's ID in the chat app, the channel it's in, and a link to it. */
     externalConversationId: text("external_conversation_id"),
+    externalChannelId: text("external_channel_id"),
     externalUrl: text("external_url"),
     /** SHA-256 hash of the visitor's first magic-link token. Additional
      * grants live in `ticket_access_grants`; this column stays so older
@@ -1326,8 +1327,10 @@ export const channelConnectionStatuses = [
 ] as const;
 
 export type ChannelConnectionConfig = {
-  /** Where the bot listens, as the app's channel IDs. */
-  channelIds?: string[];
+  /** The app's channels the bot listens in, named as when they were chosen. */
+  channels?: { id: string; name: string }[];
+  /** The app's roles whose members are teammates. */
+  staffRoleIds?: string[];
 };
 
 /** A team's connection to a support channel, with its AI settings

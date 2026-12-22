@@ -7,6 +7,7 @@ import type { ContentScope, ContentScopeKind } from "@frontlit/api-contract";
 import { ApiError } from "@/lib/api-client";
 import { updateChannel, type ChannelConnection, type Channels } from "@/lib/api";
 import { Banner } from "@/components/workspace/banner";
+import { ChatAppFields } from "@/components/workspace/chat-app-fields";
 import { Button } from "@/components/ui/codelit/button";
 import { Card, CardContent } from "@/components/ui/codelit/card";
 import { Checkbox } from "@/components/ui/codelit/checkbox";
@@ -43,6 +44,7 @@ export function ChannelSettingsForm({
   const [topicsText, setTopicsText] = useState(initial.escalateTopics.join(", "));
   const [saving, setSaving] = useState(false);
   const disabled = readOnly || saving;
+  const isChatApp = connection.name !== null;
 
   const change = (patch: Partial<ChannelConnection>) =>
     setConnection((current) => ({ ...current, ...patch }));
@@ -62,6 +64,12 @@ export function ChannelSettingsForm({
           .map((topic) => topic.trim())
           .filter(Boolean),
         escalateAfterBotTurns: connection.escalateAfterBotTurns,
+        ...(isChatApp
+          ? {
+              listensInIds: connection.listensIn.map(({ id }) => id),
+              staffRoleIds: connection.staffRoleIds,
+            }
+          : {}),
         contentScope: contentScope && {
           ...contentScope,
           docSectionIds: contentScope.docSectionIds.filter((id) => known.has(id)),
@@ -87,6 +95,10 @@ export function ChannelSettingsForm({
         void save();
       }}
     >
+      {isChatApp && !readOnly && initial.status !== "error" && (
+        <ChatAppFields connection={connection} disabled={disabled} onChange={change} />
+      )}
+
       <Card>
         <CardContent className="space-y-5">
           <h2 className="text-base font-semibold">AI replies</h2>

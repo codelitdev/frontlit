@@ -113,7 +113,12 @@ beforeEach(async () => {
   send
     .mockReset()
     .mockImplementation(async () => ({ externalMessageId: `out-${++counter}` }));
-  channelAdapters.discord = { maxLength: 2000, send };
+  channelAdapters.discord = {
+    maxLength: 2000,
+    send,
+    options: vi.fn(),
+    leave: vi.fn(),
+  };
   teamId = (await seedTeam(db)).team.id;
   const [connection] = await db
     .insert(channelConnections)
@@ -122,7 +127,7 @@ beforeEach(async () => {
       channel: "discord",
       externalId: "server-1",
       autoReply: true,
-      config: { channelIds: ["help"] },
+      config: { channels: [{ id: "help", name: "help" }] },
     })
     .returning();
   connectionId = connection.id;
@@ -355,7 +360,7 @@ describe("sending", () => {
   });
 
   it("doesn't repeat the parts of a long message it already sent", async () => {
-    channelAdapters.discord = { maxLength: 100, send };
+    channelAdapters.discord!.maxLength = 100;
     await reply(`${"a".repeat(80)} ${"b".repeat(80)}`);
     send
       .mockResolvedValueOnce({ externalMessageId: "part-1" })

@@ -1,4 +1,16 @@
-import { and, asc, eq, lte, notExists, or, sql, isNull, lt, ne } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  lte,
+  notExists,
+  or,
+  sql,
+  isNull,
+  lt,
+  ne,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "../db/client";
 import {
@@ -32,6 +44,47 @@ export async function enqueueChannelMessage(input: {
     messageId: input.messageDbId,
     nextAttemptAt: new Date(),
   });
+}
+
+/** Whether each reply reached the chat app, by internal message ID. */
+export async function deliveriesOf(ticketDbId: string) {
+  const rows = await db.query.channelOutbox.findMany({
+    where: eq(channelOutbox.ticketId, ticketDbId),
+  });
+  return new Map(
+    rows.map((row) => [
+      row.messageId,
+      { status: row.status, error: row.status === "failed" ? row.lastError : null },
+    ]),
+  );
+}
+
+/** Tries a message that wasn't delivered again. False if it isn't one. */
+export async function retryChannelMessage(ticketDbId: string, messageId: string) {
+  const updated = await db
+    .update(channelOutbox)
+    .set({
+      status: "pending",
+      attempts: 0,
+      lastError: null,
+      nextAttemptAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(channelOutbox.ticketId, ticketDbId),
+        eq(channelOutbox.status, "failed"),
+        inArray(
+          channelOutbox.messageId,
+          db
+            .select({ id: ticketMessages.id })
+            .from(ticketMessages)
+            .where(eq(ticketMessages.messageId, messageId)),
+        ),
+      ),
+    )
+    .returning({ id: channelOutbox.id });
+  return updated.length > 0;
 }
 
 /** The next message to send. A ticket's messages go out in order, so one
@@ -115,7 +168,9 @@ export async function deliverChannelMessage(job: OutboxRow) {
     for (let index = job.sentParts; index < parts.length; index++) {
       const { externalMessageId } = await adapter.send({
         connection,
+        channelId: ticket.externalChannelId,
         conversationId: ticket.externalConversationId,
+        subject: ticket.subject,
         text: parts[index],
         nonce: `${job.id}:${index}`,
       });

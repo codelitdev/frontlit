@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { listChannels, type Channels } from "@/lib/api";
+import { toast } from "sonner";
+import { ApiError } from "@/lib/api-client";
+import { installDiscord, listChannels, type Channels } from "@/lib/api";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
-import { CHANNEL_INFO, CHANNEL_LABELS } from "@/components/workspace/channel-info";
+import { CHANNEL_INFO, channelTitle } from "@/components/workspace/channel-info";
 import { Loading } from "@/components/workspace/loading";
 import { PageHeader } from "@/components/workspace/page-header";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
@@ -17,6 +19,7 @@ export default function ChannelsSettingsPage() {
   useSetBreadcrumb([{ label: "Settings" }, { label: "Channels" }]);
   const { currentTeam } = useWorkspaceAccess();
   const [channels, setChannels] = useState<Channels | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -26,6 +29,21 @@ export default function ChannelsSettingsPage() {
         setError(e instanceof Error ? e.message : "Unable to load channels."),
       );
   }, [currentTeam?.teamId]);
+
+  const canConnect = Boolean(
+    currentTeam?.isOwner ||
+      currentTeam?.effectivePermissions.includes(CHANNEL_INFO.discord.write),
+  );
+
+  async function connectDiscord() {
+    setConnecting(true);
+    try {
+      window.location.assign((await installDiscord()).url);
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : "Couldn't open Discord.");
+      setConnecting(false);
+    }
+  }
 
   return (
     <ScrollablePage>
@@ -41,15 +59,23 @@ export default function ChannelsSettingsPage() {
         ) : (
           <Card className="divide-y overflow-clip">
             {channels.items.map((connection) => {
-              const label = CHANNEL_LABELS[connection.channel];
+              const label = channelTitle(connection);
               const { icon, description } = CHANNEL_INFO[connection.channel];
               const aiOn = channels.aiConfigured && connection.autoReply;
+              const badge =
+                connection.status === "error"
+                  ? "Not connected"
+                  : connection.status === "paused"
+                    ? "Paused"
+                    : aiOn
+                      ? "AI replies on"
+                      : "AI replies off";
               return (
                 <SettingRow
                   key={connection.connectionId}
                   icon={icon}
                   title={label}
-                  badge={aiOn ? "AI replies on" : "AI replies off"}
+                  badge={badge}
                   description={description}
                 >
                   <Button asChild variant="outline">
@@ -63,6 +89,21 @@ export default function ChannelsSettingsPage() {
                 </SettingRow>
               );
             })}
+            {canConnect && channels.connectable.includes("discord") && (
+              <SettingRow
+                icon={CHANNEL_INFO.discord.icon}
+                title={
+                  channels.items.some(({ channel }) => channel === "discord")
+                    ? "Another Discord server"
+                    : "Discord"
+                }
+                description="Add the FrontLit bot to your Discord server to answer questions there."
+              >
+                <Button disabled={connecting} onClick={() => void connectDiscord()}>
+                  {connecting ? "Opening Discord…" : "Connect"}
+                </Button>
+              </SettingRow>
+            )}
           </Card>
         )}
       </div>

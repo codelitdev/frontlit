@@ -74,9 +74,9 @@ describe("FrontLit MCP server", () => {
 
     const result = await client.listTools();
     const policyNames = Object.keys(listMcpToolPolicies()).sort();
-    expect(result.tools).toHaveLength(141);
+    expect(result.tools).toHaveLength(142);
     expect(result.tools.map((tool) => tool.name).sort()).toEqual(policyNames);
-    expect(new Set(result.tools.map((tool) => tool.name)).size).toBe(141);
+    expect(new Set(result.tools.map((tool) => tool.name)).size).toBe(142);
     expect(result.tools.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "list_articles",

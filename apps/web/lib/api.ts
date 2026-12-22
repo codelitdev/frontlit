@@ -2,6 +2,8 @@ import { initClient } from "@ts-rest/core";
 import {
   contract,
   type Channel,
+  type ChannelOptions,
+  type ChannelStatus,
   type ContentScope,
   type CodeSnippet,
   type CodeSnippetInput,
@@ -1318,6 +1320,13 @@ export function deleteAiConfig() {
 export interface ChannelConnection {
   connectionId: string;
   channel: Channel;
+  status: ChannelStatus;
+  /** The connected server's name. Null for Web and Email. */
+  name: string | null;
+  /** The chat app channels the bot listens in. */
+  listensIn: { id: string; name: string }[];
+  /** The chat app roles whose members are teammates. */
+  staffRoleIds: string[];
   autoReply: boolean;
   escalateOnVisitorRequest: boolean;
   escalateWhenUnsure: boolean;
@@ -1332,11 +1341,22 @@ export interface ChannelConnection {
 export interface Channels {
   aiConfigured: boolean;
   items: ChannelConnection[];
+  /** Chat apps that can be connected on this server. */
+  connectable: Channel[];
   docSections: { sectionId: string; name: string }[];
 }
 
 export type ChannelPatch = Partial<
-  Omit<ChannelConnection, "connectionId" | "channel" | "createdAt" | "updatedAt">
+  Pick<
+    ChannelConnection,
+    | "autoReply"
+    | "escalateOnVisitorRequest"
+    | "escalateWhenUnsure"
+    | "escalateTopics"
+    | "escalateAfterBotTurns"
+    | "contentScope"
+    | "staffRoleIds"
+  > & { status: "active" | "paused"; listensInIds: string[] }
 >;
 
 export function listChannels() {
@@ -1347,6 +1367,23 @@ export function updateChannel(connectionId: string, patch: ChannelPatch) {
   return unwrap<ChannelConnection>(
     client.channels.update({ params: { connectionId }, body: patch }),
   );
+}
+
+export function disconnectChannel(connectionId: string) {
+  return unwrap<void>(client.channels.disconnect({ params: { connectionId } }));
+}
+
+export function getChannelOptions(connectionId: string) {
+  return unwrap<ChannelOptions>(client.channels.options({ params: { connectionId } }));
+}
+
+/** The Discord page that adds the bot to a server. */
+export function installDiscord() {
+  return unwrap<{ url: string }>(client.channels.installDiscord());
+}
+
+export function connectDiscord(body: { code: string; state: string }) {
+  return unwrap<ChannelConnection>(client.channels.connectDiscord({ body }));
 }
 
 // ---- Chatbot --------------------------------------------------------------
@@ -1429,6 +1466,10 @@ export interface TicketMessage {
   sources?: TicketMessageSource[];
   /** Visitor's thumbs up/down on a bot answer. */
   feedback?: "up" | "down" | null;
+  /** Who wrote it in the chat app. */
+  externalAuthorName?: string | null;
+  /** Whether a reply has reached the chat app. */
+  delivery?: { status: "pending" | "sent" | "failed"; error: string | null } | null;
   createdAt: string | null;
 }
 
@@ -1440,6 +1481,18 @@ export interface Ticket {
   requesterName?: string | null;
   source: TicketSource;
   channel: Channel;
+  /** The chat app thread it mirrors. */
+  thread?: {
+    connectionId: string;
+    status: ChannelStatus;
+    /** The connected server's name. */
+    server: string | null;
+    /** The chat app channel the thread is in. */
+    channel: string | null;
+    url: string | null;
+    /** `public` when other people can read it. */
+    audience: "public" | "private";
+  } | null;
   /** From an in-app support session (docs/embedded-support.md §6.4). */
   requesterExternalId?: string | null;
   requesterAccount?: { id: string; name?: string; url?: string } | null;
@@ -1516,6 +1569,13 @@ export function replyToTicket(
         ...(attachmentIds.length ? { attachmentIds } : {}),
       },
     }),
+  );
+}
+
+/** Sends a reply that didn't reach the chat app again. */
+export function retryTicketMessage(ticketId: string, messageId: string) {
+  return unwrap<TicketWithMessages>(
+    client.tickets.retryMessage({ params: { ticketId, messageId } }),
   );
 }
 

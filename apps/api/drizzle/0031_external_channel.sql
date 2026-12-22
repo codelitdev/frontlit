@@ -1,0 +1,1 @@
+ALTER TABLE "tickets" ADD COLUMN "external_channel_id" text;
