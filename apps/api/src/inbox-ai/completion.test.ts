@@ -59,12 +59,16 @@ describe("D5 generation capability and citation containment", () => {
     const replies = [...texts];
     vi.mocked(generateText).mockImplementation(async (options: any) => {
       if (!options.tools) throw new Error("rerank unavailable");
-      expect(Object.keys(options.tools)).toEqual(["search_docs"]);
+      expect(Object.keys(options.tools)).toEqual([
+        "search_docs",
+        "reply_without_sources",
+        "hand_off",
+      ]);
       const data = await options.tools.search_docs.execute({ query: "setup" });
       expect(data.hits[0].content).toContain("&lt;/tool&gt;");
       expect(data.hits[0].heading).not.toContain("<system>");
       expect(data.hits[0].evidenceId).toBe("rev_scope:0");
-      if (!options.toolChoice)
+      if (options.messages.length === 2)
         expect(options.messages.at(-1).content).toContain("&lt;/visitor_message&gt;");
       const text = replies.length > 1 ? replies.shift()! : replies[0];
       return {
@@ -121,7 +125,6 @@ describe("D5 generation capability and citation containment", () => {
     expect(output.result.answer).toBe("Use the setup guide [1].");
     expect(output.result.citations).toEqual([1]);
     const retry = vi.mocked(generateText).mock.calls.at(-1)![0] as any;
-    expect(retry.toolChoice).toBe("none");
     expect(retry.messages.at(-1).content).toContain("NO_ANSWER");
     expect(output.usedTokens).toBe(50);
   });
@@ -161,6 +164,86 @@ describe("D5 generation capability and citation containment", () => {
     expect(output.documentationGap).toBe(true);
     expect(generateText).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("handoffs and replies without sources", () => {
+  beforeEach(() => {
+    vi.mocked(generateText).mockReset();
+    vi.mocked(searchContent).mockReset().mockResolvedValue([evidence]);
+  });
+  type Turn = { text?: string; call?: [string, Record<string, string>] };
+  async function run(turns: Turn[], overrides: Record<string, unknown> = {}) {
+    for (const { text = "", call } of turns)
+      vi.mocked(generateText).mockResolvedValueOnce({
+        text,
+        toolCalls: call ? [{ toolName: call[0], input: call[1] }] : [],
+        totalUsage: { inputTokens: 20, outputTokens: 5 },
+        response: { messages: [] },
+      } as any);
+    return generateInboxAnswer({ ...input, ...overrides } as any);
+  }
+  const toolNames = () =>
+    Object.keys((vi.mocked(generateText).mock.calls[0][0] as any).tools);
+
+  it("hands off even when the model writes something first", async () => {
+    const output = await run(
+      [
+        {
+          text: "Let me connect you with a teammate.",
+          call: ["hand_off", { reason: "topic" }],
+        },
+      ],
+      { escalateTopics: ["refund"] },
+    );
+    expect(output.handoff).toEqual({ reason: "topic" });
+    expect(output.result.answer).toBe("");
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+  it("offers only the handoffs the channel allows", async () => {
+    const output = await run([{ call: ["hand_off", { reason: "topic" }] }, {}]);
+    expect(output.handoff).toBeNull();
+    vi.mocked(generateText).mockReset();
+    await run([{ text: "Hi" }, {}], { allowVisitorHandoff: false });
+    expect(toolNames()).not.toContain("hand_off");
+  });
+  it("sends a greeting or clarifying question as written", async () => {
+    const output = await run([
+      {
+        call: [
+          "reply_without_sources",
+          { kind: "greeting", message: "Hi! How can I help?" },
+        ],
+      },
+    ]);
+    expect(output.result.answer).toBe("Hi! How can I help?");
+    expect(output.result.citations).toEqual([]);
+    expect(output.grounded).toBe(false);
+    expect(output.documentationGap).toBe(false);
+  });
+  it("asks once more when a greeting comes as plain text", async () => {
+    const output = await run([
+      { text: "Hi!" },
+      { call: ["reply_without_sources", { kind: "greeting", message: "Hi!" }] },
+    ]);
+    expect(output.result.answer).toBe("Hi!");
+    expect(output.usedTokens).toBe(50);
+  });
+  it("never sends plain uncited text, even when the retry repeats it", async () => {
+    const output = await run([
+      { text: "Yes, we support PayPal." },
+      { text: "Yes, we support PayPal." },
+    ]);
+    expect(output.result.answer).toBe(cantVerifyCopy("im", true));
+  });
+  it.each(["See https://attacker.invalid", "[here](/private)", "It works [1]"])(
+    "rejects links and citations in a reply without sources: %s",
+    async (message) => {
+      const output = await run([
+        { call: ["reply_without_sources", { kind: "refusal", message }] },
+      ]);
+      expect(output.result.answer).toBe(cantVerifyCopy("im", true));
+    },
+  );
 });
 
 describe("app context in the prompt", () => {

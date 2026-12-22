@@ -10,11 +10,9 @@ describe("resolveChatModelId", () => {
     expect(resolveChatModelId("opencode")).toBe("openai/gpt-5.1");
     expect(resolveChatModelId("openai")).toBe("gpt-4o-mini");
     expect(resolveChatModelId("azure")).toBe("gpt-4o-mini");
-    expect(resolveChatModelId("anthropic")).toBe("claude-haiku-4-5-20251001");
+    expect(resolveChatModelId("anthropic")).toBe("claude-haiku-5-5");
     expect(resolveChatModelId("openrouter")).toBe("openai/gpt-4o-mini");
-    expect(resolveChatModelId("bedrock")).toBe(
-      "anthropic.claude-3-5-haiku-20241022-v1:0",
-    );
+    expect(resolveChatModelId("bedrock")).toBe("global.anthropic.claude-haiku-5-5");
   });
 });
 

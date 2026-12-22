@@ -49,6 +49,25 @@ describe("citations", () => {
   });
 });
 
+describe("source lists written by the model", () => {
+  const guide = { documentId: "d1", slug: "guide", title: "Setup guide" } as any;
+  const clean = (answer: string) => normalizeCitedAnswer(answer, [guide]).answer;
+
+  it("drops a trailing list that repeats the sources", () => {
+    expect(clean("Open Settings [1].\n\n[1] Setup guide")).toBe("Open Settings [1].");
+    expect(clean("Open Settings [1].\n\n**Sources:**\n- [1] Setup guide\n")).toBe(
+      "Open Settings [1].",
+    );
+    expect(clean("Open Settings [1].\n\n[1]")).toBe("Open Settings [1].");
+  });
+  it("keeps it when it is the only citation, and keeps real text", () => {
+    expect(clean("Open Settings.\n\n[1]")).toBe("Open Settings.\n\n[1]");
+    expect(clean("Open Settings [1].\n[1] also covers billing.")).toBe(
+      "Open Settings [1].\n[1] also covers billing.",
+    );
+  });
+});
+
 describe("prompt containment", () => {
   it("wraps visitor text as untrusted data and strips delimiter breakouts", () => {
     expect(wrapVisitorMessage("hi")).toBe("<visitor_message>\nhi\n</visitor_message>");

@@ -83,7 +83,7 @@ error.
 - **AI replies and handoff:** per-channel `autoReply` policy
   (`apps/api/src/inbox-ai/policy.ts`). The bot escalates when retrieval finds
   nothing, and, with `escalateOnVisitorRequest`, when the visitor asks for a
-  human (`HANDOFF:visitor_request` in `apps/api/src/inbox-ai/completion.ts`).
+  human (the `hand_off` tool in `apps/api/src/inbox-ai/completion.ts`).
 - **Contacts live in SendLit.** FrontLit stores no contact data. Creating
   a ticket with a `requesterEmail` queues a `contact_sync` outbox job
   (`apps/api/src/tickets/queries.ts`) that upserts the SendLit contact and
@@ -389,7 +389,7 @@ The AI's reply is a head start, not a gate the user has to get past.
   tickets are chatbot tickets, so there's no new setting.
 - **Talk to a human** is visible from the first message. Clicking it
   escalates the ticket directly (the same outcome as
-  `HANDOFF:visitor_request`), without going through the AI.
+  the `hand_off` tool), without going through the AI.
 - The AI hands off when retrieval finds nothing, when the user asks for a
   person, or when the context shows a product bug.
 - The ticket is in the inbox from the first message, so an agent can step in

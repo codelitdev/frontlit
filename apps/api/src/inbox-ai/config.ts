@@ -15,7 +15,8 @@ export const VISITOR_HANDOFF_PHRASES = [
 
 export const MAX_HISTORY_MESSAGES = 20;
 export const MAX_MESSAGE_CHARS = 4_000;
-export const MAX_OUTPUT_TOKENS = 800;
+/** Newer models think before they answer, and thinking counts towards this. */
+export const MAX_OUTPUT_TOKENS = 1500;
 export const CHAT_PROVIDER_TIMEOUT_MS = 20_000;
 export const TICKET_PROVIDER_TIMEOUT_MS = 30_000;
 export const TICKET_PROVIDER_RETRIES = 2;

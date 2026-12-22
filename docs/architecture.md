@@ -692,9 +692,9 @@ handlers.
 | ------------- | ------------------------------ | ------------------------------------------ |
 | `openai`      | `@ai-sdk/openai`               | `gpt-4o-mini`                              |
 | `azure`       | `@ai-sdk/azure`                | team Azure deployment name                 |
-| `anthropic`   | `@ai-sdk/anthropic`            | `claude-haiku-4-5-20251001`                |
+| `anthropic`   | `@ai-sdk/anthropic`            | `claude-haiku-5-5`                         |
 | `openrouter`  | `@openrouter/ai-sdk-provider`  | `openai/gpt-4o-mini`                       |
-| `bedrock`     | `@ai-sdk/amazon-bedrock`       | `anthropic.claude-3-5-haiku-20241022-v1:0` |
+| `bedrock`     | `@ai-sdk/amazon-bedrock`       | `global.anthropic.claude-haiku-5-5`        |
 | `opencode`    | `ai-sdk-provider-opencode-sdk` | `openai/gpt-5.1`                           |
 | none          | none (no generated answers)    | —                                          |
 
@@ -728,6 +728,10 @@ are stored now for their forthcoming features.
    returns hybrid-search candidates reranked by the team's model (§6.4).
 4. The answer must cite retrieved chunks as `[n]`; uncited answers or URLs
    not from cited evidence are replaced with a "couldn't verify" reply.
+   Greetings, clarifying questions and polite refusals state no product
+   facts, so the model sends them through `reply_without_sources`, without
+   citations or links. It hands off by calling `hand_off`. Anything it
+   writes outside these tools without a citation gets one retry.
 5. Persist the bot reply and return it with cited sources and the opaque
    conversation credentials. The widget polls the magic-token thread so
    replies sent by a human agent appear in the same chat.
