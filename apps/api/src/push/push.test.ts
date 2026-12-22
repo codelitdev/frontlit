@@ -6,6 +6,7 @@ const sent = vi.hoisted(
   () => [] as Array<{ endpoint: string; payload: string; options: any }>,
 );
 const failures = vi.hoisted(() => new Map<string, number>());
+const failureBody = vi.hoisted(() => ({ text: "why" }));
 const aiOutcome = vi.hoisted(() => ({ answered: false }));
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
@@ -61,7 +62,7 @@ vi.mock("web-push", () => {
             "push failed",
             status,
             { "x-wns-error-description": "bad topic", date: "today" },
-            "why",
+            failureBody.text,
             subscription.endpoint,
           );
         }
@@ -383,6 +384,24 @@ describe("pushes for customer messages that need a person", () => {
 
     const left = await db.query.pushSubscriptions.findMany();
     expect(left.map((row) => row.endpoint)).toEqual(["https://push.example.com/owner"]);
+  });
+
+  it("drops an Apple subscription made with an older key, but keeps it on other 400s", async () => {
+    const endpoint = "https://web.push.apple.com/device";
+    await subscribe(owner.id, endpoint);
+    failures.set(endpoint, 400);
+    const push = { title: "t", body: "b", url: "/", tag: "x" };
+
+    await processWebPush(team.id, push);
+    expect(await db.query.pushSubscriptions.findMany()).toHaveLength(1);
+
+    failureBody.text = '{"reason":"VapidPkHashMismatch"}';
+    try {
+      await processWebPush(team.id, push);
+    } finally {
+      failureBody.text = "why";
+    }
+    expect(await db.query.pushSubscriptions.findMany()).toEqual([]);
   });
 
   it("throws so the outbox retries when a push service is unavailable", async () => {
