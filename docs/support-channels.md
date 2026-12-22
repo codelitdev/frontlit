@@ -380,8 +380,8 @@ it into two loops:
   webhooks.
 - **Message content intent:** without it, Discord sends message text only for
   mentions and direct messages. We need it for forum posts and follow-ups in
-  threads. It's a privileged intent, and an app in 100 or more servers must be
-  verified to keep it.
+  threads. It's a privileged intent. An app that reaches more than 10,000
+  users must apply to Discord to keep it, and reapply every year.
 - **One connection only:** with several API replicas, a Postgres advisory lock
   picks the one that holds the Gateway connection. Another takes over if it
   stops. Messages sent while no replica is connected may be missed.

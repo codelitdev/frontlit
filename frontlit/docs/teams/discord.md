@@ -21,6 +21,9 @@ the help desk in FrontLit.
    unavailable, set up a provider in **Settings → AI** first.
 5. Choose **Save changes**.
 
+If you host FrontLit yourself and don't see Discord there,
+[create a Discord bot](/docs/self-hosting/discord) first.
+
 You can connect more than one server. Each has its own settings, and a server
 can be connected to only one FrontLit team at a time.
 
