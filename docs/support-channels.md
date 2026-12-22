@@ -29,13 +29,14 @@ and an email in the same style.
   answer in the same thread, from the team's published content.
 - Teammates see those conversations in the inbox. Their replies post back to
   the thread.
-- Each channel has its own auto-reply and handoff rules.
+- Each channel has its own auto-reply and handoff rules, and its own choice of
+  which published content to answer from.
 - Email replies read like emails, and chat replies read like chat.
 - Adding another chat app later means writing one adapter.
 
 **Non-goals (for now)**
 
-- Multiple bots per team, each with its own name or knowledge.
+- Multiple bots per team, each with its own name, model or instructions.
 - Custom instructions per channel, or copying settings between channels.
 - Turning every message in a community into a ticket.
 - Reading a channel's message history.
@@ -46,11 +47,13 @@ and an email in the same style.
 
 | Decision | Reason |
 | --- | --- |
-| One AI agent per team, with settings per channel. Not multiple bots. | Every bot would use the same content and model. Settings per channel are simpler and match the need. |
+| One AI agent per team, with settings per channel. Not multiple bots. | Every bot would use the same model and instructions. Settings per channel are simpler and match the need. |
+| Each channel chooses **which published content it answers from** (§6.1). | CourseLit's docs cover the live version and an unreleased rewrite. Its Discord bot must answer only from the live one. |
 | Settings belong to a **connection** (this Discord server), not to "Discord". | Two servers can behave differently without a second bot. |
 | Support form and API/MCP tickets belong to the Email channel. | Their replies go out by email. |
 | Discord is the first chat app, then Telegram, then Slack. | The CourseLit community is on Discord, so we can test with real questions from our own users. |
 | In the product, these are **Channels**. MCP servers are **Integrations**. | Both designs say "connection" in code. Users should see two clearly different things. |
+| Channels get their own page, **Settings → Channels**, and aren't listed under Integrations. | Discord has nothing to do with the website. Intercom and Plain also keep Channels in Settings, separate from integrations. |
 | Reply style is built in, not configurable. | It follows from the type of channel, so there's nothing useful to configure yet. |
 
 ## 4. What exists today
@@ -115,12 +118,17 @@ a direct message doesn't say which team it's for.
 
 ### 5.2 In the workspace
 
-**Website → Help desk** becomes the home for channels:
+**Settings → Channels** is the home for channels, next to **Integrations**. It
+replaces **Website → Help desk**, whose old addresses redirect to it:
 
 - A list of connections with their status, plus **Connect** for each chat app.
 - A page for each connection with **Pause**, **Disconnect**, where to listen,
   and the existing AI policy form.
-- Web's AI settings stay on the Chatbot page, and the list links there.
+- Web's AI settings move here from the Chatbot page. **Website → Chatbot** keeps
+  the widget itself (launcher, name, greeting, colors, starter questions) and
+  links to Web's channel page.
+- Anyone who can read the chatbot or help desk settings can open the page. They
+  see only the channels they have permission for (§9).
 
 In the inbox:
 
@@ -135,8 +143,8 @@ In the inbox:
 
 ## 6. AI settings and reply style
 
-**Shared by every channel:** published content, model, citation checks, daily
-token budget and the inbox.
+**Shared by every channel:** the published content to choose from, model,
+citation checks, daily token budget and the inbox.
 
 **Set per connection:**
 
@@ -144,6 +152,7 @@ token budget and the inbox.
 | --- | --- | --- | --- |
 | Auto-reply (off by default) | yes | yes | yes |
 | Hand off when asked, when unsure, on topics, after N replies | yes | yes | yes |
+| Answers from (everything by default, §6.1) | yes | yes | yes |
 | Channels to listen in | – | – | Discord, Slack |
 | Reply only when mentioned (on by default) | – | – | Slack |
 
@@ -162,6 +171,36 @@ for everything else.
 
 The style changes only the prompt's `Style:` section and the fixed copy. The
 rules on facts, citations and refusals are the same for both.
+
+### 6.1 Which content a channel answers from
+
+Some teams publish content that is wrong for some audiences. CourseLit's docs
+hold both the live version (the "Legacy docs" section) and a rewrite that
+hasn't launched, and the two give different instructions. Search mixes them.
+
+```text
+Answers from
+  (•) Everything published
+  ( ) Only what I choose
+        Docs sections:  [x] Legacy docs   [ ] Getting started   …
+                        [ ] Docs outside any section
+        Other content:  [ ] Website pages  [ ] Blog  [ ] Changelog
+                        [ ] API reference
+```
+
+- **Stored** on the connection as `content_scope`: null for everything, or
+  `{ docSectionIds, unsectionedDocs, kinds }`.
+- **Enforced in search**, not in the prompt. `searchContent` takes the scope and
+  `liveScope` applies it to both keyword and vector search, so the model never
+  sees other content. A translated page belongs to its source page's section.
+- **Fails closed.** Content published later in an unselected section stays out.
+  If every selected section is deleted, search finds nothing and the settings
+  page shows a warning. It never falls back to everything.
+- **Not covered by the chosen content** means the bot can't verify an answer
+  and follows the usual rules. The documentation-gap report names the channel,
+  because the answer may exist in content that channel doesn't use.
+- **Limits only AI answers.** Search on the public site and in the widget's Docs
+  tab doesn't change.
 
 ## 7. Design
 
@@ -383,6 +422,7 @@ old names.
 - Credentials, encrypted with `encryptSecret`, and `config` (selected channels,
   staff roles).
 - The AI policy columns that are in `inbox_ai_settings` today.
+- `content_scope` (§6.1).
 
 Rules:
 
@@ -400,7 +440,7 @@ Rules:
 | Route | Purpose |
 | --- | --- |
 | `GET /channels` | List connections and their settings |
-| `PATCH /channels/:connectionId` | Change AI settings, where to listen, or pause |
+| `PATCH /channels/:connectionId` | Change AI settings, content, where to listen, or pause |
 | `DELETE /channels/:connectionId` | Disconnect (chat apps only) |
 | `POST /channels/telegram` | Connect with a bot token |
 | `POST /channels/discord/install`, `POST /channels/slack/install` | Get the install URL |
@@ -438,7 +478,9 @@ because tools attach to channel connections.
 - [ ] Add `channel` to tickets and replace the `source === "chatbot"` checks
       with rules for each channel.
 - [ ] Add the `email` and `im` reply styles and handoff copy.
-- [ ] Replace the inbox AI API, MCP tools and settings screens.
+- [ ] Replace the inbox AI API, MCP tools and settings screens. Add
+      **Settings → Channels** and redirect the old Help desk addresses.
+- [ ] Add "Answers from" to each channel (§6.1).
 - [ ] Update `architecture.md` §7 and §11, and `apps/api/docs/ai-agent.md`.
 
 **Phase 1: Discord.** Tried first in the CourseLit community server.
@@ -450,6 +492,8 @@ because tools attach to channel connections.
 - [ ] Inbox: channel labels, link to the thread, public reply notice, and "Not
       delivered" with **Retry**.
 - [ ] User docs.
+- [ ] Limit the CourseLit connection to its Legacy docs section. Change it when
+      the rewrite launches.
 - [ ] Test in a private test server, then turn it on in one CourseLit help
       channel before adding more.
 
@@ -463,6 +507,8 @@ MCP lookups come after Phase 1, not alongside it, because both change
 
 - [ ] Web and Email work as before, apart from reply style and handoff copy.
 - [ ] Auto-reply can be on for one connection and off for another.
+- [ ] A channel limited to one docs section never answers from or cites anything
+      else, including website pages, while another channel still can.
 - [ ] A question in the community gets a cited answer in the same thread.
 - [ ] Three quick messages get one reply that covers all of them.
 - [ ] Two other people chatting in the thread don't trigger the bot, and don't

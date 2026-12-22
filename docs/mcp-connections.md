@@ -158,8 +158,8 @@ answering from docs. The connection's row shows the last error.
 
 ## 5. Attaching tools
 
-A **Tools** section on each channel's settings page: Website → Chatbot for Web,
-and Website → Help desk for the others. Each tool has:
+A **Tools** section on each channel's page under **Settings → Channels**. Each
+tool has:
 
 **Mode**
 
