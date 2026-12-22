@@ -100,7 +100,26 @@ Adding tools there covers every channel together. But:
 
 ## 4. Connecting a server
 
-**Settings → Integrations → Connect an MCP server.** Enter a name and URL.
+MCP servers share **Settings → Integrations** with GitHub. A team can connect
+several, and each has its own row:
+
+```text
+Integrations
+
+GitHub          Connected            [Manage]
+
+MCP servers                          [Connect an MCP server]
+  Acme CRM      Connected · 4 tools  [Manage]
+  Linear        Needs reconnecting   [Reconnect]
+```
+
+**Manage** opens the server's page: review and refresh its tools, set up
+automations (§12), see recent calls, change credentials, disconnect. Tools for
+the AI are turned on in each channel's settings instead (§5), and the page
+links to the channels that use this server. Presets can later appear as their
+own rows with the URL filled in. They create the same kind of connection.
+
+**Connect an MCP server** asks for a name and URL.
 We read what the server advertises and show the matching sign-in:
 
 1. **OAuth** (authorization code with PKCE). For the client identity, in
@@ -317,7 +336,7 @@ size of the tool definitions and results. The daily budget still applies.
   tied to the team and account that started it. The SDK's issuer check
   stays on.
 - **Permissions.** New `integrations:read` and `integrations:write`.
-  Attaching a tool needs `integrations:write` plus the channel's write
+  Attaching a tool to a channel needs `integrations:write` plus the channel's write
   permission (`chatbot:write` for Web, `helpdesk:write` for the rest).
   Approving a call needs `helpdesk:write`. The Integrations
   page is currently gated by `documentation:manage`, which should then
@@ -422,6 +441,12 @@ A ticket's calls are returned with the ticket for the inbox to show.
 | `ticket.created` | subject, first message, link, requester, source | `createTicket` |
 | `ticket.escalated` | the above, transcript, reason | `persistHandoff` |
 | `ticket.closed` | the above, assignee | ticket status update |
+
+Automations are set up on the server's **Manage** page, not in channel
+settings, because an event such as a captured lead belongs to no channel.
+**Add automation** asks for the event, the tool and its inputs (§5). Each one
+can be edited or removed, and shows its last result. This needs
+`integrations:write` only.
 
 Any tool can be attached to any event. The event adds an `mcp_action` job to
 `outbox_jobs`, so visitors never wait for the other system. On ticket events
