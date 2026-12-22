@@ -4,7 +4,8 @@ import { use, useEffect, useState } from "react";
 import Link from "next/link";
 import { listChannels, type Channels } from "@/lib/api";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
-import { CHANNEL_INFO, CHANNEL_LABELS } from "@/components/workspace/channel-info";
+import { CHANNEL_INFO, channelTitle } from "@/components/workspace/channel-info";
+import { ChannelConnectionCard } from "@/components/workspace/channel-connection-card";
 import { ChannelSettingsForm } from "@/components/workspace/channel-settings-form";
 import { Loading } from "@/components/workspace/loading";
 import { PageHeader } from "@/components/workspace/page-header";
@@ -22,7 +23,7 @@ export default function ChannelSettingsPage({
   const [channels, setChannels] = useState<Channels | null>(null);
   const [error, setError] = useState<string | null>(null);
   const connection = channels?.items.find((item) => item.connectionId === connectionId);
-  const label = connection ? CHANNEL_LABELS[connection.channel] : "Channel";
+  const label = connection ? channelTitle(connection) : "Channel";
   useSetBreadcrumb([
     { label: "Settings" },
     { label: "Channels", href: "/settings/channels" },
@@ -75,6 +76,20 @@ export default function ChannelSettingsPage({
             )
           }
         />
+        {connection.name !== null && (
+          <ChannelConnectionCard
+            connection={connection}
+            readOnly={!canWrite}
+            onChange={(updated) =>
+              setChannels({
+                ...channels,
+                items: channels.items.map((item) =>
+                  item.connectionId === updated.connectionId ? updated : item,
+                ),
+              })
+            }
+          />
+        )}
         <ChannelSettingsForm
           key={connection.connectionId}
           initial={connection}

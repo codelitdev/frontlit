@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { channelSchema } from "./channels";
+import { channelSchema, channelStatusSchema } from "./channels";
 import { chatSourceSchema } from "./chatbot";
 import { textEditorContentSchema } from "./documents";
 
@@ -38,6 +38,16 @@ export const ticketMessageSchema = z.object({
   sources: z.array(chatSourceSchema).optional(),
   /** Visitor rating of a bot answer, from the chat widget. */
   feedback: z.enum(["up", "down"]).nullable().optional(),
+  /** Who wrote it in the chat app. */
+  externalAuthorName: z.string().nullable().optional(),
+  /** Whether a reply has reached the chat app. Inbox reads only. */
+  delivery: z
+    .object({
+      status: z.enum(["pending", "sent", "failed"]),
+      error: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
   createdAt: z.string().nullable(),
 });
 
@@ -51,6 +61,21 @@ export const ticketSchema = z.object({
   requesterName: z.string().nullable().optional(),
   source: ticketSourceSchema,
   channel: channelSchema,
+  /** The chat app thread it mirrors. Inbox reads only. */
+  thread: z
+    .object({
+      connectionId: z.string(),
+      status: channelStatusSchema,
+      /** The connected server's name. */
+      server: z.string().nullable(),
+      /** The chat app channel the thread is in. */
+      channel: z.string().nullable(),
+      url: z.string().nullable(),
+      /** `public` when other people can read it. */
+      audience: z.enum(["public", "private"]),
+    })
+    .nullable()
+    .optional(),
   /** From an in-app support session (docs/embedded-support.md §6.4):
    * the requester's user ID and account in the host app. Inbox reads only. */
   requesterExternalId: z.string().nullable().optional(),

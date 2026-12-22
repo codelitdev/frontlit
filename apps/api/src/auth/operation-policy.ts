@@ -481,11 +481,17 @@ export const REST_OPERATION_POLICIES = {
   "ai.remove": teamPermission("ai:write", "unsupported"),
   "channels.list": teamMember(MCP_SCOPES.chatbotRead),
   "channels.update": teamMember(MCP_SCOPES.chatbotWrite),
+  "channels.disconnect": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
+  "channels.options": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
+  // Adding the bot takes a person, signed in to both FrontLit and Discord.
+  "channels.installDiscord": teamPermission("helpdesk:write", "unsupported", "deny"),
+  "channels.connectDiscord": teamPermission("helpdesk:write", "unsupported", "deny"),
 
   "tickets.list": teamPermission("helpdesk:read", MCP_SCOPES.helpdeskRead),
   "tickets.create": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "tickets.get": teamPermission("helpdesk:read", MCP_SCOPES.helpdeskRead),
   "tickets.reply": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
+  "tickets.retryMessage": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "tickets.takeOver": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "tickets.presignAttachment": teamPermission(
     "helpdesk:write",

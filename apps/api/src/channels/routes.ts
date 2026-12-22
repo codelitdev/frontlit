@@ -4,7 +4,16 @@ import { contract } from "@frontlit/api-contract";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
 import { authorizeHandlers } from "../auth/authorize";
-import { changeChannel, readChannels, type ChannelActor } from "./access";
+import {
+  changeChannel,
+  disconnectChannel,
+  finishDiscordInstall,
+  readChannelOptions,
+  readChannels,
+  startDiscordInstall,
+  type ChannelActor,
+  type ChannelUpdateError,
+} from "./access";
 
 const router = Router();
 router.use("/channels", requireAuth, requireTeam);
@@ -14,6 +23,10 @@ function actorOf(req: any): ChannelActor {
     isOwner: Boolean(req.isOwner),
     permissions: req.effectivePermissions ?? [],
   };
+}
+
+function failure({ status, error, description }: ChannelUpdateError) {
+  return { status, body: { error, error_description: description } } as any;
 }
 
 const s = initServer();
@@ -32,17 +45,47 @@ const impl = s.router(
           params.connectionId,
           body,
         );
-        if ("status" in result)
-          return {
-            status: result.status,
-            body: { error: result.error, error_description: result.description },
-          };
+        if ("status" in result) return failure(result);
+        return { status: 200, body: result.connection };
+      },
+      disconnect: async ({ params, req }) => {
+        const result = await disconnectChannel(
+          (req as any).teamId,
+          actorOf(req),
+          params.connectionId,
+        );
+        if ("status" in result) return failure(result);
+        return { status: 204, body: undefined };
+      },
+      options: async ({ params, req }) => {
+        const result = await readChannelOptions(
+          (req as any).teamId,
+          actorOf(req),
+          params.connectionId,
+        );
+        if ("status" in result) return failure(result);
+        return { status: 200, body: result.options };
+      },
+      installDiscord: async ({ req }) => {
+        const { teamId, accountId } = req as any;
+        const result = startDiscordInstall(teamId, accountId);
+        if ("status" in result) return failure(result);
+        return { status: 200, body: result };
+      },
+      connectDiscord: async ({ body, req }) => {
+        const { teamId, accountId } = req as any;
+        const result = await finishDiscordInstall(teamId, accountId, body);
+        if ("status" in result) return failure(result);
         return { status: 200, body: result.connection };
       },
     },
     {
       list: "channels.list",
       update: "channels.update",
+      disconnect: "channels.disconnect",
+      options: "channels.options",
+      installDiscord: "channels.installDiscord",
+      connectDiscord: "channels.connectDiscord",
     },
   ),
 );

@@ -133,7 +133,9 @@ import {
 } from "./schemas/support";
 import {
   channelConnectionSchema,
+  channelOptionsSchema,
   channelsSchema,
+  connectDiscordBodySchema,
   updateChannelBodySchema,
 } from "./schemas/channels";
 import {
@@ -1506,8 +1508,20 @@ const ticketsContract = c.router(
         201: ticketWithMessagesSchema,
         400: errorSchema,
         404: errorSchema,
+        409: errorSchema,
       },
       summary: "Reply to a ticket as an agent",
+    },
+    retryMessage: {
+      method: "POST",
+      path: "/tickets/:ticketId/messages/:messageId/retry",
+      body: c.noBody(),
+      responses: {
+        200: ticketWithMessagesSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Send a reply that didn't reach the chat app again",
     },
     takeOver: {
       method: "POST",
@@ -1614,7 +1628,53 @@ const channelsContract = c.router(
         404: errorSchema,
         409: errorSchema,
       },
-      summary: "Update a channel's AI replies and the content it answers from",
+      summary:
+        "Update a channel's AI replies, the content it answers from and where it listens",
+    },
+    disconnect: {
+      method: "DELETE",
+      path: "/channels/:connectionId",
+      pathParams: z.object({ connectionId: z.string() }),
+      body: c.noBody(),
+      responses: {
+        204: c.noBody(),
+        400: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
+      summary: "Disconnect a chat app. Its conversations stay in the inbox",
+    },
+    options: {
+      method: "GET",
+      path: "/channels/:connectionId/options",
+      pathParams: z.object({ connectionId: z.string() }),
+      responses: {
+        200: channelOptionsSchema,
+        400: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+        502: errorSchema,
+      },
+      summary: "List the channels and roles of a connected chat app server",
+    },
+    installDiscord: {
+      method: "POST",
+      path: "/channels/discord/install",
+      body: c.noBody(),
+      responses: { 200: z.object({ url: z.string() }), 404: errorSchema },
+      summary: "Get the link that adds the bot to a Discord server",
+    },
+    connectDiscord: {
+      method: "POST",
+      path: "/channels/discord/connect",
+      body: connectDiscordBodySchema,
+      responses: {
+        200: channelConnectionSchema,
+        400: errorSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Finish connecting a Discord server after its owner approved the bot",
     },
   },
   { metadata: { tag: "Channels" } },

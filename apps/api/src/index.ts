@@ -11,6 +11,7 @@ import { describeChatProvider } from "./ai/provider";
 import { startAuthorizationMaintenance } from "./team/maintenance";
 import { attachInboxLive, startLiveBackplane } from "./tickets/live-server";
 import { startDeliveryWorker, startInboxAiWorker } from "./inbox-ai/worker";
+import { startDiscord } from "./channels/discord";
 import { startSearchIndexWorker } from "./search/indexer";
 import { startSiteCacheWorker } from "./services/site-cache";
 
@@ -33,6 +34,7 @@ checkConfig()
     startOutboxWorker();
     startInboxAiWorker();
     startDeliveryWorker();
+    const stopDiscord = startDiscord();
     startSearchIndexWorker();
     startDocumentationPublicationWorker();
     startSiteCacheWorker();
@@ -44,6 +46,8 @@ checkConfig()
         () => new Promise<void>((resolve) => server.close(() => resolve())),
         () => observability.shutdown(1000),
         async () => {
+          // It holds a database connection.
+          await stopDiscord();
           await pool.end();
         },
       ],

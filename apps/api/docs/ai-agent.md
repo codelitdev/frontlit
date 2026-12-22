@@ -508,7 +508,7 @@ model.
 Permissions depend on the channel:
 
 - Web requires `chatbot:read` / `chatbot:write`;
-- Email requires `helpdesk:read` / `helpdesk:write`;
+- Email and Discord require `helpdesk:read` / `helpdesk:write`;
 - `ai:write` is not required because this endpoint never changes credentials.
 
 REST authorization applies the same rules as MCP tools `list_channels` and

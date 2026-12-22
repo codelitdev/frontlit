@@ -10,7 +10,6 @@ import {
   countTickets,
   createTicket,
   getTicketByTicketId,
-  getTicketMessages,
   listTickets,
   reissueTicketAccessToken,
   ticketMessageText,
@@ -32,15 +31,21 @@ import {
   supportSessionSchema,
 } from "@frontlit/api-contract";
 import { findTeamById } from "../../team/queries";
-import { toPublicMessage, toPublicTicket } from "../../tickets/public";
+import type { tickets } from "../../db/schema";
+import {
+  publicMessagesOf,
+  replyBlockedReason,
+  toPublicTicket,
+  toPublicTickets,
+} from "../../tickets/public";
 import { ContextTooLargeError, createSupportSession } from "../../support/sessions";
 
-async function toTicketWithMessages(ticket: Record<string, unknown> & { id: string }) {
-  const messages = await getTicketMessages(ticket.id);
-  return {
-    ...toPublicTicket(ticket),
-    messages: messages.map(toPublicMessage),
-  };
+async function toTicketWithMessages(ticket: typeof tickets.$inferSelect) {
+  const [publicTicket, messages] = await Promise.all([
+    toPublicTicket(ticket),
+    publicMessagesOf(ticket),
+  ]);
+  return { ...publicTicket, messages: messages.map(({ message }) => message) };
 }
 
 /** Support ticket inbox (architecture.md §11.3) — team-scoped CRUD twin of
@@ -137,7 +142,7 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
           listTickets({ teamId, ...args }),
           countTickets({ teamId, ...args }),
         ]);
-        return jsonResult({ items: items.map(toPublicTicket), total });
+        return jsonResult({ items: await toPublicTickets(items), total });
       } catch {
         return INTERNAL_ERROR;
       }
@@ -172,7 +177,7 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
     "reply_to_ticket",
     {
       description:
-        "Replies to a support ticket as an agent. Rotates and emails the requester a fresh magic-link token if SendLit is connected.",
+        "Replies to a support ticket as an agent. A reply to a chat app ticket is posted in its thread: when thread.audience is public, other people can read it. For email tickets, rotates and emails the requester a fresh magic-link token if SendLit is connected.",
       inputSchema: {
         ticketId: z.string().min(1),
         content: textEditorContentSchema,
@@ -189,6 +194,9 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
       try {
         const ticket = await getTicketByTicketId(teamId, args.ticketId);
         if (!ticket) return NOT_FOUND;
+
+        const blocked = await replyBlockedReason(ticket);
+        if (blocked) return errorResult(blocked);
 
         const account = getAuthAccount(extra);
         await addTicketMessage({
@@ -247,7 +255,7 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
           status: args.status,
         });
         if (!ticket) return NOT_FOUND;
-        return jsonResult(toPublicTicket(ticket));
+        return jsonResult(await toPublicTicket(ticket));
       } catch (error) {
         if (error instanceof TicketReopenError) return errorResult(error.message);
         return INTERNAL_ERROR;
@@ -279,7 +287,7 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
           assigneeAccountId: args.assigneeAccountId ?? null,
         });
         if (!ticket) return NOT_FOUND;
-        return jsonResult(toPublicTicket(ticket));
+        return jsonResult(await toPublicTicket(ticket));
       } catch {
         return INTERNAL_ERROR;
       }

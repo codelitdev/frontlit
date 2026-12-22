@@ -188,6 +188,7 @@ const toolScopes = {
   update_chatbot_settings: MCP_SCOPES.chatbotWrite,
   list_channels: MCP_SCOPES.chatbotRead,
   update_channel: MCP_SCOPES.chatbotWrite,
+  disconnect_channel: MCP_SCOPES.helpdeskWrite,
 
   list_tickets: MCP_SCOPES.helpdeskRead,
   get_ticket: MCP_SCOPES.helpdeskRead,

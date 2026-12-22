@@ -100,6 +100,7 @@ export async function createTicket(input: {
   conversation?: {
     connectionId: string;
     externalId: string;
+    channelId?: string;
     url?: string;
     audience: "public" | "private";
   };
@@ -123,6 +124,7 @@ export async function createTicket(input: {
         channel,
         connectionId: input.conversation?.connectionId,
         externalConversationId: input.conversation?.externalId,
+        externalChannelId: input.conversation?.channelId,
         externalUrl: input.conversation?.url,
         audience: input.conversation?.audience,
         accessTokenHash: tokenHash,

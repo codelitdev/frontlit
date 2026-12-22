@@ -14,6 +14,7 @@ import {
   ChevronLeft,
   CircleCheck,
   Clock3,
+  ExternalLink,
   Inbox,
   Loader2,
   type LucideIcon,
@@ -25,6 +26,7 @@ import {
   ThumbsUp,
   X,
 } from "lucide-react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { TextRenderer } from "@frontlit/text-editor";
@@ -36,6 +38,7 @@ import {
   getTicket,
   listTickets,
   replyToTicket,
+  retryTicketMessage,
   takeOverTicket,
   recordTicketDocumentationFeedback,
   updateTicket,
@@ -65,6 +68,7 @@ import {
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 import { cn } from "@/lib/utils";
+import { CHANNEL_LABELS } from "@/components/workspace/channel-info";
 import { RequesterDetails } from "@/components/workspace/requester-details";
 import { workspaceContentPath } from "@frontlit/api-contract";
 
@@ -84,9 +88,31 @@ function requesterLabel(ticket: Ticket) {
 
 function sourceLabel(ticket: Ticket) {
   if (ticket.channel === "web") return "Chat";
+  if (ticket.channel !== "email")
+    return [
+      CHANNEL_LABELS[ticket.channel],
+      ticket.thread?.server,
+      ticket.thread?.channel && `#${ticket.thread.channel}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   if (ticket.source === "form") return "Support";
   if (ticket.source === "email") return "Email";
   return "API";
+}
+
+/** Why the team can't reply in the chat app thread, or null. */
+function replyBlockedReason(ticket: Ticket) {
+  if (ticket.channel === "web" || ticket.channel === "email") return null;
+  const label = CHANNEL_LABELS[ticket.channel];
+  switch (ticket.thread?.status) {
+    case "active":
+      return null;
+    case "paused":
+      return `${label} is paused. Resume it to reply.`;
+    default:
+      return `${label} isn't connected any more, so replies can't be delivered.`;
+  }
 }
 
 function initials(label: string) {
@@ -305,6 +331,7 @@ export default function InboxPage() {
   const [loading, setLoading] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
+  const [retrying, setRetrying] = useState<string | null>(null);
   const [takingOver, setTakingOver] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [assistantName, setAssistantName] = useState("Assistant");
@@ -589,6 +616,24 @@ export default function InboxPage() {
     }
   }
 
+  async function retryMessage(messageId: string) {
+    if (!selectedTicket || retrying) return;
+    setRetrying(messageId);
+    try {
+      setSelectedTicket(await retryTicketMessage(selectedTicket.ticketId, messageId));
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : "Couldn't send the reply again.",
+      );
+    } finally {
+      setRetrying(null);
+    }
+  }
+
+  const replyBlocked = selectedTicket && replyBlockedReason(selectedTicket);
+  const inChatApp =
+    selectedTicket?.channel !== "web" && selectedTicket?.channel !== "email";
+
   async function sendReply() {
     const message = reply.trim();
     if (!selectedTicket || sending || (!message && pendingFiles.length === 0)) return;
@@ -863,11 +908,25 @@ export default function InboxPage() {
                     {sourceLabel(selectedTicket)}
                     {selectedTicket.requesterEmail
                       ? ` · ${selectedTicket.requesterEmail}`
-                      : " · Anonymous visitor"}
+                      : selectedTicket.channel === "web"
+                        ? " · Anonymous visitor"
+                        : ""}
                   </p>
                 </div>
               </div>
               <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {selectedTicket.thread?.url && (
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={selectedTicket.thread.url}
+                      target="_blank"
+                      rel="noreferrer noopener"
+                    >
+                      <ExternalLink className="size-4" />
+                      Open in {CHANNEL_LABELS[selectedTicket.channel]}
+                    </a>
+                  </Button>
+                )}
                 {!isClosed(selectedTicket.status) ? (
                   <>
                     <Button
@@ -1039,16 +1098,45 @@ export default function InboxPage() {
                               !isRequester && "text-right",
                             )}
                           >
-                            {message.author === "requester"
-                              ? requesterLabel(selectedTicket)
-                              : message.author === "bot"
-                                ? assistantName
-                                : "Support agent"}
+                            {message.externalAuthorName ??
+                              (message.author === "requester"
+                                ? requesterLabel(selectedTicket)
+                                : message.author === "bot"
+                                  ? assistantName
+                                  : "Support agent")}
                             {message.createdAt
                               ? ` · ${new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                               : ""}
                             {seen ? " · Seen" : ""}
+                            {message.delivery?.status === "pending"
+                              ? " · Sending…"
+                              : ""}
                           </p>
+                          {message.delivery?.status === "failed" && (
+                            <div
+                              role="alert"
+                              className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs text-destructive"
+                            >
+                              <span>
+                                Not delivered
+                                {message.delivery.error
+                                  ? `: ${message.delivery.error}`
+                                  : ""}
+                              </span>
+                              {!replyBlocked && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={retrying !== null}
+                                  onClick={() => void retryMessage(message.messageId)}
+                                >
+                                  {retrying === message.messageId
+                                    ? "Retrying…"
+                                    : "Retry"}
+                                </Button>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -1057,7 +1145,16 @@ export default function InboxPage() {
               </div>
             </div>
 
-            {aiHandling ? (
+            {replyBlocked ? (
+              <div className="shrink-0 border-t bg-background p-4">
+                <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm text-muted-foreground">{replyBlocked}</p>
+                  <Button asChild variant="outline" size="md">
+                    <Link href="/settings/channels">Channel settings</Link>
+                  </Button>
+                </div>
+              </div>
+            ) : aiHandling ? (
               <div className="shrink-0 border-t bg-background p-4">
                 <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3">
                   <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1076,6 +1173,16 @@ export default function InboxPage() {
               </div>
             ) : (
               <div className="shrink-0 border-t bg-background p-4">
+                {selectedTicket.thread?.audience === "public" && (
+                  <p className="mx-auto mb-2 flex max-w-4xl items-center gap-1.5 text-xs text-muted-foreground">
+                    <UsersRound className="size-3.5 shrink-0" aria-hidden />
+                    Everyone in{" "}
+                    {selectedTicket.thread.channel
+                      ? `#${selectedTicket.thread.channel}`
+                      : "the channel"}{" "}
+                    will see your reply.
+                  </p>
+                )}
                 {pendingFiles.length > 0 && (
                   <div className="mx-auto mb-2 flex max-w-4xl flex-wrap gap-2">
                     {pendingFiles.map((file) => (
@@ -1110,21 +1217,24 @@ export default function InboxPage() {
                     className="hidden"
                     onChange={(event) => void attachInboxFiles(event.target.files)}
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="md"
-                    className="size-11 rounded-xl"
-                    disabled={sending || attaching}
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label="Attach a file"
-                  >
-                    {attaching ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <Paperclip className="size-4" />
-                    )}
-                  </Button>
+                  {/* Files aren't sent to chat apps. */}
+                  {!inChatApp && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="md"
+                      className="size-11 rounded-xl"
+                      disabled={sending || attaching}
+                      onClick={() => fileInputRef.current?.click()}
+                      aria-label="Attach a file"
+                    >
+                      {attaching ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <Paperclip className="size-4" />
+                      )}
+                    </Button>
+                  )}
                   <textarea
                     value={reply}
                     onChange={(event) => setReply(event.target.value)}

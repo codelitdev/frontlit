@@ -7,6 +7,12 @@ export const CHANNEL_LABELS: Record<Channel, string> = {
   discord: "Discord",
 };
 
+/** Its name, with the server for a chat app. */
+export function channelTitle(connection: { channel: Channel; name: string | null }) {
+  const label = CHANNEL_LABELS[connection.channel];
+  return connection.name ? `${label} · ${connection.name}` : label;
+}
+
 export const CHANNEL_INFO: Record<
   Channel,
   {
@@ -28,7 +34,7 @@ export const CHANNEL_INFO: Record<
   },
   discord: {
     icon: <MessagesSquare />,
-    description: "Questions asked in your Discord server.",
+    description: "Questions asked in your Discord server, answered in a thread.",
     write: "helpdesk:write",
   },
 };

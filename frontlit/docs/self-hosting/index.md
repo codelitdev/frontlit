@@ -140,6 +140,9 @@ VAPID_SUBJECT=mailto:admin@example.com
 Push needs the web app served over HTTPS. Without these keys, agents get
 notifications only while a FrontLit tab is open.
 
+To let teams answer questions in their Discord server, follow
+[Set up the Discord bot](/docs/self-hosting/discord).
+
 Better Auth rejects HTTP login URLs in production mode. Keep the root `.env`
 out of version control and use unique, high-entropy secrets for every
 deployment.

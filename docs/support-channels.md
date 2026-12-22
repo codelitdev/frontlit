@@ -234,9 +234,14 @@ one app:
 interface ChannelAdapter {
   /** The app's limit for one message. */
   maxLength: number;
-  /** Post Markdown to the thread. Returns the app's ID for it. */
-  send(input: { connection; conversationId: string; text: string; nonce: string }):
+  /** Post Markdown to the thread, opening it first if needed. Returns the
+   * app's ID for the message. */
+  send(input: { connection; channelId; conversationId; subject; text; nonce }):
     Promise<{ externalMessageId: string }>;
+  /** The channels and roles a teammate can choose from. */
+  options(connection): Promise<ChannelOptions>;
+  /** Leave the server when the team disconnects. */
+  leave(connection): Promise<void>;
 }
 
 type IncomingMessage = {
@@ -421,7 +426,7 @@ old names.
 | --- | --- |
 | `channel_connections` | New. Replaces `inbox_ai_settings`. |
 | `channel_outbox` | New: ticket, message, status, attempts, last error, next attempt |
-| `tickets` | `channel`, `connection_id`, `audience`, `external_conversation_id`, `external_url` |
+| `tickets` | `channel`, `connection_id`, `audience`, `external_conversation_id`, `external_channel_id`, `external_url` |
 | `tickets.source` | Adds `discord`, `telegram`, `slack` |
 | `ticket_messages` | `external_message_id`, `external_author_id`, `external_author_name` |
 | `inbox_ai_runs` | `channel` values renamed, plus `run_after` |
@@ -455,8 +460,11 @@ Rules:
 | `GET /channels` | List connections and their settings |
 | `PATCH /channels/:connectionId` | Change AI settings, content, where to listen, or pause |
 | `DELETE /channels/:connectionId` | Disconnect (chat apps only) |
+| `GET /channels/:connectionId/options` | List the server's channels and roles, with any permission the bot is missing |
 | `POST /channels/telegram` | Connect with a bot token |
 | `POST /channels/discord/install`, `POST /channels/slack/install` | Get the install URL |
+| `POST /channels/discord/connect` | Finish the install with Discord's `code` and `state` |
+| `POST /tickets/:ticketId/messages/:messageId/retry` | Send a "Not delivered" message again |
 
 MCP gets `list_channels`, `update_channel` and `disconnect_channel`, replacing
 the two inbox AI tools. Connecting stays in the dashboard, so bot tokens don't
@@ -500,11 +508,11 @@ because tools attach to channel connections.
 
 - [x] Separate AI and delivery workers (§7.7).
 - [x] Shared ingest, outbox and AI reply limits.
-- [ ] Discord adapter: Gateway connection, threads, forum posts and sending.
-- [ ] OAuth install, and a connect screen to pick channels and staff roles.
-- [ ] Inbox: channel labels, link to the thread, public reply notice, and "Not
+- [x] Discord adapter: Gateway connection, threads, forum posts and sending.
+- [x] OAuth install, and a connect screen to pick channels and staff roles.
+- [x] Inbox: channel labels, link to the thread, public reply notice, and "Not
       delivered" with **Retry**.
-- [ ] User docs.
+- [x] User docs.
 - [ ] Limit the CourseLit connection to its Legacy docs section. Change it when
       the rewrite launches.
 - [ ] Test in a private test server, then turn it on in one CourseLit help

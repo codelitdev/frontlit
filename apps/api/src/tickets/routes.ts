@@ -27,7 +27,13 @@ import {
 } from "./attachments";
 import { notifyRequesterOfReply } from "./notify";
 import { CHANNEL_RULES } from "../channels/rules";
-import { toPublicMessage, toPublicTicket } from "./public";
+import {
+  publicMessagesOf,
+  replyBlockedReason,
+  toPublicTicket,
+  toPublicTickets,
+} from "./public";
+import { retryChannelMessage } from "../channels/outbox";
 import { ticketAiOptics } from "../inbox-ai/optics";
 
 const router = Router();
@@ -36,17 +42,22 @@ router.use("/tickets", requireAuth, requireTeam);
 const s = initServer();
 
 async function toTicketWithMessages(ticket: any) {
-  const [messages, byMessage] = await Promise.all([
-    getTicketMessages(ticket.id),
+  const [publicTicket, messages, byMessage] = await Promise.all([
+    toPublicTicket(ticket),
+    publicMessagesOf(ticket),
     attachmentsByMessage(ticket.id),
   ]);
   return {
-    ...toPublicTicket(ticket),
-    messages: messages.map((message) => ({
-      ...toPublicMessage(message),
-      attachments: (byMessage.get(message.id) ?? []).map(toPublicAttachment),
+    ...publicTicket,
+    messages: messages.map(({ row, message }) => ({
+      ...message,
+      attachments: (byMessage.get(row.id) ?? []).map(toPublicAttachment),
     })),
-    ai: await ticketAiOptics(ticket.teamId, ticket, messages),
+    ai: await ticketAiOptics(
+      ticket.teamId,
+      ticket,
+      messages.map(({ row }) => row),
+    ),
   } as any;
 }
 
@@ -95,7 +106,7 @@ const impl = s.router(
         ]);
         return {
           status: 200,
-          body: { items: items.map(toPublicTicket), total },
+          body: { items: await toPublicTickets(items), total },
         };
       },
       create: async ({ body, req }) => {
@@ -122,6 +133,13 @@ const impl = s.router(
         const teamId = (req as any).teamId;
         const ticket = await getTicketByTicketId(teamId, params.ticketId);
         if (!ticket) return { status: 404, body: { error: "Not found" } };
+
+        const blocked = await replyBlockedReason(ticket);
+        if (blocked)
+          return {
+            status: 409,
+            body: { error: "channel_unavailable", error_description: blocked },
+          };
 
         const accountId = (req as any).accountId;
         const content = body.content ?? {
@@ -178,6 +196,19 @@ const impl = s.router(
           body: await toTicketWithMessages(updated ?? ticket),
         };
       },
+      retryMessage: async ({ params, req }) => {
+        const ticket = await getTicketByTicketId((req as any).teamId, params.ticketId);
+        if (!ticket) return { status: 404, body: { error: "Not found" } };
+        const blocked = await replyBlockedReason(ticket);
+        if (blocked)
+          return {
+            status: 409,
+            body: { error: "channel_unavailable", error_description: blocked },
+          };
+        if (!(await retryChannelMessage(ticket.id, params.messageId)))
+          return { status: 404, body: { error: "Not found" } };
+        return { status: 200, body: await toTicketWithMessages(ticket) };
+      },
       takeOver: async ({ params, req }) => {
         const teamId = (req as any).teamId;
         const ticket = await getTicketByTicketId(teamId, params.ticketId);
@@ -190,7 +221,7 @@ const impl = s.router(
         try {
           const ticket = await updateTicket((req as any).teamId, params.ticketId, body);
           if (!ticket) return { status: 404, body: { error: "Not found" } };
-          return { status: 200, body: toPublicTicket(ticket) };
+          return { status: 200, body: await toPublicTicket(ticket) };
         } catch (error) {
           if (error instanceof TicketReopenError)
             return {
@@ -252,6 +283,7 @@ const impl = s.router(
       create: "tickets.create",
       get: "tickets.get",
       reply: "tickets.reply",
+      retryMessage: "tickets.retryMessage",
       takeOver: "tickets.takeOver",
       update: "tickets.update",
       presignAttachment: "tickets.presignAttachment",

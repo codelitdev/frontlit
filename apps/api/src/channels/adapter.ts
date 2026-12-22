@@ -1,4 +1,4 @@
-import type { Channel } from "@frontlit/api-contract";
+import type { Channel, ChannelOptions } from "@frontlit/api-contract";
 import type { ChannelConnection } from "./connections";
 
 /** What is specific to one chat app (docs/support-channels.md §7.2). Tickets,
@@ -10,14 +10,22 @@ export interface ChannelAdapter {
    * `ChannelSendError` when the app refuses it. */
   send(input: {
     connection: ChannelConnection;
+    /** The app's channel the thread is in. */
+    channelId: string | null;
     conversationId: string;
+    /** Names a thread that `send` has to open. */
+    subject: string;
     text: string;
     /** The same for every attempt, so the app can drop a repeat. */
     nonce: string;
   }): Promise<{ externalMessageId: string }>;
+  /** What a teammate can choose from for this connection. */
+  options(connection: ChannelConnection): Promise<ChannelOptions>;
+  /** Leaves the server. Best effort: the team may have removed us already. */
+  leave(connection: ChannelConnection): Promise<void>;
 }
 
-/** Chat apps this server can post to. */
+/** Chat apps this server can post to, added at startup. */
 export const channelAdapters: Partial<Record<Channel, ChannelAdapter>> = {};
 
 export class ChannelSendError extends Error {

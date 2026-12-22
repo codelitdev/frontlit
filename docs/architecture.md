@@ -240,7 +240,7 @@ does not collide with the customer-facing `/docs` route in `apps/sites`.
 | Documentation search (§6)                      | `GET /content/documentation/search?q=` (authed; public variant below `/public/…`)                                                                                                   | `search_documentation` (semantic search over published documentation)                                                                       |
 | Content: product updates (§8)                  | `POST/GET/PATCH/DELETE /content/product-updates…`, `…/publish`, `…/discard-draft`                                                                                                   | `list/create/get/update/delete_product_update`, `publish_product_update`, `discard_product_update_draft`                                    |
 | Chatbot settings (§7)                          | `GET/PATCH /chatbot`                                                                                                                                                                | `get_chatbot_settings`, `update_chatbot_settings`                                                                                           |
-| Channels (§11.4)                               | `GET /channels`, `PATCH /channels/:connectionId`                                                                                                                                    | `list_channels`, `update_channel`                                                                                                           |
+| Channels (§11.4)                               | `GET /channels`, `PATCH`/`DELETE /channels/:connectionId`                                                                                                                                    | `list_channels`, `update_channel`, `disconnect_channel`                                                                                                           |
 | Team settings (§12.5)                          | `GET/PATCH /settings` (branding + code snippets; the shared shell moves through page publish)                                                                                       | `get_team_settings`, `update_team_settings`                                                                                                 |
 | Ask the docs (§7)                              | `POST /public/:teamId/chat` (public, persisted thread)                                                                                                                              | — (visitor widget only for now; no MCP twin yet)                                                                                            |
 | Help desk (§11)                                | `GET/POST /tickets`, `GET/PATCH /tickets/:ticketId`, `POST /tickets/:ticketId/messages` (submission is also public at `POST /public/:teamId/tickets`)                               | `create_ticket`, `list_tickets`, `get_ticket`, `reply_to_ticket`, `update_ticket_status`, `assign_ticket`                                   |
@@ -1267,11 +1267,12 @@ or vice versa.
 
 ### 11.4 Channels
 
-Every conversation belongs to a channel: `web` (the chat widget) or `email`
-(support form, inbound email and API tickets). Each team has one
-`channel_connections` row per channel, created on first use, which holds its AI
-reply settings and `content_scope`, the published content its AI answers from
-(null means everything). Search enforces the scope, so the model never sees
+Every conversation belongs to a channel: `web` (the chat widget), `email`
+(support form, inbound email and API tickets) or `discord`. Each team has one
+`channel_connections` row for Web and one for Email, created on first use, and
+one for each Discord server it connects. The row holds its AI reply settings
+and `content_scope`, the published content its AI answers from (null means
+everything). Search enforces the scope, so the model never sees
 other content.
 
 What differs between channels lives in one table, `CHANNEL_RULES` in
@@ -1280,11 +1281,11 @@ queue, whether "Sam has joined" is shown, when replies are emailed, and the
 reply style. Code branches on those rules, not on `tickets.source`.
 
 Settings are at `GET /channels` and `PATCH /channels/:connectionId` (MCP
-`list_channels`, `update_channel`) and in the workspace under **Settings →
-Channels**.
+`list_channels`, `update_channel`, `disconnect_channel`) and in the workspace
+under **Settings → Channels**.
 
 Chat apps share one path ([support-channels.md](support-channels.md) §7), used
-by the Discord connection that comes next:
+by Discord:
 
 - **In:** an adapter passes each message to `ingestChannelMessage`
   (`channels/ingest.ts`), which finds or creates the ticket and queues an AI run
@@ -1292,6 +1293,11 @@ by the Discord connection that comes next:
 - **Out:** `addTicketMessage` queues bot, teammate and system messages in
   `channel_outbox`. They are sent in order for each ticket and retried up to 8
   times. Messages written in the app are never sent back to it.
+
+Discord (`channels/discord/`) uses one bot per deployment, set with
+`DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `DISCORD_BOT_TOKEN`, and is off
+without them. Messages arrive over one Gateway WebSocket. A Postgres advisory
+lock picks the API instance that holds it.
 
 Two workers in `inbox-ai/worker.ts` do the queued work: one runs up to 5 AI
 replies at once, never two for the same ticket, and the other sends email and

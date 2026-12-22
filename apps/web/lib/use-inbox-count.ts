@@ -23,7 +23,7 @@ export function useInboxCount(teamId: string | null) {
       const [tickets, aiChannels] = await Promise.all([
         listTickets({ status: "open", itemsPerPage: 100 }),
         // Same fallback as the inbox: without channel settings, no AI queue.
-        listChannels().then(aiReplyChannels, () => new Set<never>()),
+        listChannels().then(aiReplyChannels, () => new Set<string>()),
       ]);
       if (request !== latest.current) return;
       const count = tickets.items.filter((ticket) =>

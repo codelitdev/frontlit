@@ -85,7 +85,7 @@ export async function ingestChannelMessage(
   if (!connection || connection.status !== "active") return "ignored";
   if (
     message.channelId !== undefined &&
-    !connection.config.channelIds?.includes(message.channelId)
+    !connection.config.channels?.some(({ id }) => id === message.channelId)
   )
     return "ignored";
   if (await alreadySaved(message, message.externalMessageId)) return "duplicate";
@@ -121,6 +121,7 @@ export async function ingestChannelMessage(
         conversation: {
           connectionId: connection.id,
           externalId: message.conversationId,
+          channelId: message.channelId,
           url: message.url,
           audience: message.audience,
         },
