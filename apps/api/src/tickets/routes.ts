@@ -25,6 +25,7 @@ import {
   toPublicAttachment,
 } from "./attachments";
 import { notifyRequesterOfReply } from "./notify";
+import { CHANNEL_RULES } from "../channels/rules";
 import { omitInternal, serializeDates } from "../utils/public";
 import { ticketAiOptics } from "../inbox-ai/optics";
 
@@ -174,7 +175,10 @@ const impl = s.router(
         // (architecture.md §13.4 — "every requester email re-sends a fresh
         // link"). Best-effort: notification failure never blocks the reply.
         // Chat replies are emailed later, only if unread (addTicketMessage).
-        if (ticket.requesterEmail && ticket.source !== "chatbot") {
+        if (
+          ticket.requesterEmail &&
+          CHANNEL_RULES[ticket.channel].replyEmail === "immediate"
+        ) {
           const token = await reissueTicketAccessToken(teamId, ticket.id);
           notifyRequesterOfReply({
             teamId,

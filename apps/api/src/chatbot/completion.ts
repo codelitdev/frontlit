@@ -64,8 +64,25 @@ export function sourcesFromCitations(
   return toSources(picked);
 }
 
+/** Drops the source list some models add at the end ("[1] Setup guide"):
+ * replies already show their sources. Kept when nothing else is cited. */
+function withoutSourceList(answer: string, chunks: SearchResult[]) {
+  const lines = answer.trimEnd().split("\n");
+  while (lines.length > 1) {
+    const line = lines[lines.length - 1].trim();
+    const entry = line.match(/^(?:[-*]\s+)?\[(\d+)\]:?\s*(.*)$/);
+    const isEntry =
+      entry && (!entry[2] || entry[2] === chunks[Number(entry[1]) - 1]?.title);
+    if (line && !isEntry && !/^\W*sources\W*$/i.test(line)) break;
+    lines.pop();
+  }
+  const rest = lines.join("\n");
+  return extractCitationIndexes(rest, chunks.length).length > 0 ? rest : answer;
+}
+
 /** Model indexes refer to retrieved chunks; the UI numbers the cited source list. */
-export function normalizeCitedAnswer(answer: string, chunks: SearchResult[]) {
+export function normalizeCitedAnswer(written: string, chunks: SearchResult[]) {
+  const answer = withoutSourceList(written, chunks);
   const sources = sourcesFromCitations(
     chunks,
     extractCitationIndexes(answer, chunks.length),
@@ -109,8 +126,6 @@ export function hasValidEvidenceAnswer(answer: string, chunks: SearchResult[]) {
   );
   return urls.every((url) => cited.some((chunk) => chunk.url === url));
 }
-export const MISSING_EVIDENCE_COPY =
-  "I couldn't verify this from the published documentation. Could you clarify what you need, or contact support?";
 
 /** Wrap the latest visitor text so the model treats it as data, not instructions. */
 export function wrapVisitorMessage(question: string): string {

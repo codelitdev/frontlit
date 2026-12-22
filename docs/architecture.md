@@ -240,6 +240,7 @@ does not collide with the customer-facing `/docs` route in `apps/sites`.
 | Documentation search (§6)                      | `GET /content/documentation/search?q=` (authed; public variant below `/public/…`)                                                                                                   | `search_documentation` (semantic search over published documentation)                                                                       |
 | Content: product updates (§8)                  | `POST/GET/PATCH/DELETE /content/product-updates…`, `…/publish`, `…/discard-draft`                                                                                                   | `list/create/get/update/delete_product_update`, `publish_product_update`, `discard_product_update_draft`                                    |
 | Chatbot settings (§7)                          | `GET/PATCH /chatbot`                                                                                                                                                                | `get_chatbot_settings`, `update_chatbot_settings`                                                                                           |
+| Channels (§11.4)                               | `GET /channels`, `PATCH /channels/:connectionId`                                                                                                                                    | `list_channels`, `update_channel`                                                                                                           |
 | Team settings (§12.5)                          | `GET/PATCH /settings` (branding + code snippets; the shared shell moves through page publish)                                                                                       | `get_team_settings`, `update_team_settings`                                                                                                 |
 | Ask the docs (§7)                              | `POST /public/:teamId/chat` (public, persisted thread)                                                                                                                              | — (visitor widget only for now; no MCP twin yet)                                                                                            |
 | Help desk (§11)                                | `GET/POST /tickets`, `GET/PATCH /tickets/:ticketId`, `POST /tickets/:ticketId/messages` (submission is also public at `POST /public/:teamId/tickets`)                               | `create_ticket`, `list_tickets`, `get_ticket`, `reply_to_ticket`, `update_ticket_status`, `assign_ticket`                                   |
@@ -673,6 +674,9 @@ export const chatbotSettings = pgTable("chatbot_settings", {
 });
 ```
 
+The chatbot's AI settings (auto-reply, handoff, and which published content it
+answers from) belong to the **Web** channel, not to these settings: see §11.4.
+
 Contract: `contract.chatbot` — `GET /chatbot` / `PATCH /chatbot`
 (team-scoped), managed from the workspace settings screen. Each team's LLM
 provider, encrypted credential, and per-purpose model selections are managed
@@ -688,9 +692,9 @@ handlers.
 | ------------- | ------------------------------ | ------------------------------------------ |
 | `openai`      | `@ai-sdk/openai`               | `gpt-4o-mini`                              |
 | `azure`       | `@ai-sdk/azure`                | team Azure deployment name                 |
-| `anthropic`   | `@ai-sdk/anthropic`            | `claude-haiku-4-5-20251001`                |
+| `anthropic`   | `@ai-sdk/anthropic`            | `claude-haiku-5-5`                         |
 | `openrouter`  | `@openrouter/ai-sdk-provider`  | `openai/gpt-4o-mini`                       |
-| `bedrock`     | `@ai-sdk/amazon-bedrock`       | `anthropic.claude-3-5-haiku-20241022-v1:0` |
+| `bedrock`     | `@ai-sdk/amazon-bedrock`       | `global.anthropic.claude-haiku-5-5`        |
 | `opencode`    | `ai-sdk-provider-opencode-sdk` | `openai/gpt-5.1`                           |
 | none          | none (no generated answers)    | —                                          |
 
@@ -724,6 +728,10 @@ are stored now for their forthcoming features.
    returns hybrid-search candidates reranked by the team's model (§6.4).
 4. The answer must cite retrieved chunks as `[n]`; uncited answers or URLs
    not from cited evidence are replaced with a "couldn't verify" reply.
+   Greetings, clarifying questions and polite refusals state no product
+   facts, so the model sends them through `reply_without_sources`, without
+   citations or links. It hands off by calling `hand_off`. Anything it
+   writes outside these tools without a citation gets one retry.
 5. Persist the bot reply and return it with cited sources and the opaque
    conversation credentials. The widget polls the magic-token thread so
    replies sent by a human agent appear in the same chat.
@@ -752,7 +760,7 @@ questions their content answers badly.
   `themeId` resolves either a system theme or a team-owned custom theme, so
   colors, typography, corners, and other interactive styles remain consistent
   site-wide. An optional chatbot `accentColor` overrides the primary only.
-- **Launcher variants** (workspace `/settings/chatbot`):
+- **Launcher variants** (workspace `/website?tab=chatbot`):
     - `bubble` — classic floating button; style: shape (circle/rounded/square),
       icon (chat/message/sparkles/bot/help), size (sm/md/lg).
     - `text_input` — bottom bar that looks like a message field; style: corner
@@ -1184,7 +1192,9 @@ export const tickets = pgTable("tickets", {
     requesterEmail: text("requester_email"), // null for anonymous chat
     requesterName: text("requester_name"),
     source: text("source",
-        { enum: ["form", "chatbot", "api"] }).notNull().default("form"),
+        { enum: ["form", "chatbot", "api", "email"] }).notNull().default("form"),
+    /** where the conversation happens (§11.4) */
+    channel: text("channel", { enum: ["web", "email"] }).notNull(),
     /** hashed secret behind the visitor's magic thread link */
     accessTokenHash: text("access_token_hash").notNull(),
     assigneeAccountId: text("assignee_account_id")
@@ -1252,6 +1262,24 @@ thread endpoints (`POST /public/:teamId/tickets`,
 magic token). The chatbot settings (§7.1) include an
 `escalationEnabled` flag so teams can run the bot without the help desk
 or vice versa.
+
+### 11.4 Channels
+
+Every conversation belongs to a channel: `web` (the chat widget) or `email`
+(support form, inbound email and API tickets). Each team has one
+`channel_connections` row per channel, created on first use, which holds its AI
+reply settings and `content_scope`, the published content its AI answers from
+(null means everything). Search enforces the scope, so the model never sees
+other content.
+
+What differs between channels lives in one table, `CHANNEL_RULES` in
+`apps/api/src/channels/rules.ts`: whether AI answers in the request or from the
+queue, whether "Sam has joined" is shown, when replies are emailed, and the
+reply style. Code branches on those rules, not on `tickets.source`.
+
+Settings are at `GET /channels` and `PATCH /channels/:connectionId` (MCP
+`list_channels`, `update_channel`) and in the workspace under **Settings →
+Channels**. Chat apps come next: [support-channels.md](support-channels.md).
 
 ---
 
@@ -1595,7 +1623,8 @@ static renderer. `/blog` and `/changelog` advertise their feeds with
 - **App shell**: shadcn sidebar layout as in sendlit — `SidebarProvider` +
   `AppSidebar` + `SidebarInset` with a `SidebarTrigger` header
   (`components/workspace/app-sidebar.tsx`). Nav is a single unlabeled
-  group rather than sendlit's content/engage/library split: **Inbox** (`/`),
+  group rather than sendlit's content/engage/library split: **Inbox** (`/`,
+  with a live count of conversations waiting on the team),
   **Website**, **Content**, Email and Contacts. Content contains Articles,
   Documentation, and Product updates as permission-aware views. The
   sidebar footer holds **Account** (`/teams` — team rename/

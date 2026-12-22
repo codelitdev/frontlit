@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelSchema } from "./channels";
 import {
   EXCERPT_DESCRIPTION,
   makeCreateDocumentBodySchema,
@@ -476,6 +477,9 @@ export const documentationImprovementSchema = z.object({
         ticketId: z.string(),
         messageId: z.string(),
         question: z.string(),
+        /** The channel it was asked in: the answer may exist in content
+         * that channel doesn't answer from. */
+        channel: channelSchema,
         retrieved: z.array(
           z.object({
             documentId: z.string(),

@@ -66,7 +66,8 @@ export async function rerankCandidates(input: {
       model,
       instructions: INSTRUCTIONS,
       prompt: buildRerankPrompt(input.question, input.candidates),
-      maxOutputTokens: 120,
+      // The reply is tiny, but thinking counts towards the limit.
+      maxOutputTokens: 1000,
       timeout: input.timeoutMs ?? 8_000,
     });
     const usedTokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);

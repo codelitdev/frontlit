@@ -37,7 +37,7 @@ import docsRoutes from "./documents/docs-routes";
 import changelogsRoutes from "./documents/changelogs-routes";
 import emailRoutes from "./email/routes";
 import chatbotRoutes from "./chatbot/routes";
-import inboxAiRoutes from "./inbox-ai/routes";
+import channelRoutes from "./channels/routes";
 import ticketsRoutes from "./tickets/routes";
 import domainsRoutes from "./domains/routes";
 import settingsRoutes from "./settings/routes";
@@ -104,9 +104,9 @@ const cases: Array<{
     team: 1,
   },
   {
-    name: "inbox AI",
-    router: inboxAiRoutes,
-    path: "/inbox/ai",
+    name: "channels",
+    router: channelRoutes,
+    path: "/channels",
     auth: 1,
     team: 1,
   },

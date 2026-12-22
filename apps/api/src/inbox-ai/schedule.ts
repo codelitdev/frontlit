@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/client";
-import { inboxAiRuns, type InboxAiChannel } from "../db/schema";
+import type { Channel } from "@frontlit/api-contract";
+import { inboxAiRuns } from "../db/schema";
 
 export async function enqueueInboxAiRun(input: {
   teamId: string;
   ticketDbId: string;
   triggerMessageId: string;
-  channel: InboxAiChannel;
+  channel: Channel;
 }): Promise<string> {
   try {
     const [run] = await db
@@ -29,12 +30,4 @@ export async function enqueueInboxAiRun(input: {
     });
     return existing?.id ?? "";
   }
-}
-
-export function ticketsChannelForSource(source: string): InboxAiChannel | null {
-  if (source === "chatbot") return "chatbot";
-  if (source === "form" || source === "email" || source === "api") {
-    return "tickets";
-  }
-  return null;
 }

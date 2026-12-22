@@ -1,6 +1,8 @@
 import { initClient } from "@ts-rest/core";
 import {
   contract,
+  type Channel,
+  type ContentScope,
   type CodeSnippet,
   type CodeSnippetInput,
   type CookieConsentRecord,
@@ -1311,44 +1313,40 @@ export function deleteAiConfig() {
   return unwrap<void>(client.ai.remove());
 }
 
-export type InboxAiChannel = "chatbot" | "tickets";
+// ---- Support channels -------------------------------------------------------
 
-export interface InboxAiPolicy {
-  channel: InboxAiChannel;
+export interface ChannelConnection {
+  connectionId: string;
+  channel: Channel;
   autoReply: boolean;
   escalateOnVisitorRequest: boolean;
   escalateWhenUnsure: boolean;
   escalateTopics: string[];
   escalateAfterBotTurns: number | null;
+  /** The published content AI answers from; null means everything. */
+  contentScope: ContentScope | null;
   createdAt: string | null;
   updatedAt: string | null;
 }
 
-export interface InboxAiSettings {
+export interface Channels {
   aiConfigured: boolean;
-  channels: {
-    chatbot?: InboxAiPolicy;
-    tickets?: InboxAiPolicy;
-  };
+  items: ChannelConnection[];
+  docSections: { sectionId: string; name: string }[];
 }
 
-export type InboxAiPolicyPatch = Partial<{
-  autoReply: boolean;
-  escalateOnVisitorRequest: boolean;
-  escalateWhenUnsure: boolean;
-  escalateTopics: string[];
-  escalateAfterBotTurns: number | null;
-}>;
+export type ChannelPatch = Partial<
+  Omit<ChannelConnection, "connectionId" | "channel" | "createdAt" | "updatedAt">
+>;
 
-export function getInboxAiSettings() {
-  return unwrap<InboxAiSettings>(client.inboxAi.get());
+export function listChannels() {
+  return unwrap<Channels>(client.channels.list());
 }
 
-export function updateInboxAiSettings(channels: {
-  chatbot?: InboxAiPolicyPatch;
-  tickets?: InboxAiPolicyPatch;
-}) {
-  return unwrap<InboxAiSettings>(client.inboxAi.update({ body: { channels } }));
+export function updateChannel(connectionId: string, patch: ChannelPatch) {
+  return unwrap<ChannelConnection>(
+    client.channels.update({ params: { connectionId }, body: patch }),
+  );
 }
 
 // ---- Chatbot --------------------------------------------------------------
@@ -1441,6 +1439,7 @@ export interface Ticket {
   requesterEmail: string | null;
   requesterName?: string | null;
   source: TicketSource;
+  channel: Channel;
   /** From an in-app support session (docs/embedded-support.md §6.4). */
   requesterExternalId?: string | null;
   requesterAccount?: { id: string; name?: string; url?: string } | null;

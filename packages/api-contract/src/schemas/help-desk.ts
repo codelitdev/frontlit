@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { channelSchema } from "./channels";
 import { chatSourceSchema } from "./chatbot";
 import { textEditorContentSchema } from "./documents";
 
@@ -43,6 +44,7 @@ export const ticketSchema = z.object({
   requesterEmail: z.string().nullable(),
   requesterName: z.string().nullable().optional(),
   source: ticketSourceSchema,
+  channel: channelSchema,
   /** From an in-app support session (docs/embedded-support.md §6.4):
    * the requester's user ID and account in the host app. Inbox reads only. */
   requesterExternalId: z.string().nullable().optional(),

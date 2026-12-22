@@ -25,7 +25,7 @@ describe("website tabs", () => {
   it("chooses the first website tab the current member may read", () => {
     expect(firstAccessibleWebsiteTab(team(["domains:read"]))).toBe("domain");
     expect(firstAccessibleWebsiteTab(team(["chatbot:read"]))).toBe("chatbot");
-    expect(firstAccessibleWebsiteTab(team(["helpdesk:read"]))).toBe("help-desk");
+    expect(firstAccessibleWebsiteTab(team(["helpdesk:read"]))).toBeNull();
     expect(firstAccessibleWebsiteTab(team([]))).toBeNull();
   });
 });

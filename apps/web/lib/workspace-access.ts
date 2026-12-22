@@ -25,16 +25,9 @@ const ROUTE_ACCESS: readonly RouteAccess[] = [
   { href: "/website/languages", permissions: ["settings:read", "pages:read"] },
   { href: "/website/domain", permissions: ["domains:read"] },
   { href: "/website/chatbot", permissions: ["chatbot:read"] },
-  { href: "/website/help-desk", permissions: ["helpdesk:read"] },
   {
     href: "/website",
-    permissions: [
-      "pages:read",
-      "settings:read",
-      "domains:read",
-      "chatbot:read",
-      "helpdesk:read",
-    ],
+    permissions: ["pages:read", "settings:read", "domains:read", "chatbot:read"],
     permissionMode: "any",
   },
   { href: "/email", permissions: ["settings:read", "broadcasts:read"] },
@@ -48,8 +41,12 @@ const ROUTE_ACCESS: readonly RouteAccess[] = [
   { href: "/settings/ai", permissions: ["ai:read"] },
   { href: "/settings/content", permissions: ["documentation:read"] },
   { href: "/settings/integrations", permissions: ["documentation:manage"] },
-  /** Legacy URL; the page redirects to Website → Help desk. */
-  { href: "/settings/help-desk", permissions: ["helpdesk:read"] },
+  /** Lists only the channels the member may read. */
+  {
+    href: "/settings/channels",
+    permissions: ["chatbot:read", "helpdesk:read"],
+    permissionMode: "any",
+  },
   { href: "/media", permissions: ["media:read"] },
   { href: "/contacts", permissions: ["contacts:read"] },
   { href: "/support", permissions: ["helpdesk:read"] },
@@ -64,7 +61,6 @@ const WORKSPACE_LANDING_PATHS = [
   "/website?tab=branding",
   "/website?tab=domain",
   "/website?tab=chatbot",
-  "/website?tab=help-desk",
   "/content",
   "/email?tab=broadcasts",
   "/contacts",
@@ -72,6 +68,7 @@ const WORKSPACE_LANDING_PATHS = [
   "/settings/members",
   "/settings/esp",
   "/settings/ai",
+  "/settings/channels",
 ] as const;
 
 /** Editors are separate chrome-free routes, so they need their own explicit
@@ -113,7 +110,6 @@ const WEBSITE_TAB_ACCESS_HREF: Record<string, string> = {
   domain: "/website/domain",
   "code-injection": "/website/code-injection",
   chatbot: "/website/chatbot",
-  "help-desk": "/website/help-desk",
 };
 
 const CONTENT_TYPE_ACCESS: Record<string, RouteAccess> = {

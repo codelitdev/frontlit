@@ -12,6 +12,7 @@ import {
 import {
   SidebarGroup,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -25,6 +26,8 @@ export interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   items?: NavItem[];
+  /** Conversations waiting on the team, shown as a count. */
+  waiting?: number;
 }
 
 function isGroupActive(pathname: string, search: string, item: NavItem): boolean {
@@ -86,6 +89,26 @@ function NavCollapsibleItem({ item }: { item: NavItem }) {
   );
 }
 
+/** The count, or a dot when the sidebar is collapsed to icons. */
+function WaitingBadge({ count }: { count: number }) {
+  return (
+    <>
+      <SidebarMenuBadge className="rounded-full bg-primary px-1.5 font-semibold text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-active/menu-button:text-primary-foreground">
+        <span aria-hidden>{count > 99 ? "99+" : count}</span>
+        <span className="sr-only">
+          {count === 1
+            ? "1 conversation needs a reply"
+            : `${count} conversations need a reply`}
+        </span>
+      </SidebarMenuBadge>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute right-1 top-1 hidden size-2 rounded-full bg-primary group-data-[collapsible=icon]:block"
+      />
+    </>
+  );
+}
+
 /** Bare `<SidebarMenuItem>`s for `items` — compose inside your own `<SidebarMenu>`. */
 export function NavItems({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
@@ -106,6 +129,7 @@ export function NavItems({ items }: { items: NavItem[] }) {
                 <span>{item.label}</span>
               </Link>
             </SidebarMenuButton>
+            {!!item.waiting && <WaitingBadge count={item.waiting} />}
           </SidebarMenuItem>
         );
       })}

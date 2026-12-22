@@ -132,9 +132,10 @@ import {
   supportSessionSchema,
 } from "./schemas/support";
 import {
-  inboxAiSettingsSchema,
-  updateInboxAiSettingsBodySchema,
-} from "./schemas/inbox-ai";
+  channelConnectionSchema,
+  channelsSchema,
+  updateChannelBodySchema,
+} from "./schemas/channels";
 import {
   productUpdateMetaSchema,
   productUpdateSchema,
@@ -1593,28 +1594,30 @@ const chatbotContract = c.router(
   { metadata: { tag: "Chatbot" } },
 );
 
-const inboxAiContract = c.router(
+const channelsContract = c.router(
   {
-    get: {
+    list: {
       method: "GET",
-      path: "/inbox/ai",
-      responses: { 200: inboxAiSettingsSchema, 403: errorSchema },
-      summary: "Get per-channel inbox AI auto-reply policy",
+      path: "/channels",
+      responses: { 200: channelsSchema, 403: errorSchema },
+      summary: "List the support channels you can read, with their AI settings",
     },
     update: {
       method: "PATCH",
-      path: "/inbox/ai",
-      body: updateInboxAiSettingsBodySchema,
+      path: "/channels/:connectionId",
+      pathParams: z.object({ connectionId: z.string() }),
+      body: updateChannelBodySchema,
       responses: {
-        200: inboxAiSettingsSchema,
+        200: channelConnectionSchema,
         400: errorSchema,
         403: errorSchema,
+        404: errorSchema,
         409: errorSchema,
       },
-      summary: "Update Chatbot and/or Tickets inbox AI policy",
+      summary: "Update a channel's AI replies and the content it answers from",
     },
   },
-  { metadata: { tag: "Inbox AI" } },
+  { metadata: { tag: "Channels" } },
 );
 
 const aiContract = c.router(
@@ -2099,7 +2102,7 @@ type ContractShape = {
   email: typeof emailContract;
   chatbot: typeof chatbotContract;
   ai: typeof aiContract;
-  inboxAi: typeof inboxAiContract;
+  channels: typeof channelsContract;
   tickets: typeof ticketsContract;
   supportSessions: typeof supportSessionsContract;
   domains: typeof domainsContract;
@@ -2121,7 +2124,7 @@ export const contract: ContractShape = c.router({
   email: emailContract,
   chatbot: chatbotContract,
   ai: aiContract,
-  inboxAi: inboxAiContract,
+  channels: channelsContract,
   tickets: ticketsContract,
   supportSessions: supportSessionsContract,
   domains: domainsContract,

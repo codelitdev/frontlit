@@ -42,19 +42,21 @@ export const defaultAiModels: Record<AiProvider, AiModelSettings> = {
     builder: "gpt-4.1",
   },
   anthropic: {
-    chatbot: "claude-haiku-4-5-20251001",
-    grammar: "claude-haiku-4-5-20251001",
-    builder: "claude-sonnet-4-5-20250929",
+    chatbot: "claude-haiku-5-5",
+    grammar: "claude-haiku-5-5",
+    builder: "claude-sonnet-5-6",
   },
   openrouter: {
     chatbot: "openai/gpt-4o-mini",
     grammar: "openai/gpt-4o-mini",
     builder: "openai/gpt-4.1",
   },
+  /** Newer Claude models on Bedrock are only callable through an inference
+   * profile; `global.` works from every region. */
   bedrock: {
-    chatbot: "anthropic.claude-3-5-haiku-20241022-v1:0",
-    grammar: "anthropic.claude-3-5-haiku-20241022-v1:0",
-    builder: "anthropic.claude-3-7-sonnet-20250219-v1:0",
+    chatbot: "global.anthropic.claude-haiku-5-5",
+    grammar: "global.anthropic.claude-haiku-5-5",
+    builder: "global.anthropic.claude-sonnet-5-6",
   },
   opencode: {
     chatbot: "openai/gpt-5.1",

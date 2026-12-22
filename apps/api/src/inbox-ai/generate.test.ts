@@ -31,10 +31,19 @@ vi.mock("./completion", async () => {
 import { eq } from "drizzle-orm";
 import { db as testDb } from "../db/client";
 import { tickets } from "../db/schema";
-import { createTicket, getTicketMessages } from "../tickets/queries";
-import { upsertInboxAiPolicy } from "./policy";
+import {
+  addTicketMessage,
+  createTicket,
+  getTicketMessages,
+  textTicketMessage,
+} from "../tickets/queries";
+import {
+  getTeamChannel,
+  updateChannelConnection,
+  type ChannelPatch,
+} from "../channels/connections";
 import { runInboxAi } from "./generate";
-import { HANDOFF_COPY } from "./config";
+import { HANDOFF_COPY } from "../channels/rules";
 import { getLanguageModel } from "../ai/provider";
 import { getResolvedAiConfig } from "../ai/queries";
 import { searchContent } from "../search/search";
@@ -43,6 +52,8 @@ import { generateInboxAnswer } from "./completion";
 describe("runInboxAi", () => {
   const db = testDb as unknown as TestDb;
   let teamId: string;
+  const updateWeb = async (patch: ChannelPatch) =>
+    updateChannelConnection(await getTeamChannel(teamId, "web"), patch);
 
   beforeEach(async () => {
     const seeded = await seedTeam(db);
@@ -54,7 +65,7 @@ describe("runInboxAi", () => {
   });
 
   it("does not write a bot message when AI is not configured", async () => {
-    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+    await updateWeb({ autoReply: true });
     const created = await createTicket({
       teamId,
       subject: "Help",
@@ -67,7 +78,6 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("human_only");
@@ -93,7 +103,7 @@ describe("runInboxAi", () => {
       grounded: true,
       handoff: { reason: "visitor_request" },
     });
-    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+    await updateWeb({ autoReply: true });
     const created = await createTicket({
       teamId,
       subject: "Help",
@@ -106,11 +116,10 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("escalated");
-    expect(result.answer).toBe(HANDOFF_COPY);
+    expect(result.answer).toBe(HANDOFF_COPY.im);
     expect(generateInboxAnswer).toHaveBeenCalled();
     expect(vi.mocked(generateInboxAnswer).mock.calls[0][0].escalateTopics).toEqual([]);
     const messages = await getTicketMessages(created.ticket.id);
@@ -138,7 +147,7 @@ describe("runInboxAi", () => {
       grounded: false,
       handoff: null,
     });
-    await upsertInboxAiPolicy(teamId, "chatbot", {
+    await updateWeb({
       autoReply: true,
       escalateWhenUnsure: true,
     });
@@ -154,7 +163,6 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("answered");
@@ -181,7 +189,7 @@ describe("runInboxAi", () => {
       grounded: false,
       handoff: null,
     });
-    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+    await updateWeb({ autoReply: true });
     const created = await createTicket({
       teamId,
       subject: "Refunds",
@@ -194,7 +202,6 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("answered");
@@ -218,7 +225,7 @@ describe("runInboxAi", () => {
       grounded: true,
       handoff: { reason: "topic", topic: "refund" },
     });
-    await upsertInboxAiPolicy(teamId, "chatbot", {
+    await updateWeb({
       autoReply: true,
       escalateTopics: ["refund", "cancel"],
     });
@@ -234,7 +241,6 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("escalated");
@@ -307,7 +313,7 @@ describe("runInboxAi", () => {
         },
       ],
     });
-    await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+    await updateWeb({ autoReply: true });
     const created = await createTicket({
       teamId,
       subject: "Help",
@@ -320,7 +326,6 @@ describe("runInboxAi", () => {
       teamId,
       ticketDbId: created.ticket.id,
       triggerMessageId: created.firstMessage.id,
-      channel: "chatbot",
       mode: "sync",
     });
     expect(result.outcome).toBe("answered");
@@ -339,6 +344,109 @@ describe("runInboxAi", () => {
     expect(bot?.sources).toEqual(result.sources);
   });
 
+  it("hands off instead of answering past the reply limit", async () => {
+    vi.mocked(getLanguageModel).mockResolvedValue({} as never);
+    vi.mocked(getResolvedAiConfig).mockResolvedValue({
+      provider: "openai",
+      models: { chatbot: "gpt-4o-mini", grammar: null, builder: null },
+      region: null,
+      endpoint: null,
+      apiKey: "sk-test",
+    });
+    vi.mocked(generateInboxAnswer).mockResolvedValue({
+      result: { answer: "Hello!", citations: [] },
+      usedTokens: 8,
+      chunks: [],
+      documentationGap: false,
+      grounded: true,
+      handoff: null,
+    });
+    await updateWeb({ autoReply: true, escalateAfterBotTurns: 1 });
+    const created = await createTicket({
+      teamId,
+      subject: "Hi",
+      message: "Hi",
+      requesterEmail: null,
+      source: "chatbot",
+    });
+    const run = (triggerMessageId: string) =>
+      runInboxAi({
+        teamId,
+        ticketDbId: created.ticket.id,
+        triggerMessageId,
+        mode: "sync",
+      });
+    expect((await run(created.firstMessage.id)).outcome).toBe("answered");
+    const second = await addTicketMessage({
+      teamId,
+      ticketDbId: created.ticket.id,
+      author: "requester",
+      content: textTicketMessage("And another thing"),
+    });
+    expect(await run(second.id)).toMatchObject({
+      outcome: "escalated",
+      answer: HANDOFF_COPY.im,
+    });
+    expect(generateInboxAnswer).toHaveBeenCalledTimes(1);
+    const ticket = await db.query.tickets.findFirst({
+      where: eq(tickets.id, created.ticket.id),
+    });
+    expect(ticket?.aiStopReason).toBe("turn_cap");
+  });
+
+  it("uses the ticket's own channel for settings, style, content and copy", async () => {
+    vi.mocked(getLanguageModel).mockResolvedValue({} as never);
+    vi.mocked(getResolvedAiConfig).mockResolvedValue({
+      provider: "openai",
+      models: { chatbot: "gpt-4o-mini", grammar: null, builder: null },
+      region: null,
+      endpoint: null,
+      apiKey: "sk-test",
+    });
+    vi.mocked(generateInboxAnswer).mockResolvedValue({
+      result: { answer: "", citations: [] },
+      usedTokens: 8,
+      chunks: [],
+      documentationGap: false,
+      grounded: true,
+      handoff: { reason: "topic" },
+    });
+    const contentScope = { docSectionIds: [], unsectionedDocs: true, kinds: [] };
+    await updateChannelConnection(await getTeamChannel(teamId, "email"), {
+      autoReply: true,
+      contentScope,
+    });
+    const run = async (source: "chatbot" | "form") => {
+      const created = await createTicket({
+        teamId,
+        subject: "Help",
+        message: "Refund me",
+        requesterEmail: "jane@example.com",
+        source,
+      });
+      const result = await runInboxAi({
+        teamId,
+        ticketDbId: created.ticket.id,
+        triggerMessageId: created.firstMessage.id,
+        mode: "job",
+      });
+      return { created, result };
+    };
+
+    const web = await run("chatbot");
+    expect(web.created.ticket.channel).toBe("web");
+    expect(web.result.skipReason).toBe("auto_reply_off");
+    expect(generateInboxAnswer).not.toHaveBeenCalled();
+
+    const email = await run("form");
+    expect(email.created.ticket.channel).toBe("email");
+    expect(vi.mocked(generateInboxAnswer).mock.calls[0][0]).toMatchObject({
+      style: "email",
+      contentScope,
+    });
+    expect(email.result.answer).toBe(HANDOFF_COPY.email);
+  });
+
   describe("with an app error in the ticket context", () => {
     const configureAi = () => {
       vi.mocked(getLanguageModel).mockResolvedValue({} as never);
@@ -351,7 +459,7 @@ describe("runInboxAi", () => {
       });
     };
     const uploadFailure = async () => {
-      await upsertInboxAiPolicy(teamId, "chatbot", { autoReply: true });
+      await updateWeb({ autoReply: true });
       return createTicket({
         teamId,
         subject: "My image upload failed",
@@ -378,7 +486,6 @@ describe("runInboxAi", () => {
         teamId,
         ticketDbId: created.ticket.id,
         triggerMessageId: created.firstMessage.id,
-        channel: "chatbot",
         mode: "sync",
       });
 
@@ -387,7 +494,7 @@ describe("runInboxAi", () => {
         error: "Image upload failed: 413",
       });
       expect(result.outcome).toBe("escalated");
-      expect(result.answer).toBe(HANDOFF_COPY);
+      expect(result.answer).toBe(HANDOFF_COPY.im);
       const ticket = await db.query.tickets.findFirst({
         where: eq(tickets.id, created.ticket.id),
       });
@@ -427,7 +534,6 @@ describe("runInboxAi", () => {
         teamId,
         ticketDbId: created.ticket.id,
         triggerMessageId: created.firstMessage.id,
-        channel: "chatbot",
         mode: "sync",
       });
       expect(result.outcome).toBe("answered");

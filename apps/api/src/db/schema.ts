@@ -16,7 +16,11 @@ import {
   vector,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { CookieConsentSnapshot } from "@frontlit/api-contract";
+import type {
+  Channel,
+  ContentScope,
+  CookieConsentSnapshot,
+} from "@frontlit/api-contract";
 import { genId, genPublicId } from "./id";
 
 export {
@@ -1077,6 +1081,9 @@ export type TicketStatus = (typeof ticketStatuses)[number];
 export const ticketSources = ["form", "chatbot", "api", "email"] as const;
 export type TicketSource = (typeof ticketSources)[number];
 
+/** Where a conversation happens (docs/support-channels.md). */
+export const channels = ["web", "email"] as const satisfies readonly Channel[];
+
 export const ticketAiStates = [
   "idle",
   "generating",
@@ -1116,6 +1123,9 @@ export const tickets = pgTable(
     requesterEmail: text("requester_email"),
     requesterName: text("requester_name"),
     source: text("source", { enum: ticketSources }).notNull().default("form"),
+    /** Where the conversation happens. Email covers form, email and API
+     * tickets, which are all answered by email. */
+    channel: text("channel", { enum: channels }).notNull(),
     /** SHA-256 hash of the visitor's first magic-link token. Additional
      * grants live in `ticket_access_grants`; this column stays so older
      * links remain valid. */
@@ -1275,17 +1285,21 @@ export const ticketAttachments = pgTable(
   ],
 );
 
-export const inboxAiChannels = ["chatbot", "tickets"] as const;
-export type InboxAiChannel = (typeof inboxAiChannels)[number];
-
-export const inboxAiSettings = pgTable(
-  "inbox_ai_settings",
+/** A team's connection to a support channel, with its AI settings
+ * (docs/support-channels.md §9). Web and Email have one per team, created
+ * on first use. */
+export const channelConnections = pgTable(
+  "channel_connections",
   {
     id: text("id").primaryKey().$defaultFn(genId),
+    connectionId: text("connection_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("chn")),
     teamId: text("team_id")
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
-    channel: text("channel", { enum: inboxAiChannels }).notNull(),
+    channel: text("channel", { enum: channels }).notNull(),
     autoReply: boolean("auto_reply").notNull().default(false),
     escalateOnVisitorRequest: boolean("escalate_on_visitor_request")
       .notNull()
@@ -1296,11 +1310,14 @@ export const inboxAiSettings = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     escalateAfterBotTurns: integer("escalate_after_bot_turns"),
+    /** Published content the AI answers from; null means everything. */
+    contentScope: jsonb("content_scope").$type<ContentScope>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("inbox_ai_settings_team_channel_idx").on(table.teamId, table.channel),
+    uniqueIndex("channel_connections_team_channel_idx").on(table.teamId, table.channel),
+    publicIdCheck("connection_id", "chn"),
   ],
 );
 
@@ -1340,7 +1357,7 @@ export const inboxAiRuns = pgTable(
     triggerMessageId: text("trigger_message_id")
       .notNull()
       .references(() => ticketMessages.id, { onDelete: "cascade" }),
-    channel: text("channel", { enum: inboxAiChannels }).notNull(),
+    channel: text("channel", { enum: channels }).notNull(),
     status: text("status", { enum: inboxAiRunStatuses }).notNull().default("queued"),
     attempts: integer("attempts").notNull().default(0),
     skipReason: text("skip_reason"),

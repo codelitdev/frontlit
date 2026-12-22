@@ -293,7 +293,7 @@ export function ChatMessageList({
     >
       {welcome}
       {shown.map((message) => {
-        if (message.author === "system") {
+        if (message.author === "system" || message.notice) {
           return <SystemLine key={message.id} text={message.content} />;
         }
         if (message.error) {
@@ -310,15 +310,6 @@ export function ChatMessageList({
                 )}
                 <Attachments message={message} />
               </div>
-            </div>
-          );
-        }
-        if (message.notice) {
-          return (
-            <div key={message.id} className="flex flex-col pl-8">
-              <Caption theme={theme} className="leading-5">
-                {message.content}
-              </Caption>
             </div>
           );
         }

@@ -4,8 +4,14 @@ import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 
 import { and, eq, sql } from "drizzle-orm";
+import type { ContentScope } from "@frontlit/api-contract";
 import { db as testDb } from "../db/client";
-import { aiSettings, searchChunks, searchIndexRequests } from "../db/schema";
+import {
+  aiSettings,
+  docSections,
+  searchChunks,
+  searchIndexRequests,
+} from "../db/schema";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { createPage, publishPage, updatePage } from "../pages/queries";
 import { drainSearchIndex, requestSearchIndex, syncSearchChunks } from "./indexer";
@@ -28,8 +34,17 @@ function heading(text: string) {
   return { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text }] };
 }
 
-async function publishDoc(teamId: string, title: string, nodes: unknown[]) {
-  const created = await createDocument("doc", { teamId, title });
+async function publishDoc(
+  teamId: string,
+  title: string,
+  nodes: unknown[],
+  sectionId?: string,
+) {
+  const created = await createDocument("doc", {
+    teamId,
+    title,
+    ...(sectionId ? { meta: { sectionId } } : {}),
+  });
   await updateDocument("doc", teamId, created.documentId, {
     expectedDraftVersion: 1,
     content: { type: "doc", content: nodes as any },
@@ -185,6 +200,67 @@ describe("searchContent", () => {
     expect(results[0].url).toMatch(/\/docs\/refunds#refund-policy$/);
     expect(results[0].revisionId).toBeTruthy();
     expect(results[0].evidenceId).toBe(`${results[0].revisionId}:0`);
+  });
+
+  it("searches only the content a channel answers from", async () => {
+    const [legacy, rewrite] = await db
+      .insert(docSections)
+      .values(
+        ["legacy", "rewrite"].map((slug, order) => ({
+          teamId,
+          name: slug,
+          slug,
+          order,
+        })),
+      )
+      .returning();
+    await publishDoc(
+      teamId,
+      "Coupons v0",
+      [paragraph("Old coupons.")],
+      legacy.sectionId,
+    );
+    await publishDoc(
+      teamId,
+      "Coupons v1",
+      [paragraph("New coupons.")],
+      rewrite.sectionId,
+    );
+    await publishDoc(teamId, "Coupon basics", [paragraph("Loose coupons.")]);
+    await publishBuilderPage(teamId, "Coupons page", [
+      {
+        widgetId: "w1",
+        name: "faq",
+        deletable: true,
+        moveable: true,
+        shared: false,
+        settings: { title: "Coupons", items: [{ question: "Any?", answer: "Yes." }] },
+      },
+    ]);
+    await syncSearchChunks(teamId);
+
+    const titles = async (contentScope?: ContentScope | null) =>
+      (await searchContent(teamId, "coupons", 20, { contentScope }))
+        .map((hit) => hit.title)
+        .sort();
+    const nothing: ContentScope = {
+      docSectionIds: [],
+      unsectionedDocs: false,
+      kinds: [],
+    };
+    const everything = await titles();
+    expect(everything).toHaveLength(4);
+    expect(await titles(null)).toEqual(everything);
+    expect(await titles({ ...nothing, docSectionIds: [legacy.sectionId] })).toEqual([
+      "Coupons v0",
+    ]);
+    expect(await titles({ ...nothing, unsectionedDocs: true })).toEqual([
+      "Coupon basics",
+    ]);
+    expect(await titles({ ...nothing, kinds: ["page"] })).toHaveLength(1);
+    // A deleted section fails closed instead of falling back to everything.
+    expect(await titles({ ...nothing, docSectionIds: ["sec_deleted"] })).toEqual([]);
+    expect(await titles(nothing)).toEqual([]);
   });
 
   it("answers from published builder pages, linking to the page", async () => {

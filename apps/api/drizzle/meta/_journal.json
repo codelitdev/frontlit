@@ -204,6 +204,13 @@
       "when": 1797345059396,
       "tag": "0028_restore_search_text",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797930592968,
+      "tag": "0029_channel_connections",
+      "breakpoints": true
     }
   ]
 }

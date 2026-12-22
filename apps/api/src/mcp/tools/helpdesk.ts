@@ -17,6 +17,7 @@ import {
   updateTicket,
 } from "../../tickets/queries";
 import { notifyRequesterOfReply } from "../../tickets/notify";
+import { CHANNEL_RULES } from "../../channels/rules";
 import { omitInternal, serializeDates } from "../../utils/public";
 import { AUTH_ERROR, INTERNAL_ERROR, jsonResult, NOT_FOUND } from "./responses";
 import { getAuthAccount, getTeamId } from "./auth";
@@ -213,7 +214,10 @@ export function registerHelpdeskTools(server: McpToolRegistrar): void {
         });
 
         // Chat replies are emailed later, only if unread (addTicketMessage).
-        if (ticket.requesterEmail && ticket.source !== "chatbot") {
+        if (
+          ticket.requesterEmail &&
+          CHANNEL_RULES[ticket.channel].replyEmail === "immediate"
+        ) {
           const token = await reissueTicketAccessToken(teamId, ticket.id);
           notifyRequesterOfReply({
             teamId,

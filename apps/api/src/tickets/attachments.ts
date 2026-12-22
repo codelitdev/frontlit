@@ -32,6 +32,7 @@ export async function createChatConversation(teamId: string, session?: SupportSe
       subject: "Chat conversation",
       requesterEmail: null,
       source: "chatbot",
+      channel: "web",
       accessTokenHash: tokenHash,
       ...(fields ? { ...fields, requesterName: fields.requesterName ?? null } : {}),
     })

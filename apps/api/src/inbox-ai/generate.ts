@@ -6,7 +6,6 @@ import {
   inboxAiRuns,
   ticketMessages,
   tickets,
-  type InboxAiChannel,
   type InboxAiRetrievalHit,
 } from "../db/schema";
 import { getResolvedAiConfig } from "../ai/queries";
@@ -25,7 +24,6 @@ import { logger } from "../services/log";
 import { incrementCounter } from "../services/metrics";
 import {
   CHAT_PROVIDER_TIMEOUT_MS,
-  HANDOFF_COPY,
   MAX_HISTORY_MESSAGES,
   MAX_MESSAGE_CHARS,
   MAX_OUTPUT_TOKENS,
@@ -34,7 +32,9 @@ import {
   estimateTokens,
   inboxAiEnabled,
 } from "./config";
-import { getInboxAiPolicy, type InboxAiPolicy } from "./policy";
+import type { Channel } from "@frontlit/api-contract";
+import { getTeamChannel } from "../channels/connections";
+import { CHANNEL_RULES, handoffCopy } from "../channels/rules";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
   InboxAiProviderError,
@@ -72,7 +72,7 @@ function logSkip(reason: string, extra: Record<string, string> = {}) {
   incrementCounter("inbox_ai_skipped_total", { reason, ...extra });
 }
 
-function logEscalated(reason: string, channel: InboxAiChannel) {
+function logEscalated(reason: string, channel: Channel) {
   incrementCounter("inbox_ai_escalated_total", { reason, channel });
 }
 
@@ -262,7 +262,7 @@ async function persistHandoff(
     teamId: ticket.teamId,
     ticketDbId: ticket.id,
     author: "bot",
-    content: textTicketMessage(HANDOFF_COPY),
+    content: textTicketMessage(handoffCopy(ticket.channel)),
   });
   return true;
 }
@@ -291,13 +291,16 @@ async function persistAnswer(
   return true;
 }
 
-async function notifyIfTicketChannel(
+async function emailReply(
   ticket: TicketRow,
-  channel: InboxAiChannel,
   replyText: string,
   sources: InboxAiResult["sources"] = [],
 ) {
-  if (channel !== "tickets" || !ticket.requesterEmail) return;
+  if (
+    CHANNEL_RULES[ticket.channel].replyEmail !== "immediate" ||
+    !ticket.requesterEmail
+  )
+    return;
   const token = await mintAccessGrant(ticket.teamId, ticket.id);
   await enqueueTicketMail({
     teamId: ticket.teamId,
@@ -343,7 +346,6 @@ export async function runInboxAi(input: {
   teamId: string;
   ticketDbId: string;
   triggerMessageId: string;
-  channel: InboxAiChannel;
   mode: "sync" | "job";
   runId?: string;
 }): Promise<InboxAiResult> {
@@ -364,7 +366,7 @@ export async function runInboxAi(input: {
       teamId: input.teamId,
       ticketDbId: input.ticketDbId,
       triggerMessageId: input.triggerMessageId,
-      channel: input.channel,
+      channel: ticket.channel,
     }));
 
   const existing = await db.query.inboxAiRuns.findFirst({
@@ -396,14 +398,14 @@ export async function runInboxAi(input: {
         updatedAt: new Date(),
       })
       .where(and(eq(tickets.id, ticket.id), eq(tickets.aiState, "generating")));
-    logSkip(reason, { channel: input.channel });
+    logSkip(reason, { channel: ticket.channel });
     return { ...empty, skipReason: reason };
   };
 
   const stop = hardStopReason(ticket);
   if (stop) return finishSkip(stop);
 
-  const policy = await getInboxAiPolicy(input.teamId, input.channel);
+  const policy = await getTeamChannel(input.teamId, ticket.channel);
   if (!policy.autoReply) return finishSkip("auto_reply_off");
 
   const aiConfig = await getResolvedAiConfig(input.teamId);
@@ -441,7 +443,7 @@ export async function runInboxAi(input: {
     if (!ok) {
       incrementCounter("inbox_ai_discarded_total", {
         reason: "generation_mismatch",
-        channel: input.channel,
+        channel: ticket.channel,
       });
       if (runId) await markRun(runId, "skipped", { skipReason: "stale" });
       return { ...empty, skipReason: "stale" };
@@ -458,12 +460,12 @@ export async function runInboxAi(input: {
         stopReason: reason,
         retrieval,
       });
-    logEscalated(reason, input.channel);
-    await notifyIfTicketChannel(ticket, input.channel, HANDOFF_COPY);
+    logEscalated(reason, ticket.channel);
+    await emailReply(ticket, handoffCopy(ticket.channel));
     publishInboxUpdate(ticket.teamId, ticket.ticketId);
     return {
       outcome: "escalated",
-      answer: HANDOFF_COPY,
+      answer: handoffCopy(ticket.channel),
       sources: [],
     };
   };
@@ -471,6 +473,12 @@ export async function runInboxAi(input: {
   const team = await findTeamById(input.teamId);
   const teamSettings = await getTeamSettings(input.teamId);
   const history = historyFromMessages(messages, trigger.id);
+  if (
+    policy.escalateAfterBotTurns !== null &&
+    messages.filter((message) => message.author === "bot").length >=
+      policy.escalateAfterBotTurns
+  )
+    return escalateDeterministic("turn_cap");
   const estimated =
     estimateTokens(visitorText) +
     history.reduce((sum, turn) => sum + estimateTokens(turn.content), 0) +
@@ -495,6 +503,8 @@ export async function runInboxAi(input: {
       offerHuman: policy.escalateWhenUnsure,
       allowVisitorHandoff: policy.escalateOnVisitorRequest,
       escalateTopics: policy.escalateTopics,
+      contentScope: policy.contentScope,
+      style: CHANNEL_RULES[ticket.channel].style,
       context: ticket.context,
       timeoutMs:
         input.mode === "sync" ? CHAT_PROVIDER_TIMEOUT_MS : TICKET_PROVIDER_TIMEOUT_MS,
@@ -520,11 +530,11 @@ export async function runInboxAi(input: {
       return escalateDeterministic("app_error", retrieval);
     }
 
-    const stillValid = await canCommit(ticket, claim, trigger.id, policy);
+    const stillValid = await canCommit(ticket, claim, trigger.id);
     if (!stillValid.ok) {
       incrementCounter("inbox_ai_discarded_total", {
         reason: stillValid.reason,
-        channel: input.channel,
+        channel: ticket.channel,
       });
       if (runId)
         await markRun(runId, "skipped", {
@@ -553,22 +563,17 @@ export async function runInboxAi(input: {
     if (!ok) {
       incrementCounter("inbox_ai_discarded_total", {
         reason: "generation_mismatch",
-        channel: input.channel,
+        channel: ticket.channel,
       });
       if (runId) await markRun(runId, "skipped", { skipReason: "stale" });
       return { ...empty, skipReason: "stale" };
     }
     if (runId) await markRun(runId, "succeeded", { retrieval });
     incrementCounter("inbox_ai_generated_total", {
-      channel: input.channel,
+      channel: ticket.channel,
       outcome: "answered",
     });
-    await notifyIfTicketChannel(
-      ticket,
-      input.channel,
-      generated.result.answer,
-      sources,
-    );
+    await emailReply(ticket, generated.result.answer, sources);
     publishInboxUpdate(ticket.teamId, ticket.ticketId);
     return {
       outcome: "answered",
@@ -579,12 +584,12 @@ export async function runInboxAi(input: {
     const kind =
       error instanceof InboxAiProviderError ? error.kind : "provider_transient";
     incrementCounter("inbox_ai_failed_total", {
-      channel: input.channel,
+      channel: ticket.channel,
       reason: kind,
     });
     logger.warn(
       {
-        channel: input.channel,
+        channel: ticket.channel,
         reason: kind,
         error: error instanceof Error ? error.message : String(error),
       },
@@ -625,7 +630,6 @@ async function canCommit(
   ticket: TicketRow,
   claim: number,
   triggerId: string,
-  policy: InboxAiPolicy,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const fresh = await db.query.tickets.findFirst({
     where: eq(tickets.id, ticket.id),
@@ -638,7 +642,7 @@ async function canCommit(
     return { ok: false, reason: "agent_takeover" };
   }
   if (!inboxAiEnabled()) return { ok: false, reason: "global_disabled" };
-  const latestPolicy = await getInboxAiPolicy(ticket.teamId, policy.channel);
+  const latestPolicy = await getTeamChannel(ticket.teamId, ticket.channel);
   if (!latestPolicy.autoReply) return { ok: false, reason: "policy_disabled" };
   const aiConfig = await getResolvedAiConfig(ticket.teamId);
   const model = await getLanguageModel(aiConfig, "chatbot");

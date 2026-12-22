@@ -40,6 +40,9 @@ vi.mock("web-push", () => {
     constructor(
       message: string,
       public statusCode: number,
+      public headers: Record<string, string> = {},
+      public body = "",
+      public endpoint = "",
     ) {
       super(message);
     }
@@ -53,7 +56,15 @@ vi.mock("web-push", () => {
         options: unknown,
       ) => {
         const status = failures.get(subscription.endpoint);
-        if (status) throw new WebPushError("push failed", status);
+        if (status) {
+          throw new WebPushError(
+            "push failed",
+            status,
+            { "x-wns-error-description": "bad topic", date: "today" },
+            "why",
+            subscription.endpoint,
+          );
+        }
         sent.push({ endpoint: subscription.endpoint, payload, options });
         return { statusCode: 201 };
       },
@@ -72,6 +83,7 @@ import {
 } from "../db/schema";
 import { updateChatbotSettings } from "../chatbot/queries";
 import { addTicketMessage, textTicketMessage } from "../tickets/queries";
+import { logger } from "../services/log";
 import { processWebPush } from "./send";
 
 const db = testDb as unknown as TestDb;
@@ -233,6 +245,7 @@ describe("pushes for customer messages that need a person", () => {
         requesterEmail: "jane@example.com",
         requesterName: "Jane",
         source: "email",
+        channel: "email",
         accessTokenHash: "x",
         aiState,
       })
@@ -379,5 +392,24 @@ describe("pushes for customer messages that need a person", () => {
       processWebPush(team.id, { title: "t", body: "b", url: "/", tag: "x" }),
     ).rejects.toThrow(/Web push failed/);
     expect(await db.query.pushSubscriptions.findMany()).toHaveLength(1);
+  });
+
+  it("logs why a push service refused a push, without the device's address", async () => {
+    await subscribe(owner.id, "https://push.example.com/secret-device-id");
+    failures.set("https://push.example.com/secret-device-id", 400);
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+
+    await processWebPush(team.id, { title: "t", body: "b", url: "/", tag: "x" });
+
+    expect(warn).toHaveBeenCalledWith(
+      {
+        status: 400,
+        service: "push.example.com",
+        reason: "why",
+        headers: { "x-wns-error-description": "bad topic" },
+      },
+      "Web push rejected",
+    );
+    warn.mockRestore();
   });
 });
