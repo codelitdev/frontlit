@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/config";
 import { hasServerSession } from "@/lib/server-session";
-import { TEAM_ID_COOKIE } from "@/lib/tokens";
+import { TEAM_ID_COOKIE, TEAM_ID_HEADER } from "@/lib/tokens";
 
 async function forward(
   req: NextRequest,
@@ -29,14 +29,15 @@ async function forward(
   const isTeamCollectionRoute = path.length === 1 && path[0] === "teams";
   const teamId = isTeamCollectionRoute
     ? undefined
-    : req.cookies.get(TEAM_ID_COOKIE)?.value;
+    : // The tab knows which team it shows; the cookie may have moved on.
+      req.headers.get(TEAM_ID_HEADER) || req.cookies.get(TEAM_ID_COOKIE)?.value;
 
   const origin = req.headers.get("origin") ?? req.nextUrl.origin;
 
   const upstream = await fetch(targetUrl, {
     method,
     headers: {
-      ...(teamId ? { "X-Frontlit-Team-Id": teamId } : {}),
+      ...(teamId ? { [TEAM_ID_HEADER]: teamId } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
       Origin: origin,
       "X-Frontlit-Origin": origin,
