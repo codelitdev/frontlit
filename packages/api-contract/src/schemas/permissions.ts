@@ -41,6 +41,8 @@ export const TEAM_PERMISSIONS = [
   "domains:write",
   "ai:read",
   "ai:write",
+  "integrations:read",
+  "integrations:write",
   "settings:read",
   "settings:write",
 ] as const;
@@ -77,6 +79,7 @@ export const PERMISSION_IMPLICATIONS: Readonly<
   "helpdesk:write": ["helpdesk:read"],
   "domains:write": ["domains:read"],
   "ai:write": ["ai:read"],
+  "integrations:write": ["integrations:read"],
   "settings:write": ["settings:read"],
   "members:invite": ["members:read"],
   "members:manage": ["members:read"],
@@ -284,6 +287,7 @@ export const HIGH_IMPACT_PERMISSIONS = [
   "members:manage",
   "domains:write",
   "ai:write",
+  "integrations:write",
   "settings:write",
   "broadcasts:send",
 ] as const satisfies readonly TeamPermission[];
@@ -373,6 +377,11 @@ export const PERMISSION_GROUPS: ReadonlyArray<{
     permissions: ["domains:read", "domains:write"],
   },
   { id: "ai", label: "AI", permissions: ["ai:read", "ai:write"] },
+  {
+    id: "integrations",
+    label: "Integrations",
+    permissions: ["integrations:read", "integrations:write"],
+  },
   {
     id: "settings",
     label: "Settings",

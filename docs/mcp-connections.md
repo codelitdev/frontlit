@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: ready for implementation. Decisions are recorded in §14.
+Status: phase 1 is in progress; connecting servers is built (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -331,18 +331,22 @@ size of the tool definitions and results. The daily budget still applies.
   (`apps/api/src/utils/crypto.ts`), are never returned by the API and never
   logged.
 - **Token refresh** happens under a row lock. Two simultaneous refreshes
-  with rotating refresh tokens would otherwise break the connection.
+  with rotating refresh tokens would otherwise break the connection. We don't
+  leave it to the SDK, which treats a brief outage as "sign in again".
 - **OAuth callback.** `state` is single-use, expires in 10 minutes, and is
   tied to the team and account that started it. The SDK's issuer check
-  stays on.
+  stays on. The provider returns to a dashboard page, which finishes the
+  sign-in through the API, so the person's session proves who they are.
+- **Starting over is safe.** What a sign-in needs until it finishes is kept
+  apart from the working credentials, so an abandoned reconnect breaks nothing.
 - **Permissions.** New `integrations:read` and `integrations:write`.
   Attaching a tool to a channel needs `integrations:write` plus the channel's write
   permission (`chatbot:write` for Web, `helpdesk:write` for the rest).
   Approving a call needs `helpdesk:write`. The Integrations
   page is currently gated by `documentation:manage`, which should then
   apply to the GitHub row only.
-- **REST and MCP parity.** FrontLit's MCP server can list connections and
-  attached tools. Connecting, attaching and approving are `"unsupported"`
+- **REST and MCP parity.** FrontLit's MCP server will list connections and
+  attached tools once tools can be attached. Connecting, attaching and approving are `"unsupported"`
   there, like `ai.update`: otherwise an agent could approve its own action.
 - **Kill switch.** `MCP_CONNECTIONS_ENABLED=false` stops all outbound calls.
 
@@ -408,10 +412,11 @@ REST endpoints, in `packages/api-contract`:
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /mcp-connections` | List, with status and tools, never secrets |
-| `POST /mcp-connections` | Create from name and URL; returns the sign-in types found |
-| `PATCH`, `DELETE /mcp-connections/:id` | Rename, change credentials, delete |
+| `POST /mcp-connections/inspect` | Find out how a server wants to be signed in to |
+| `POST /mcp-connections` | Create from name, URL and sign-in |
+| `PATCH`, `DELETE /mcp-connections/:id` | Rename, replace the API key, mark changed tools reviewed, delete |
 | `POST /mcp-connections/:id/authorize` | Start OAuth; returns the URL to open |
-| `GET /mcp-connections/oauth/callback` | Finish OAuth, redirect to Settings |
+| `POST /mcp-connections/oauth/finish` | Finish OAuth, called by the dashboard page the provider returns to |
 | `POST /mcp-connections/:id/refresh-tools` | Fetch tools, flag changed ones |
 | `GET`, `PUT /channels/:connectionId/tools` | Tools attached to a channel connection |
 | `GET`, `PUT /mcp-connections/automations/:event` | Tools attached to an event |
@@ -475,6 +480,7 @@ Order relative to support-channels.md:
    *Done when:* a signed-in user in an in-app chat gets an answer from their
    own record. An anonymous visitor asking for the same record doesn't, and
    neither does anyone in a Discord thread.
+   Built as two pull requests: connecting a server (§4), then lookups (§5-7).
 2. **Actions.** Automatic and approved actions, at-most-once handling.
    *Done when:* the AI proposes an action, an agent approves it, the result
    is on the ticket, and killing the worker mid-run never repeats it.

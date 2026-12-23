@@ -9,6 +9,10 @@ import {
   type CodeSnippetInput,
   type CookieConsentRecord,
   type CookieConsentSettings,
+  type CreateMcpConnectionBody,
+  type McpConnection,
+  type McpServerSignIn,
+  type UpdateMcpConnectionBody,
   type UpdateCookieConsentSettings,
 } from "@frontlit/api-contract";
 import type { TextEditorContent } from "@frontlit/text-editor";
@@ -1384,6 +1388,51 @@ export function installDiscord() {
 
 export function connectDiscord(body: { code: string; state: string }) {
   return unwrap<ChannelConnection>(client.channels.connectDiscord({ body }));
+}
+
+// ---- MCP servers ------------------------------------------------------------
+
+export function listMcpConnections() {
+  return unwrap<{ items: McpConnection[] }>(client.mcpConnections.list());
+}
+
+/** How a server wants to be signed in to. */
+export function inspectMcpServer(url: string) {
+  return unwrap<McpServerSignIn>(client.mcpConnections.inspect({ body: { url } }));
+}
+
+export function createMcpConnection(body: CreateMcpConnectionBody) {
+  return unwrap<McpConnection>(client.mcpConnections.create({ body }));
+}
+
+export function updateMcpConnection(
+  connectionId: string,
+  body: UpdateMcpConnectionBody,
+) {
+  return unwrap<McpConnection>(
+    client.mcpConnections.update({ params: { connectionId }, body }),
+  );
+}
+
+export function removeMcpConnection(connectionId: string) {
+  return unwrap<void>(client.mcpConnections.remove({ params: { connectionId } }));
+}
+
+/** The server's page where a person signs in. */
+export function authorizeMcpConnection(connectionId: string) {
+  return unwrap<{ url: string }>(
+    client.mcpConnections.authorize({ params: { connectionId } }),
+  );
+}
+
+export function finishMcpSignIn(body: { code: string; state: string; iss?: string }) {
+  return unwrap<McpConnection>(client.mcpConnections.finishSignIn({ body }));
+}
+
+export function refreshMcpTools(connectionId: string) {
+  return unwrap<McpConnection>(
+    client.mcpConnections.refreshTools({ params: { connectionId } }),
+  );
 }
 
 // ---- Chatbot --------------------------------------------------------------

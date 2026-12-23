@@ -754,6 +754,61 @@ export const integrations = pgTable(
   ],
 );
 
+/** One tool of a connected MCP server, as the team last reviewed it. */
+export type McpToolRow = {
+  name: string;
+  title: string | null;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  /** The server's own claim that it changes nothing. */
+  readOnlyHint: boolean;
+  /** Of everything the model sees, to notice when the server changes it. */
+  hash: string;
+  /** It changed on the server and nobody has looked at it since. */
+  needsReview: boolean;
+};
+
+export const mcpAuthTypes = ["oauth", "header", "none"] as const;
+export const mcpConnectionStatuses = [
+  "pending",
+  "connected",
+  "needs_reconnect",
+] as const;
+
+/** An MCP server a team connected (docs/mcp-connections.md §11). */
+export const mcpConnections = pgTable(
+  "mcp_connections",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    connectionId: text("connection_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("mcp")),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    authType: text("auth_type", { enum: mcpAuthTypes }).notNull(),
+    /** Encrypted `McpAuth`: tokens, client credentials or the API key. */
+    encryptedAuth: text("encrypted_auth"),
+    status: text("status", { enum: mcpConnectionStatuses }).notNull(),
+    tools: jsonb("tools").$type<McpToolRow[]>().notNull().default(sql`'[]'::jsonb`),
+    lastError: text("last_error"),
+    /** Whose access the connection uses. */
+    connectedByAccountId: text("connected_by_account_id").references(
+      () => accounts.id,
+      { onDelete: "set null" },
+    ),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("mcp_connections_team_idx").on(table.teamId),
+    publicIdCheck("connection_id", "mcp"),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Team settings (branding + code snippets). One row per team, lazily
 // created on first read — mirrors chatbotSettings.

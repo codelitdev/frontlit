@@ -1899,8 +1899,11 @@ users may write from anywhere) but tags the ticket for review.
   knows — it is also the TLS issuance gate (§12.1), so unknown hosts can't
   mint certificates.
 - **SSRF**: the GitHub/SendLit clients only call pinned base URLs from
-  env; no user-supplied URL is ever fetched server-side (custom-domain
-  verification does DNS lookups, not HTTP fetches).
+  env, and custom-domain verification does DNS lookups, not HTTP fetches.
+  The one exception is the address of an MCP server a team connects. Every
+  request to it, its sign-in included, goes through `safeFetch`
+  (`apps/api/src/mcp-connections/safe-fetch.ts`), which reaches only public
+  addresses over HTTPS (mcp-connections.md §10).
 
 ### 13.5 Scale posture
 
