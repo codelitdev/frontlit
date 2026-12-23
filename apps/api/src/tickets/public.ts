@@ -1,7 +1,9 @@
 import { inArray } from "drizzle-orm";
 import { db } from "../db/client";
-import { channelConnections, type tickets } from "../db/schema";
+import { channelConnections, inboxAiRuns, type tickets } from "../db/schema";
 import { deliveriesOf } from "../channels/outbox";
+import { CHANNEL_RULES } from "../channels/rules";
+import { TICKET_PROVIDER_RETRIES } from "../inbox-ai/config";
 import { omitInternal, serializeDates } from "../utils/public";
 import { getTicketMessages } from "./queries";
 
@@ -23,18 +25,43 @@ export const INTERNAL_TICKET_COLUMNS = [
   "externalUrl",
 ] as const;
 
+/** Tickets whose newest question AI skipped, or failed for good. */
+async function unansweredByAi(rows: TicketRow[]) {
+  const triggers = rows.flatMap((row) => row.aiTriggerMessageId ?? []);
+  if (triggers.length === 0) return new Set<string>();
+  const runs = await db.query.inboxAiRuns.findMany({
+    columns: { ticketId: true, channel: true, status: true, attempts: true },
+    where: inArray(inboxAiRuns.triggerMessageId, triggers),
+  });
+  return new Set(
+    runs
+      .filter(
+        ({ channel, status, attempts }) =>
+          status === "skipped" ||
+          (status === "failed" &&
+            (CHANNEL_RULES[channel].aiReply !== "queued" ||
+              attempts > TICKET_PROVIDER_RETRIES)),
+      )
+      .map(({ ticketId }) => ticketId),
+  );
+}
+
 /** Tickets as teammates see them, over REST and MCP. */
 export async function toPublicTickets<T extends TicketRow>(rows: T[]) {
   const ids = [...new Set(rows.flatMap((row) => row.connectionId ?? []))];
-  const connections = ids.length
-    ? await db.query.channelConnections.findMany({
-        where: inArray(channelConnections.id, ids),
-      })
-    : [];
+  const [connections, unanswered] = await Promise.all([
+    ids.length
+      ? db.query.channelConnections.findMany({
+          where: inArray(channelConnections.id, ids),
+        })
+      : [],
+    unansweredByAi(rows),
+  ]);
   return rows.map((row) => {
     const connection = connections.find(({ id }) => id === row.connectionId);
     return {
       ...serializeDates(omitInternal(row, ...INTERNAL_TICKET_COLUMNS)),
+      aiUnanswered: unanswered.has(row.id),
       thread: connection
         ? {
             connectionId: connection.connectionId,

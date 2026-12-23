@@ -64,6 +64,15 @@ export function sourcesFromCitations(
   return toSources(picked);
 }
 
+/** "Setup guide", or with a section: "**Setup guide** – Install". Passages of
+ * one page can share a number, so any section counts. */
+function namesSource(text: string, title: string | null | undefined) {
+  const name = text.replace(/\*/g, "").trim().toLowerCase();
+  if (!name) return true;
+  if (!title || !name.startsWith(title.toLowerCase())) return false;
+  return /^\s*([-–—:|›>(]|$)/.test(name.slice(title.length));
+}
+
 /** Drops the source list some models add at the end ("[1] Setup guide"):
  * replies already show their sources. Kept when nothing else is cited. */
 function withoutSourceList(answer: string, chunks: SearchResult[]) {
@@ -71,8 +80,7 @@ function withoutSourceList(answer: string, chunks: SearchResult[]) {
   while (lines.length > 1) {
     const line = lines[lines.length - 1].trim();
     const entry = line.match(/^(?:[-*]\s+)?\[(\d+)\]:?\s*(.*)$/);
-    const isEntry =
-      entry && (!entry[2] || entry[2] === chunks[Number(entry[1]) - 1]?.title);
+    const isEntry = entry && namesSource(entry[2], chunks[Number(entry[1]) - 1]?.title);
     if (line && !isEntry && !/^\W*sources\W*$/i.test(line)) break;
     lines.pop();
   }

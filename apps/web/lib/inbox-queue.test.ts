@@ -29,6 +29,12 @@ describe("inbox queues", () => {
     expect(needsTeamReply(ticket({ aiState: "taken_over" }), web)).toBe(true);
   });
 
+  it("keeps a question AI didn't answer with the team once AI is on", () => {
+    const web = aiReplyChannels(channels(true, ["web"]));
+    expect(ticketQueue(ticket({ aiUnanswered: true }), web)).toBe("people");
+    expect(needsTeamReply(ticket({ aiUnanswered: true }), web)).toBe(true);
+  });
+
   it("tells the servers of a chat app apart", () => {
     const ai = aiReplyChannels({
       aiConfigured: true,

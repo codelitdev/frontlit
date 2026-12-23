@@ -99,6 +99,8 @@ export const ticketSchema = z.object({
   aiState: z
     .enum(["idle", "generating", "waiting", "escalated", "taken_over"])
     .optional(),
+  /** AI was off or failed for the newest question, so the team has to answer. */
+  aiUnanswered: z.boolean().optional(),
   lastMessageAt: z.string().nullable(),
   /** Plain text of the newest message, on list reads. */
   lastMessagePreview: z.string().nullable().optional(),

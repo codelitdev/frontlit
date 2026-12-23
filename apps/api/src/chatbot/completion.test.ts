@@ -60,6 +60,15 @@ describe("source lists written by the model", () => {
     );
     expect(clean("Open Settings [1].\n\n[1]")).toBe("Open Settings [1].");
   });
+  it("drops entries that also name a section", () => {
+    expect(
+      clean(
+        "Open Settings [1].\n\n[1] Setup guide – Install\n[1] **Setup guide:** Upgrade",
+      ),
+    ).toBe("Open Settings [1].");
+    const real = "Open Settings [1].\n[1] Setup guides also cover billing.";
+    expect(clean(real)).toBe(real);
+  });
   it("keeps it when it is the only citation, and keeps real text", () => {
     expect(clean("Open Settings.\n\n[1]")).toBe("Open Settings.\n\n[1]");
     expect(clean("Open Settings [1].\n[1] also covers billing.")).toBe(
