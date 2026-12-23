@@ -1621,7 +1621,7 @@ export interface TicketAiOptics {
 export interface TicketWithMessages extends Ticket {
   messages: TicketMessage[];
   ai?: TicketAiOptics;
-  /** What the AI looked up in connected systems. */
+  /** What the AI looked up or prepared in connected systems. */
   toolCalls?: TicketToolCall[];
 }
 
@@ -1664,10 +1664,14 @@ export function retryTicketMessage(ticketId: string, messageId: string) {
   );
 }
 
-/** Runs a lookup the AI suggested, for the team only. */
-export function runToolCall(ticketId: string, callId: string) {
+/** Runs a lookup or action the AI suggested. `args` replaces what it wrote. */
+export function runToolCall(
+  ticketId: string,
+  callId: string,
+  args?: Record<string, unknown>,
+) {
   return unwrap<TicketWithMessages>(
-    client.tickets.runToolCall({ params: { ticketId, callId } }),
+    client.tickets.runToolCall({ params: { ticketId, callId }, body: { args } }),
   );
 }
 

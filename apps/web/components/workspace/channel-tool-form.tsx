@@ -7,16 +7,17 @@ import type {
   McpConnection,
   McpDataScope,
   McpPlaceholder,
+  McpToolEffect,
   SaveChannelToolBody,
 } from "@frontlit/api-contract";
 import { saveChannelTool, testChannelTool } from "@/lib/api";
 import {
   PLACEHOLDERS,
   PLACEHOLDER_LABELS,
+  argsOf,
   draftOf,
   inputsOf,
   newDrafts,
-  parseValue,
   toolFields,
   usedPlaceholders,
   type InputDraft,
@@ -44,7 +45,7 @@ const SCOPES: { value: McpDataScope; label: string; help: string }[] = [
   {
     value: "public",
     label: "Information anyone may see",
-    help: "Such as opening hours or service status. AI runs it for everyone, and may share anything it returns.",
+    help: "Such as opening hours or service status. AI runs it for everyone and may share anything it returns, so check that it can't return private records or files.",
   },
   {
     value: "requester",
@@ -58,10 +59,26 @@ const SCOPES: { value: McpDataScope; label: string; help: string }[] = [
   },
 ];
 
+const COPY = {
+  lookup: {
+    noun: "lookup",
+    whenPlaceholder: "When someone asks which products or brochures we have",
+    whenHelp:
+      "Say which questions it answers, in the words your customers use. Without this, AI has only the tool's own description to go by.",
+  },
+  action: {
+    noun: "action",
+    whenPlaceholder: "When someone reports a bug that the docs don't explain",
+    whenHelp:
+      "Say what a customer asks for or describes when this is the right step. Without this, AI has only the tool's own description to go by.",
+  },
+} satisfies Record<McpToolEffect, object>;
+
 const message = (error: unknown) =>
   error instanceof Error ? error.message : "That didn't work. Try again.";
 
 export function ChannelToolForm({
+  effect,
   channelConnectionId,
   connections,
   initial,
@@ -69,6 +86,7 @@ export function ChannelToolForm({
   onSaved,
   onCancel,
 }: {
+  effect: McpToolEffect;
   channelConnectionId: string;
   /** The servers that can be used now. */
   connections: McpConnection[];
@@ -80,9 +98,9 @@ export function ChannelToolForm({
 }) {
   const [mcpConnectionId, setMcpConnectionId] = useState(initial?.mcpConnectionId);
   const [toolName, setToolName] = useState(initial?.toolName);
-  const [dataScope, setDataScope] = useState<McpDataScope>(
-    initial?.dataScope ?? "internal",
-  );
+  const copy = COPY[effect];
+  const isLookup = effect === "lookup";
+  const [dataScope, setDataScope] = useState(initial?.dataScope);
   const [whenToUse, setWhenToUse] = useState(initial?.whenToUse ?? "");
   const [onlyLooksUp, setOnlyLooksUp] = useState(Boolean(initial));
   const tool = connections
@@ -113,14 +131,16 @@ export function ChannelToolForm({
   /** Throws a message for the person when something is missing. */
   function settings(): SaveChannelToolBody {
     if (!mcpConnectionId || !toolName) throw new Error("Choose a tool.");
-    if (!onlyLooksUp) throw new Error("Confirm that this tool only looks things up.");
+    if (isLookup && !dataScope) throw new Error("Choose what the tool returns.");
+    if (isLookup && !onlyLooksUp)
+      throw new Error("Confirm that this tool only looks things up.");
     return {
       mcpConnectionId,
       toolName,
-      dataScope,
+      effect,
+      dataScope: dataScope ?? "internal",
       inputs: inputsOf(fields, drafts),
       whenToUse,
-      onlyLooksUp: true,
     };
   }
 
@@ -140,7 +160,7 @@ export function ChannelToolForm({
   return (
     <form
       className="space-y-6"
-      aria-label={initial ? "Change lookup" : "New lookup"}
+      aria-label={`${initial ? "Change" : "New"} ${copy.noun}`}
       onSubmit={(event) => {
         event.preventDefault();
         void save();
@@ -166,6 +186,7 @@ export function ChannelToolForm({
                 setMcpConnectionId(connectionId);
                 setToolName(name);
                 setDrafts(next ? newDrafts(toolFields(next)) : {});
+                setDataScope(undefined);
                 setWhenToUse("");
                 setOnlyLooksUp(false);
                 setError(null);
@@ -209,49 +230,50 @@ export function ChannelToolForm({
               rows={2}
               maxLength={500}
               value={whenToUse}
-              placeholder="When someone asks which products or brochures we have"
+              placeholder={copy.whenPlaceholder}
               aria-describedby="lookup-when-help"
               onChange={(event) => setWhenToUse(event.target.value)}
             />
             <p id="lookup-when-help" className="text-xs text-muted-foreground">
-              Say which questions it answers, in the words your customers use. Without
-              this, AI has only the tool&apos;s own description to go by.
+              {copy.whenHelp}
             </p>
           </div>
 
-          <div className="space-y-2.5">
-            <p id="lookup-scope" className="text-sm font-medium">
-              What does it return?
-            </p>
-            <RadioGroup
-              aria-labelledby="lookup-scope"
-              value={dataScope}
-              onValueChange={(value) => {
-                setDataScope(value as McpDataScope);
-                setError(null);
-              }}
-            >
-              {SCOPES.map(({ value, label, help }) => (
-                <div key={value} className="flex items-start gap-2">
-                  <RadioGroupItem
-                    id={`lookup-scope-${value}`}
-                    value={value}
-                    aria-describedby={`lookup-scope-${value}-help`}
-                    className="mt-0.5"
-                  />
-                  <div>
-                    <Label htmlFor={`lookup-scope-${value}`}>{label}</Label>
-                    <p
-                      id={`lookup-scope-${value}-help`}
-                      className="mt-1 text-xs text-muted-foreground"
-                    >
-                      {help}
-                    </p>
+          {isLookup && (
+            <div className="space-y-2.5">
+              <p id="lookup-scope" className="text-sm font-medium">
+                What does it return?
+              </p>
+              <RadioGroup
+                aria-labelledby="lookup-scope"
+                value={dataScope ?? ""}
+                onValueChange={(value) => {
+                  setDataScope(value as McpDataScope);
+                  setError(null);
+                }}
+              >
+                {SCOPES.map(({ value, label, help }) => (
+                  <div key={value} className="flex items-start gap-2">
+                    <RadioGroupItem
+                      id={`lookup-scope-${value}`}
+                      value={value}
+                      aria-describedby={`lookup-scope-${value}-help`}
+                      className="mt-0.5"
+                    />
+                    <div>
+                      <Label htmlFor={`lookup-scope-${value}`}>{label}</Label>
+                      <p
+                        id={`lookup-scope-${value}-help`}
+                        className="mt-1 text-xs text-muted-foreground"
+                      >
+                        {help}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))}
-            </RadioGroup>
-          </div>
+                ))}
+              </RadioGroup>
+            </div>
+          )}
 
           {fields.length > 0 && (
             <fieldset className="space-y-4">
@@ -275,31 +297,42 @@ export function ChannelToolForm({
             </fieldset>
           )}
 
-          <div className="space-y-2.5">
-            <Label className="flex items-start gap-2 font-normal">
-              <Checkbox
-                checked={onlyLooksUp}
-                onCheckedChange={(next) => setOnlyLooksUp(next === true)}
-              />
-              This tool only looks things up. It doesn&apos;t change anything.
-            </Label>
-            {!tool.readOnlyHint && (
-              <Banner variant="warning">
-                The server doesn&apos;t say that this tool is read-only. Check its
-                description first: AI may run it many times.
-              </Banner>
-            )}
-          </div>
+          {isLookup ? (
+            <>
+              <div className="space-y-2.5">
+                <Label className="flex items-start gap-2 font-normal">
+                  <Checkbox
+                    checked={onlyLooksUp}
+                    onCheckedChange={(next) => setOnlyLooksUp(next === true)}
+                  />
+                  This tool only looks things up. It doesn&apos;t change anything.
+                </Label>
+                {!tool.readOnlyHint && (
+                  <Banner variant="warning">
+                    The server doesn&apos;t say that this tool is read-only. Check its
+                    description first: AI may run it many times.
+                  </Banner>
+                )}
+              </div>
 
-          <TestPanel
-            key={tool.hash}
-            fields={fields}
-            drafts={drafts}
-            disabled={!onlyLooksUp}
-            run={(args, sample) =>
-              testChannelTool(channelConnectionId, { ...settings(), args, sample })
-            }
-          />
+              <TestPanel
+                key={tool.hash}
+                fields={fields}
+                drafts={drafts}
+                disabled={!onlyLooksUp}
+                run={(args, sample) =>
+                  testChannelTool(channelConnectionId, { ...settings(), args, sample })
+                }
+              />
+            </>
+          ) : (
+            <p className="text-sm">
+              Nothing happens until a teammate approves it. They see the inputs in the
+              inbox and can change what AI wrote.
+              {tool.readOnlyHint &&
+                " The server says that this tool only looks things up, so it may work better as a lookup."}
+            </p>
+          )}
         </>
       )}
 
@@ -309,8 +342,8 @@ export function ChannelToolForm({
         </p>
       )}
       <div className="flex gap-2.5">
-        <Button type="submit" disabled={saving || !tool || !onlyLooksUp}>
-          {saving ? "Saving…" : "Save lookup"}
+        <Button type="submit" disabled={saving || !tool || (isLookup && !onlyLooksUp)}>
+          {saving ? "Saving…" : `Save ${copy.noun}`}
         </Button>
         <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>
           Cancel
@@ -419,12 +452,7 @@ function TestPanel({
     setResult(null);
     setTesting(true);
     try {
-      const args = Object.fromEntries(
-        byAi.flatMap((field) => {
-          const text = values[field.name] ?? "";
-          return text || field.required ? [[field.name, parseValue(field, text)]] : [];
-        }),
-      );
+      const args = argsOf(byAi, values);
       const sample = Object.fromEntries(
         placeholders.map((name) => [name, values[name] ?? ""]),
       );

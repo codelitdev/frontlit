@@ -56,7 +56,7 @@ const replyWithoutSources = tool({
 });
 
 /** Ends the turn: a teammate takes over and the visitor gets a fixed message. */
-type HandOffReason = Exclude<InboxAiHandoff["reason"], "lookup">;
+type HandOffReason = Exclude<InboxAiHandoff["reason"], "lookup" | "action">;
 
 function handOffTool(reasons: HandOffReason[]) {
   return tool({
@@ -75,8 +75,8 @@ function isSourceFree(message: string) {
 
 export type InboxAiHandoff = {
   /** `lookup`: the answer needs a lookup that a teammate has to run, or one
-   * that failed. */
-  reason: "visitor_request" | "topic" | "lookup";
+   * that failed. `action`: a teammate has to approve what the AI prepared. */
+  reason: "visitor_request" | "topic" | "lookup" | "action";
 };
 
 /** A call to a connected system. Without an outcome, a teammate decides. */
@@ -227,6 +227,21 @@ function buildInboxInstructions(input: {
 }
 
 function toolInstructions(tools: AttachedTool[]) {
+  const lookups = tools.filter(({ record }) => record.effect === "lookup");
+  const actions = tools.filter(({ record }) => record.effect === "action");
+  return [
+    ...lookupInstructions(lookups),
+    ...actionInstructions(actions),
+    ...(tools.length
+      ? [
+          "- If one of these needs something the visitor hasn't said, ask for it first. Never guess an input.",
+          "- Never mention tools, lookups or the names of these systems.",
+        ]
+      : []),
+  ];
+}
+
+function lookupInstructions(tools: AttachedTool[]) {
   if (!tools.length) return [];
   const names = (automatic: boolean) =>
     tools
@@ -253,9 +268,22 @@ function toolInstructions(tools: AttachedTool[]) {
         ({ name, whenToUse }) =>
           `- The business says when to use ${name}: ${JSON.stringify(whenToUse)}. When a question fits that and the published content doesn't answer it, use ${name} before you say that you found nothing or ask what the visitor means.`,
       ),
-    "- If a lookup needs something the visitor hasn't said, ask for it first. Never guess an input.",
     "- A lookup already uses the visitor's own details where it needs them. You can't look up anyone else.",
-    "- Never mention tools, lookups or the names of these systems.",
+  ];
+}
+
+function actionInstructions(tools: AttachedTool[]) {
+  if (!tools.length) return [];
+  return [
+    `- Actions you can prepare: ${tools.map(({ name }) => name).join(", ")}. Calling one doesn't do anything yet: it hands the conversation to a teammate, who checks the inputs you wrote and decides.`,
+    "- Prepare an action only when the visitor asks for what it does, or describes a situation the business names below. A question about how something works is not a request: answer it from the published content.",
+    ...tools
+      .filter((tool) => tool.whenToUse)
+      .map(
+        ({ name, whenToUse }) =>
+          `- The business says when to prepare ${name}: ${JSON.stringify(whenToUse)}.`,
+      ),
+    "- Write the inputs for the teammate: complete, and only with what the visitor said. Never say that an action was done or will be done.",
   ];
 }
 
@@ -472,7 +500,11 @@ export async function generateInboxAnswer(input: {
       handoff: (reason
         ? { reason }
         : forTeammate.length
-          ? { reason: "lookup" }
+          ? {
+              reason: forTeammate.some(({ tool }) => tool.record.effect === "action")
+                ? "action"
+                : "lookup",
+            }
           : null) as InboxAiHandoff | null,
       forTeammate,
       cited,

@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: phase 1 is built (§13). Decisions are recorded in §14.
+Status: phase 1 and approved actions (phase 2, first half) are built (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -161,7 +161,10 @@ answering from docs. The connection's row shows the last error.
 A **Tools** section on each channel's page under **Settings → Channels**. Each
 tool has:
 
-**Mode** (for actions, in phase 2). A lookup has no mode: whose data it returns
+**Kind**: a lookup or an action, chosen by the person who attaches it. Lookups and
+actions are separate lists on the page.
+
+**Mode** (for actions; until the second half of phase 2, always Ask a teammate). A lookup has no mode: whose data it returns
 already decides whether the AI or a teammate runs it (§6).
 
 | Mode | Behaviour |
@@ -172,8 +175,8 @@ already decides whether the AI or a teammate runs it (§6).
 
 A tool's own `readOnlyHint` is only a claim by its server, so it can
 preselect a suggestion but never turn a tool on. The person attaching the
-tool confirms that it only looks things up. Until phase 2, tools that make
-changes can't be attached.
+tool confirms that a lookup only looks things up. An action has no **Test**
+button, because it would really happen.
 
 **When to use it** (optional): the team's own words, added to the AI's
 instructions. Tools describe themselves without knowing the business, so a
@@ -297,13 +300,15 @@ normal notification. The card on the ticket shows the inputs, editable,
 with **Approve** and **Dismiss**. The result appears on the card, and the
 agent replies to the customer. The AI doesn't resume by itself.
 
-Lookups built in phase 1 don't need the rest: running one twice does no harm, and
-their inputs can't be edited yet. Approving an action moves the row from
+Running a waiting lookup works the same way. Approving moves the row from
 `waiting` to `running` in one
-conditional update, so two agents clicking at once run it once. It works
+conditional update, so two agents clicking at once run it once. A row still
+`running` after a minute lost its process and is shown as `unknown`. It works
 after a teammate has taken over, and is refused if the ticket is closed or
-the tool has since been detached or paused. Edited inputs are validated
-against the schema again; mapped and fixed inputs can't be edited.
+the tool has since been detached or paused. Mapped and fixed inputs can't be
+edited. We check that required inputs are there; the server checks the rest,
+and a refusal can be corrected and tried again. A call run by a teammate may
+take 30 s instead of 8 s, since a timeout leaves an action `unknown`.
 
 We don't use the AI SDK's `toolApproval` for this: it expects the
 conversation to be resumed with the approval, while ours may come hours
@@ -379,12 +384,15 @@ channelTools     // channelConnectionId, mcpConnectionId, toolName (unique)
                  // inputs: jsonb { [name]: { by: "ai" } |
                  //                         { by: "team", value: any JSON } }
                  //   a text in value that is one placeholder is replaced
-                 // phase 2 adds: effect, mode
+                 // effect: lookup | action
+                 // automatic actions add: mode
 
 mcpToolCalls     // ticketId, channelToolId?, server and tool names
                  // args, result (truncated), error, decidedByAccountId
-                 // status: waiting | succeeded | failed | dismissed
-                 // phase 2 adds: triggerMessageId, running, unknown
+                 // effect
+                 // status: waiting | running | succeeded | failed | unknown |
+                 //         dismissed
+                 // automatic actions add: triggerMessageId
                  // phase 3 adds: eventKey, and calls without a ticket
 
 tickets          // requesterVerified
@@ -487,6 +495,7 @@ Order relative to support-channels.md:
 2. **Actions.** Automatic and approved actions, at-most-once handling.
    *Done when:* the AI proposes an action, an agent approves it, the result
    is on the ticket, and killing the worker mid-run never repeats it.
+   Built as two pull requests: approved actions, then automatic ones.
 3. **Automations.** All four events.
    *Done when:* each event runs its tool once, including when the other
    system was down at first.

@@ -97,6 +97,15 @@ export function schemaForAi(
   };
 }
 
+/** A required input that has no value. The server checks everything else. */
+export function missingInput(
+  inputSchema: Record<string, unknown>,
+  args: Record<string, unknown>,
+): string | undefined {
+  const { required = [] } = inputSchema as ObjectSchema;
+  return required.find((name) => args[name] === undefined || args[name] === null);
+}
+
 class MissingFactError extends Error {}
 
 function fill(value: unknown, facts: ToolFacts): unknown {

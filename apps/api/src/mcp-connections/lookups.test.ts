@@ -63,7 +63,7 @@ const save = async (body: Partial<SaveChannelToolBody>) =>
     dataScope: "requester",
     inputs: { email: from("requester.email") },
     whenToUse: "",
-    onlyLooksUp: true,
+    effect: "lookup",
     ...body,
   });
 const saveOrders = (dataScope: SaveChannelToolBody["dataScope"]) =>
@@ -342,6 +342,170 @@ describe("other lookups", () => {
   });
 });
 
+describe("actions", () => {
+  const saveIssues = (body: Partial<SaveChannelToolBody> = {}) =>
+    save({
+      toolName: "create_issue",
+      effect: "action",
+      dataScope: "public",
+      inputs: { title: ai, urgent: ai, reporter: from("requester.email") },
+      ...body,
+    });
+  async function askForIssue(details = {}) {
+    modelThat({
+      tool: "acme__create_issue",
+      input: { title: "Export fails", reporter: "someone@else.com" },
+    });
+    return ask({ message: "Export fails, please report it", ...details });
+  }
+  beforeEach(() => {
+    server.issues.length = 0;
+  });
+
+  it("waits for a teammate, even for a verified customer", async () => {
+    await saveIssues();
+    const { ticket, result, calls } = await askForIssue({ requesterVerified: true });
+    expect(result.outcome).toBe("escalated");
+    // The visitor isn't told that it happened.
+    expect(result.answer).toContain("will review it");
+    expect(server.issues).toEqual([]);
+    const row = await db.query.tickets.findFirst({ where: eq(tickets.id, ticket.id) });
+    expect(row?.aiStopReason).toBe("action");
+    const [call] = await calls();
+    expect(call).toMatchObject({
+      effect: "action",
+      status: "waiting",
+      args: { title: "Export fails", reporter: "jane@example.com" },
+      decidedBy: null,
+    });
+    expect(Object.keys((call.editable as any).properties)).toEqual(["title", "urgent"]);
+
+    await runToolCall(ticket, call.callId, accountId);
+    expect(server.issues).toEqual(["Export fails"]);
+    expect(await calls()).toMatchObject([
+      {
+        status: "succeeded",
+        result: "Opened: Export fails",
+        editable: null,
+        decidedBy: expect.stringContaining("@"),
+      },
+    ]);
+  });
+
+  it("sends what the teammate changed, but not to the team's inputs", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    const [{ callId }] = await calls();
+    await expect(
+      runToolCall(ticket, callId, accountId, { urgent: true }),
+    ).rejects.toMatchObject({ code: "missing_input" });
+    await runToolCall(ticket, callId, accountId, {
+      title: "CSV export fails",
+      reporter: "someone@else.com",
+      other: "x",
+    });
+    expect(await calls()).toMatchObject([
+      {
+        status: "succeeded",
+        args: { title: "CSV export fails", reporter: "jane@example.com" },
+      },
+    ]);
+    expect((await calls())[0].args).not.toHaveProperty("other");
+  });
+
+  it("runs once when two teammates approve it together", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    const [{ callId }] = await calls();
+    const results = await Promise.allSettled([
+      runToolCall(ticket, callId, accountId),
+      runToolCall(ticket, callId, accountId),
+    ]);
+    expect(results.map(({ status }) => status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+    expect(server.issues).toHaveLength(1);
+    await expect(runToolCall(ticket, callId, accountId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("says when it can't know whether it worked", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    const [{ callId }] = await calls();
+    server.controls["drop-answers"]();
+    await runToolCall(ticket, callId, accountId);
+    expect(server.issues).toHaveLength(1);
+    expect(await calls()).toMatchObject([{ status: "unknown" }]);
+    await expect(dismissToolCall(ticket, callId, accountId)).rejects.toMatchObject({
+      code: "not_found",
+    });
+    // A retry that fails says nothing about the first attempt.
+    await db.update(mcpConnections).set({ url: "http://localhost:1/mcp" });
+    await runToolCall(ticket, callId, accountId);
+    expect(await calls()).toMatchObject([{ status: "unknown" }]);
+  });
+
+  it("has only failed when the server was never reached", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    await db.update(mcpConnections).set({ url: "http://localhost:1/mcp" });
+    await runToolCall(ticket, (await calls())[0].callId, accountId);
+    expect(await calls()).toMatchObject([{ status: "failed" }]);
+  });
+
+  it("isn't stuck when the process died halfway", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    const [{ callId }] = await calls();
+    const running = (updatedAt: Date) =>
+      db.update(mcpToolCalls).set({ status: "running", updatedAt });
+    await running(new Date());
+    expect(await calls()).toMatchObject([{ status: "running" }]);
+    await expect(runToolCall(ticket, callId, accountId)).rejects.toThrow();
+    await running(new Date(Date.now() - 2 * 60_000));
+    expect(await calls()).toMatchObject([{ status: "unknown" }]);
+    await runToolCall(ticket, callId, accountId);
+    expect(await calls()).toMatchObject([{ status: "succeeded" }]);
+  });
+
+  it("can't be tried out, or run on a closed conversation", async () => {
+    await saveIssues();
+    const { ticket, calls } = await askForIssue();
+    const [{ callId }] = await calls();
+    await expect(
+      runToolCall({ ...ticket, status: "closed" }, callId, accountId),
+    ).rejects.toMatchObject({ code: "closed" });
+    await expect(
+      testChannelTool(await web(), {
+        mcpConnectionId,
+        toolName: "create_issue",
+        effect: "action",
+        dataScope: "internal",
+        inputs: { title: ai },
+        whenToUse: "",
+        args: { title: "x" },
+        sample: {},
+      }),
+    ).rejects.toMatchObject({ code: "changes_something" });
+    expect(server.issues).toEqual([]);
+  });
+
+  it("explains actions to the AI, and only when there are any", async () => {
+    await saveOrders("public");
+    const without = modelThat("NO_ANSWER");
+    await ask();
+    expect(without.prompt()).not.toContain("Actions you can prepare");
+    await saveIssues({ whenToUse: "Someone reports a bug" });
+    const model = modelThat("NO_ANSWER");
+    await ask();
+    expect(model.prompt()).toContain("Actions you can prepare: acme__create_issue");
+    expect(model.prompt()).toContain("Someone reports a bug");
+  });
+});
+
 describe("setting up a tool", () => {
   it.each([
     ["an unknown input", { order_number: ai, other: ai }, /no input "other"/],
@@ -378,7 +542,7 @@ describe("setting up a tool", () => {
       dataScope: "requester" as const,
       inputs: { email: from("requester.email") },
       whenToUse: "",
-      onlyLooksUp: true as const,
+      effect: "lookup" as const,
       args: {},
     };
     expect(

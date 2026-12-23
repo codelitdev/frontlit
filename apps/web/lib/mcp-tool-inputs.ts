@@ -28,11 +28,16 @@ export type ToolField = {
   /** Its fixed value is plain text. Anything else is written as JSON. */
   isText: boolean;
   isLong: boolean;
+  /** The only values it takes, as text. */
+  options: string[] | null;
 };
 
-export function toolFields(tool: McpTool): ToolField[] {
+export function toolFields(tool: Pick<McpTool, "inputSchema">): ToolField[] {
   const { properties = {}, required = [] } = tool.inputSchema as {
-    properties?: Record<string, { type?: unknown; description?: unknown }>;
+    properties?: Record<
+      string,
+      { type?: unknown; description?: unknown; enum?: unknown }
+    >;
     required?: string[];
   };
   return Object.entries(properties).map(([name, schema]) => {
@@ -43,6 +48,12 @@ export function toolFields(tool: McpTool): ToolField[] {
       required: required.includes(name),
       isText: type === "string",
       isLong: !["string", "number", "integer", "boolean"].includes(String(type)),
+      options:
+        type === "boolean"
+          ? ["true", "false"]
+          : type === "string" && Array.isArray(schema.enum)
+            ? schema.enum.map(String)
+            : null,
     };
   });
 }
@@ -104,6 +115,36 @@ export function inputsOf(
     else inputs[field.name] = { by: "team", value: `{{${source}}}` };
   }
   return inputs;
+}
+
+/** What a teammate can change in a suggested call, as text to edit. */
+export function textsOf(
+  fields: ToolField[],
+  args: Record<string, unknown>,
+): Record<string, string> {
+  return Object.fromEntries(
+    fields.map(({ name, isText }) => {
+      const value = args[name];
+      if (value === undefined) return [name, ""];
+      return [
+        name,
+        isText && typeof value === "string" ? value : JSON.stringify(value, null, 2),
+      ];
+    }),
+  );
+}
+
+/** Reads what someone typed for each input. Empty optional ones stay out. */
+export function argsOf(
+  fields: ToolField[],
+  texts: Record<string, string>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    fields.flatMap((field) => {
+      const text = texts[field.name] ?? "";
+      return text || field.required ? [[field.name, parseValue(field, text)]] : [];
+    }),
+  );
 }
 
 /** The conversation details that the inputs use, also inside fixed JSON. */

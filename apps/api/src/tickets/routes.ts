@@ -41,6 +41,7 @@ import {
   ticketToolCalls,
 } from "../mcp-connections/calls";
 import { McpConnectionError } from "../mcp-connections/connections";
+import { publishInboxUpdate } from "./live";
 
 const router = Router();
 router.use("/tickets", requireAuth, requireTeam);
@@ -69,16 +70,18 @@ async function toTicketWithMessages(ticket: any) {
   } as any;
 }
 
-/** Decides about a lookup that waits for a teammate. */
+/** Decides about a lookup or action that waits for a teammate. */
 async function decideToolCall(
   req: any,
   { ticketId, callId }: { ticketId: string; callId: string },
   decide: typeof runToolCall,
+  args?: Record<string, unknown>,
 ) {
   const ticket = await getTicketByTicketId(req.teamId, ticketId);
   if (!ticket) return { status: 404, body: { error: "Not found" } } as const;
   try {
-    await decide(ticket, callId, req.accountId);
+    await decide(ticket, callId, req.accountId, args);
+    publishInboxUpdate(ticket.teamId, ticket.ticketId);
     return { status: 200, body: await toTicketWithMessages(ticket) } as const;
   } catch (error) {
     if (!(error instanceof McpConnectionError)) throw error;
@@ -259,7 +262,8 @@ const impl = s.router(
           throw error;
         }
       },
-      runToolCall: ({ params, req }) => decideToolCall(req, params, runToolCall),
+      runToolCall: ({ params, body, req }) =>
+        decideToolCall(req, params, runToolCall, body.args),
       dismissToolCall: ({ params, req }) =>
         decideToolCall(req, params, dismissToolCall) as any,
       presignAttachment: async ({ params, req }) => {

@@ -777,10 +777,13 @@ export const mcpConnectionStatuses = [
 ] as const;
 
 export const mcpDataScopes = ["public", "requester", "internal"] as const;
+export const mcpToolEffects = ["lookup", "action"] as const;
 export const mcpToolCallStatuses = [
   "waiting",
+  "running",
   "succeeded",
   "failed",
+  "unknown",
   "dismissed",
 ] as const;
 
@@ -1173,6 +1176,8 @@ export const ticketAiStopReasons = [
   "app_error",
   /** The answer needs a lookup that a teammate has to run, or that failed. */
   "lookup",
+  /** The AI prepared an action that a teammate has to approve. */
+  "action",
 ] as const;
 export type TicketAiStopReason = (typeof ticketAiStopReasons)[number];
 
@@ -1470,6 +1475,7 @@ export const channelTools = pgTable(
       .notNull()
       .references(() => mcpConnections.id, { onDelete: "cascade" }),
     toolName: text("tool_name").notNull(),
+    effect: text("effect", { enum: mcpToolEffects }).notNull().default("lookup"),
     dataScope: text("data_scope", { enum: mcpDataScopes }).notNull(),
     inputs: jsonb("inputs").$type<Record<string, McpToolInput>>().notNull(),
     /** What the team tells the AI about when to use it. */
@@ -1505,6 +1511,7 @@ export const mcpToolCalls = pgTable(
     }),
     server: text("server").notNull(),
     tool: text("tool").notNull(),
+    effect: text("effect", { enum: mcpToolEffects }).notNull().default("lookup"),
     status: text("status", { enum: mcpToolCallStatuses }).notNull(),
     args: jsonb("args").$type<Record<string, unknown>>().notNull(),
     result: text("result"),

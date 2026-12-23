@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import {
   McpServer,
@@ -36,6 +36,9 @@ export async function startMcpTestServer(port = 0) {
   let changedTools = false;
   let tokenOutage = false;
   let broken = false;
+  let dropsAnswers = false;
+  const issues: string[] = [];
+  const sockets = new Set<Socket>();
   let refreshes = 0;
   const clients = new Map<string, { secret?: string; redirects: string[] | null }>([
     ["manual-client", { secret: "manual-secret", redirects: null }],
@@ -50,7 +53,9 @@ export async function startMcpTestServer(port = 0) {
     "restore-tools": () => (changedTools = false),
     /** `get_plan` stops working. */
     break: () => (broken = true),
-    fix: () => (broken = false),
+    fix: () => (broken = dropsAnswers = false),
+    /** `create_issue` works, but the connection breaks before it answers. */
+    "drop-answers": () => (dropsAnswers = true),
     /** Access tokens stop working. Refresh tokens still do. */
     expire: () => accessTokens.clear(),
     /** Someone removed FrontLit's access. */
@@ -102,9 +107,21 @@ export async function startMcpTestServer(port = 0) {
       "create_issue",
       {
         description: "Opens an issue for the team.",
-        inputSchema: texts("title"),
+        inputSchema: fromJsonSchema<{ title: string; reporter?: string }>({
+          type: "object",
+          properties: {
+            title: { type: "string" },
+            reporter: { type: "string" },
+            urgent: { type: "boolean" },
+          },
+          required: ["title"],
+        }),
       },
-      async ({ title }) => ({ content: [{ type: "text", text: `Opened: ${title}` }] }),
+      async ({ title }) => {
+        issues.push(title);
+        if (dropsAnswers) for (const socket of sockets) socket.destroy();
+        return { content: [{ type: "text", text: `Opened: ${title}` }] };
+      },
     );
     return server;
   }
@@ -114,6 +131,11 @@ export async function startMcpTestServer(port = 0) {
   // FrontLit gives Express requests an `auth` of its own type.
   const mcp = (req: IncomingMessage, res: ServerResponse) => void handler(req, res);
 
+  app.use((req, _res, next) => {
+    sockets.add(req.socket);
+    req.socket.once("close", () => sockets.delete(req.socket));
+    next();
+  });
   app.all("/open/mcp", (req, res) => mcp(req, res));
   app.all("/key/mcp", (req, res) => {
     if (req.headers["x-api-key"] !== "test-key") return void res.sendStatus(401);
@@ -216,16 +238,18 @@ export async function startMcpTestServer(port = 0) {
     res.sendStatus(control ? 204 : 404);
   });
 
-  const server = app.listen(port);
-  await new Promise((resolve) => server.once("listening", resolve));
+  const listener = app.listen(port);
+  await new Promise((resolve) => listener.once("listening", resolve));
   base =
     process.env.PUBLIC_URL ??
-    `http://localhost:${(server.address() as AddressInfo).port}`;
+    `http://localhost:${(listener.address() as AddressInfo).port}`;
   return {
     base,
     controls,
     refreshes: () => refreshes,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    /** The titles `create_issue` was called with. */
+    issues,
+    close: () => new Promise((resolve) => listener.close(resolve)),
   };
 }
 

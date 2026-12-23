@@ -17,7 +17,10 @@ export type McpServer = Pick<McpConnectionRow, "url"> & { id?: string };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_TOOLS = 200;
+/** While the AI waits for it. */
 const TOOL_TIMEOUT_MS = 8_000;
+/** While a teammate does. */
+export const TEAMMATE_TOOL_TIMEOUT_MS = 30_000;
 const MAX_RESULT_CHARS = 8_000;
 
 /** The server no longer accepts the stored credentials. */
@@ -130,20 +133,32 @@ export class ToolTimeoutError extends Error {
   }
 }
 
-/** Runs a tool and returns its text. */
+/** Runs a tool and returns its text. Calls `onSend` when the request goes out:
+ * from then on, the tool may have run even if this throws. */
 export async function callTool(
   server: McpServer,
   auth: McpAuth,
   name: string,
   args: Record<string, unknown>,
+  {
+    timeoutMs = TOOL_TIMEOUT_MS,
+    onSend,
+  }: { timeoutMs?: number; onSend?: () => void } = {},
 ): Promise<{ failed: boolean; text: string }> {
   let timer: NodeJS.Timeout | undefined;
+  let gaveUp = false;
   const result = await Promise.race([
-    withMcpClient(server, auth, (client) =>
-      client.callTool({ name, arguments: args }, { timeout: TOOL_TIMEOUT_MS }),
-    ),
+    withMcpClient(server, auth, (client) => {
+      // Connecting took too long, and the caller was told that it didn't run.
+      if (gaveUp) throw new ToolTimeoutError();
+      onSend?.();
+      return client.callTool({ name, arguments: args }, { timeout: timeoutMs });
+    }),
     new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new ToolTimeoutError()), TOOL_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        gaveUp = true;
+        reject(new ToolTimeoutError());
+      }, timeoutMs);
     }),
   ]).finally(() => clearTimeout(timer));
   const written = result.content

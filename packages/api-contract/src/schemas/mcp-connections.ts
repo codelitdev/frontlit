@@ -136,10 +136,18 @@ export type McpToolInput = z.infer<typeof mcpToolInputSchema>;
 export const mcpDataScopeSchema = z.enum(["public", "requester", "internal"]);
 export type McpDataScope = z.infer<typeof mcpDataScopeSchema>;
 
+/** What the team uses a tool for. An `action` changes something, so a teammate
+ * approves every call. A `lookup` doesn't, which the person who added it
+ * confirmed: a server's own claim isn't enough. */
+export const mcpToolEffectSchema = z.enum(["lookup", "action"]);
+export type McpToolEffect = z.infer<typeof mcpToolEffectSchema>;
+
 const toolSettings = {
   /** The MCP server's connection. */
   mcpConnectionId: z.string(),
   toolName: z.string(),
+  effect: mcpToolEffectSchema,
+  /** For a lookup. An action always counts as internal. */
   dataScope: mcpDataScopeSchema,
   /** By input name. An input that isn't listed is never sent. */
   inputs: z.record(z.string(), mcpToolInputSchema),
@@ -159,11 +167,7 @@ export const channelToolsSchema = z.object({
 });
 export type ChannelTools = z.infer<typeof channelToolsSchema>;
 
-export const saveChannelToolBodySchema = z.object({
-  ...toolSettings,
-  /** The person confirmed that the tool changes nothing. */
-  onlyLooksUp: z.literal(true),
-});
+export const saveChannelToolBodySchema = z.object(toolSettings);
 export type SaveChannelToolBody = z.infer<typeof saveChannelToolBodySchema>;
 
 export const testChannelToolBodySchema = saveChannelToolBodySchema.extend({
@@ -183,15 +187,27 @@ export const channelToolTestSchema = z.object({
 });
 export type ChannelToolTest = z.infer<typeof channelToolTestSchema>;
 
-/** A lookup on a ticket. `waiting`: a teammate decides whether to run it. */
+/** A lookup or action on a ticket. `waiting`: a teammate decides whether to run
+ * it. `unknown`: it was sent, but no answer came, so it may have worked. */
 export const ticketToolCallSchema = z.object({
   callId: z.string(),
   server: z.string(),
   tool: z.string(),
-  status: z.enum(["waiting", "succeeded", "failed", "dismissed"]),
+  effect: mcpToolEffectSchema,
+  status: z.enum(["waiting", "running", "succeeded", "failed", "unknown", "dismissed"]),
   args: z.record(z.string(), z.any()),
   result: z.string().nullable(),
   error: z.string().nullable(),
+  /** JSON Schema of the inputs a teammate can change before running it. The
+   * others were set by the team, or come from the conversation. */
+  editable: z.record(z.string(), z.unknown()).nullable(),
+  /** Email of the teammate who ran or dismissed it. */
+  decidedBy: z.string().nullable(),
   createdAt: z.string().nullable(),
 });
 export type TicketToolCall = z.infer<typeof ticketToolCallSchema>;
+
+export const runToolCallBodySchema = z.object({
+  /** Replaces what the AI wrote. */
+  args: z.record(z.string(), z.any()).optional(),
+});

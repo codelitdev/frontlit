@@ -1,5 +1,5 @@
 import type { Channel } from "@frontlit/api-contract";
-import type { TicketSource } from "../db/schema";
+import type { TicketAiStopReason, TicketSource } from "../db/schema";
 
 /** How replies read (docs/support-channels.md §6): `im` for live chat,
  * `email` where each reply has to stand on its own. */
@@ -58,11 +58,20 @@ export const HANDOFF_COPY: Record<ReplyStyle, string> = {
   email: "I'm handing this conversation to our team. A teammate will reply by email.",
 };
 
+/** The same when the AI prepared something that a teammate has to approve. It
+ * must not sound as if it already happened. */
+const ACTION_COPY: Record<ReplyStyle, string> = {
+  im: "I've passed your request to our team. A teammate will review it and reply here.",
+  email:
+    "I've passed your request to our team. A teammate will review it and reply by email.",
+};
+
 /** Posted when the AI doesn't answer and nobody has the conversation yet. */
 export const ACKNOWLEDGEMENT_COPY = "Thanks, a teammate will reply here.";
 
-export function handoffCopy(channel: Channel): string {
-  return HANDOFF_COPY[CHANNEL_RULES[channel].style];
+export function handoffCopy(channel: Channel, reason?: TicketAiStopReason): string {
+  const copy = reason === "action" ? ACTION_COPY : HANDOFF_COPY;
+  return copy[CHANNEL_RULES[channel].style];
 }
 
 /** The reply when published content doesn't back an answer. It offers a

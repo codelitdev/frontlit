@@ -1,6 +1,7 @@
 import {
   OAuthClientFlowError,
   OAuthError,
+  ProtocolError,
   SdkHttpError,
   UnauthorizedError,
 } from "@modelcontextprotocol/client";
@@ -59,6 +60,15 @@ function isRefusedSignIn(error: unknown): boolean {
     error instanceof NeedsReconnectError ||
     error instanceof UnauthorizedError ||
     (error instanceof SdkHttpError && (error.status === 401 || error.status === 403))
+  );
+}
+
+/** Whether the server answered that it didn't do what was asked. */
+function isRefusal(error: unknown): boolean {
+  return (
+    isRefusedSignIn(error) ||
+    error instanceof ProtocolError ||
+    (error instanceof SdkHttpError && !!error.status && error.status < 500)
   );
 }
 
@@ -266,29 +276,41 @@ async function loadTools(row: McpConnectionRow): Promise<McpConnectionRow> {
 
 export type ToolOutcome =
   | { ok: true; text: string }
-  /** `error` is for the team. It can be the server's own text. */
-  | { ok: false; error: string };
+  /** `error` is for the team. It can be the server's own text.
+   * `mayHaveRun`: the request went out, but no answer came back. */
+  | { ok: false; error: string; mayHaveRun?: boolean };
 
 /** Calls a tool. Never throws: what went wrong is part of the outcome. */
 export async function runMcpTool(
   row: McpConnectionRow,
   toolName: string,
   args: Record<string, unknown>,
+  timeoutMs?: number,
 ): Promise<ToolOutcome> {
+  let sent = false;
   try {
     const { failed, text } = await callTool(
       row,
       readAuth(row.encryptedAuth),
       toolName,
       args,
+      { timeoutMs, onSend: () => (sent = true) },
     );
     return failed ? { ok: false, error: text } : { ok: true, text };
   } catch (error) {
-    if (error instanceof ToolTimeoutError) return { ok: false, error: error.message };
+    const mayHaveRun = sent && !isRefusal(error);
+    if (error instanceof ToolTimeoutError)
+      return { ok: false, error: error.message, mayHaveRun };
     const problem = explain(error, row.teamId);
     if (isRefusedSignIn(error))
       await save(row.id, { status: "needs_reconnect", lastError: problem.message });
-    return { ok: false, error: problem.message };
+    return {
+      ok: false,
+      error: mayHaveRun
+        ? "The connection was lost before the server answered."
+        : problem.message,
+      mayHaveRun,
+    };
   }
 }
 
