@@ -37,6 +37,8 @@ the bot is missing there. Add them in that channel's settings in Discord.
 | Text channel | Mention the bot with a question. It opens a thread on that message and answers there. |
 | Forum channel | Create a post. The bot answers it without a mention. |
 
+While AI works on an answer, the thread shows that the bot is typing.
+
 In the thread, the person who asked can keep writing without mentioning the
 bot. Anyone else has to mention it to get an answer. The bot doesn't answer
 direct messages.

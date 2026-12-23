@@ -38,6 +38,7 @@ import {
 import type { Channel } from "@frontlit/api-contract";
 import { getTicketConnection } from "../channels/connections";
 import { CHANNEL_RULES, handoffCopy } from "../channels/rules";
+import { typingDuring } from "../channels/typing";
 import { hit } from "./rate-limit";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
@@ -517,22 +518,24 @@ export async function runInboxAi(input: {
   let retrieval: InboxAiRetrievalHit[] = [];
   try {
     callStarted = true;
-    const generated = await generateInboxAnswer({
-      teamId: input.teamId,
-      question: visitorText,
-      history,
-      teamName: teamSettings.title || team?.name,
-      aiConfig,
-      offerHuman: policy.escalateWhenUnsure,
-      allowVisitorHandoff: policy.escalateOnVisitorRequest,
-      escalateTopics: policy.escalateTopics,
-      contentScope: policy.contentScope,
-      style: CHANNEL_RULES[ticket.channel].style,
-      audience: ticket.audience,
-      context: ticket.context,
-      timeoutMs:
-        input.mode === "sync" ? CHAT_PROVIDER_TIMEOUT_MS : TICKET_PROVIDER_TIMEOUT_MS,
-    });
+    const generated = await typingDuring(ticket, () =>
+      generateInboxAnswer({
+        teamId: input.teamId,
+        question: visitorText,
+        history,
+        teamName: teamSettings.title || team?.name,
+        aiConfig,
+        offerHuman: policy.escalateWhenUnsure,
+        allowVisitorHandoff: policy.escalateOnVisitorRequest,
+        escalateTopics: policy.escalateTopics,
+        contentScope: policy.contentScope,
+        style: CHANNEL_RULES[ticket.channel].style,
+        audience: ticket.audience,
+        context: ticket.context,
+        timeoutMs:
+          input.mode === "sync" ? CHAT_PROVIDER_TIMEOUT_MS : TICKET_PROVIDER_TIMEOUT_MS,
+      }),
+    );
     usedTokens = generated.usedTokens || estimated;
     retrieval = toRetrieval(generated.chunks);
     if (generated.documentationGap)

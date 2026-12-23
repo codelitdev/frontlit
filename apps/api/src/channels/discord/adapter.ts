@@ -46,19 +46,29 @@ export function createDiscordAdapter(rest: REST, botId: string): ChannelAdapter 
     }
   }
 
+  /** Runs `action` in the thread, opening it first if it isn't there yet. */
+  async function inThread<T>(
+    thread: { channelId: string | null; conversationId: string; subject: string },
+    action: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      if (!thread.channelId || !isDiscordError(error, DISCORD_ERRORS.unknownChannel))
+        throw error;
+      await openThread(thread.channelId, thread.conversationId, thread.subject);
+      return await action();
+    }
+  }
+
   return {
     maxLength: 2000,
 
     async send({ connection, channelId, conversationId, subject, text, nonce }) {
       try {
-        try {
-          return await post(conversationId, text, nonce);
-        } catch (error) {
-          if (!channelId || !isDiscordError(error, DISCORD_ERRORS.unknownChannel))
-            throw error;
-          await openThread(channelId, conversationId, subject);
-          return await post(conversationId, text, nonce);
-        }
+        return await inThread({ channelId, conversationId, subject }, () =>
+          post(conversationId, text, nonce),
+        );
       } catch (error) {
         // Not allowed in this thread, or not in the server at all?
         if (isDiscordRefusal(error) && !(await isMember(connection.externalId!)))
@@ -68,6 +78,12 @@ export function createDiscordAdapter(rest: REST, botId: string): ChannelAdapter 
           );
         throw toSendError(error);
       }
+    },
+
+    async showTyping(thread) {
+      await inThread(thread, () =>
+        rest.post(Routes.channelTyping(thread.conversationId)),
+      );
     },
 
     async options(connection) {

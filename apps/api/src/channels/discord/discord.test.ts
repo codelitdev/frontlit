@@ -263,6 +263,20 @@ describe("sending", () => {
     });
   });
 
+  it("opens the thread to show typing in it", async () => {
+    rest.post.mockRejectedValueOnce(apiError(404, 10003)).mockResolvedValue({});
+    await channelAdapters.discord!.showTyping({
+      channelId: HELP,
+      conversationId: "555",
+      subject: "How do I export?",
+    });
+    expect(rest.post.mock.calls.map(([path]) => path)).toEqual([
+      "/channels/555/typing",
+      `/channels/${HELP}/messages/555/threads`,
+      "/channels/555/typing",
+    ]);
+  });
+
   it("uses a thread that someone else opened", async () => {
     rest.post
       .mockRejectedValueOnce(apiError(404, 10003))
