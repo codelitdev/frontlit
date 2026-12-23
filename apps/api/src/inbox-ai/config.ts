@@ -17,8 +17,15 @@ export const MAX_HISTORY_MESSAGES = 20;
 export const MAX_MESSAGE_CHARS = 4_000;
 /** Newer models think before they answer, and thinking counts towards this. */
 export const MAX_OUTPUT_TOKENS = 1500;
+export const MODEL_STEPS = 4;
+/** How long a whole reply may take: while someone waits, or from the queue. */
 export const CHAT_PROVIDER_TIMEOUT_MS = 20_000;
 export const TICKET_PROVIDER_TIMEOUT_MS = 30_000;
+/** The same with connected tools (docs/mcp-connections.md §9). */
+export const MODEL_STEPS_WITH_TOOLS = 6;
+export const CHAT_TIMEOUT_WITH_TOOLS_MS = 40_000;
+export const TICKET_TIMEOUT_WITH_TOOLS_MS = 60_000;
+export const MAX_LOOKUPS = 6;
 export const TICKET_PROVIDER_RETRIES = 2;
 export const RETRY_DELAY_MS = 15_000;
 /** AI replies in chat apps, where anyone can ask (support-channels.md §10). */

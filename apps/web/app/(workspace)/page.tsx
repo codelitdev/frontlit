@@ -69,6 +69,7 @@ import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 import { cn } from "@/lib/utils";
 import { CHANNEL_LABELS } from "@/components/workspace/channel-info";
+import { TicketToolCalls } from "@/components/workspace/ticket-tool-calls";
 import { RequesterDetails } from "@/components/workspace/requester-details";
 import { workspaceContentPath } from "@frontlit/api-contract";
 
@@ -164,6 +165,8 @@ function aiStopLabel(reason: string | null | undefined, retrievalCount = 0) {
       return "Reached the bot turn limit";
     case "agent_takeover":
       return "A teammate took over";
+    case "lookup":
+      return "The answer needs a lookup from your team";
     case "app_error":
       return "The app reported an error the docs don't explain";
     // Why AI skipped a message.
@@ -1155,6 +1158,11 @@ export default function InboxPage() {
                     );
                   })}
                 </div>
+                <TicketToolCalls
+                  key={selectedTicket.ticketId}
+                  ticket={selectedTicket}
+                  onChange={setSelectedTicket}
+                />
               </div>
             </div>
 

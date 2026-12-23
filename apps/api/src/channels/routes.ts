@@ -7,6 +7,7 @@ import { authorizeHandlers } from "../auth/authorize";
 import {
   changeChannel,
   disconnectChannel,
+  findWritable,
   finishDiscordInstall,
   readChannelOptions,
   readChannels,
@@ -14,6 +15,14 @@ import {
   type ChannelActor,
   type ChannelUpdateError,
 } from "./access";
+import type { ChannelConnection } from "./connections";
+import {
+  listChannelTools,
+  removeChannelTool,
+  saveChannelTool,
+  testChannelTool,
+} from "../mcp-connections/channel-tools";
+import { respond } from "../mcp-connections/respond";
 
 const router = Router();
 router.use("/channels", requireAuth, requireTeam);
@@ -27,6 +36,18 @@ function actorOf(req: any): ChannelActor {
 
 function failure({ status, error, description }: ChannelUpdateError) {
   return { status, body: { error, error_description: description } } as any;
+}
+
+/** Runs the action on a channel that the person may change. */
+async function withChannel<S extends number, T>(
+  req: any,
+  connectionId: string,
+  status: S,
+  action: (channel: ChannelConnection) => Promise<T>,
+) {
+  const found = await findWritable(req.teamId, actorOf(req), connectionId);
+  if (!("connection" in found)) return failure(found);
+  return respond(status, () => action(found.connection));
 }
 
 const s = initServer();
@@ -66,6 +87,20 @@ const impl = s.router(
         if ("status" in result) return failure(result);
         return { status: 200, body: result.options };
       },
+      tools: ({ params, req }) =>
+        withChannel(req, params.connectionId, 200, listChannelTools),
+      saveTool: ({ params, body, req }) =>
+        withChannel(req, params.connectionId, 200, (channel) =>
+          saveChannelTool(channel, body),
+        ),
+      removeTool: ({ params, req }) =>
+        withChannel(req, params.connectionId, 204, (channel) =>
+          removeChannelTool(channel, params.toolId),
+        ),
+      testTool: ({ params, body, req }) =>
+        withChannel(req, params.connectionId, 200, (channel) =>
+          testChannelTool(channel, body),
+        ),
       installDiscord: async ({ req }) => {
         const { teamId, accountId } = req as any;
         const result = startDiscordInstall(teamId, accountId);
@@ -84,6 +119,10 @@ const impl = s.router(
       update: "channels.update",
       disconnect: "channels.disconnect",
       options: "channels.options",
+      tools: "channels.tools",
+      saveTool: "channels.saveTool",
+      removeTool: "channels.removeTool",
+      testTool: "channels.testTool",
       installDiscord: "channels.installDiscord",
       connectDiscord: "channels.connectDiscord",
     },

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("ai", () => ({
   generateText: vi.fn(),
   tool: (input: unknown) => input,
+  dynamicTool: (input: unknown) => input,
+  jsonSchema: (input: unknown) => input,
   isStepCount: () => () => false,
 }));
 vi.mock("../ai/provider", () => ({
@@ -46,6 +48,7 @@ const input = {
   offerHuman: true,
   allowVisitorHandoff: true,
   escalateTopics: [],
+  tools: [],
   timeoutMs: 1000,
 };
 describe("D5 generation capability and citation containment", () => {

@@ -18,6 +18,8 @@ import { logger } from "../services/log";
 import { serializeDates } from "../utils/public";
 import {
   NeedsReconnectError,
+  ToolTimeoutError,
+  callTool,
   fetchTools,
   mergeTools,
   type McpConnectionRow,
@@ -144,7 +146,7 @@ async function toPublic(row: McpConnectionRow): Promise<McpConnection> {
   };
 }
 
-async function findConnection(teamId: string, connectionId: string) {
+export async function findConnection(teamId: string, connectionId: string) {
   const row = await db.query.mcpConnections.findFirst({
     where: and(
       eq(mcpConnections.teamId, teamId),
@@ -259,6 +261,34 @@ async function loadTools(row: McpConnectionRow): Promise<McpConnectionRow> {
       ...(isRefusedSignIn(error) ? { status: "needs_reconnect" as const } : {}),
     });
     throw problem;
+  }
+}
+
+export type ToolOutcome =
+  | { ok: true; text: string }
+  /** `error` is for the team. It can be the server's own text. */
+  | { ok: false; error: string };
+
+/** Calls a tool. Never throws: what went wrong is part of the outcome. */
+export async function runMcpTool(
+  row: McpConnectionRow,
+  toolName: string,
+  args: Record<string, unknown>,
+): Promise<ToolOutcome> {
+  try {
+    const { failed, text } = await callTool(
+      row,
+      readAuth(row.encryptedAuth),
+      toolName,
+      args,
+    );
+    return failed ? { ok: false, error: text } : { ok: true, text };
+  } catch (error) {
+    if (error instanceof ToolTimeoutError) return { ok: false, error: error.message };
+    const problem = explain(error, row.teamId);
+    if (isRefusedSignIn(error))
+      await save(row.id, { status: "needs_reconnect", lastError: problem.message });
+    return { ok: false, error: problem.message };
   }
 }
 

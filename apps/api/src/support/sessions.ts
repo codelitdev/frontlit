@@ -101,6 +101,7 @@ export function sessionTicketFields(session: SupportSession) {
     requesterExternalId: session.requesterExternalId,
     requesterAccount: session.requesterAccount,
     context: session.context,
+    requesterVerified: true,
   };
 }
 

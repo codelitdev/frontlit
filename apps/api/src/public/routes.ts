@@ -332,6 +332,7 @@ function toPublicTicketThread(
         // Host-app data for agents (docs/embedded-support.md §6.4-6.5).
         "requesterExternalId",
         "requesterAccount",
+        "requesterVerified",
         "contactId",
         "context",
       ),

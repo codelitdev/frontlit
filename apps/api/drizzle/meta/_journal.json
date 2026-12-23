@@ -232,6 +232,13 @@
       "when": 1798013646927,
       "tag": "0032_mcp_connections",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798025946186,
+      "tag": "0033_mcp_lookups",
+      "breakpoints": true
     }
   ]
 }

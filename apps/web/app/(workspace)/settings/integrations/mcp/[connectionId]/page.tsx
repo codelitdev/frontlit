@@ -224,8 +224,12 @@ export default function McpConnectionPage({
                 <div className="min-w-0 flex-1">
                   <h2 className="text-base font-semibold">Tools</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    What this server lets FrontLit do. Your AI doesn&apos;t use any of
-                    them yet.
+                    What this server lets FrontLit do. AI uses none of them until you
+                    add them as lookups to a{" "}
+                    <Link href="/settings/channels" className="underline">
+                      channel
+                    </Link>
+                    .
                   </p>
                 </div>
                 {canWrite && (

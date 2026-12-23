@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: phase 1 is in progress; connecting servers is built (§13). Decisions are recorded in §14.
+Status: phase 1 is built (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -161,7 +161,8 @@ answering from docs. The connection's row shows the last error.
 A **Tools** section on each channel's page under **Settings → Channels**. Each
 tool has:
 
-**Mode**
+**Mode** (for actions, in phase 2). A lookup has no mode: whose data it returns
+already decides whether the AI or a teammate runs it (§6).
 
 | Mode | Behaviour |
 | --- | --- |
@@ -171,7 +172,8 @@ tool has:
 
 A tool's own `readOnlyHint` is only a claim by its server, so it can
 preselect a suggestion but never turn a tool on. The person attaching the
-tool marks it **Looks up** or **Makes changes**. Unmarked means makes changes.
+tool confirms that it only looks things up. Until phase 2, tools that make
+changes can't be attached.
 
 **Whose data**: public, the requester's own, or internal. This decides who
 the tool may run for (§6). Internal is the default.
@@ -193,7 +195,8 @@ is a JSON template, in which a placeholder must be a complete string value:
 ```
 
 Placeholders inside a longer string, such as a search query, are
-rejected, because the value could then rewrite the query.
+rejected, because the value could then rewrite the query. An input that isn't set
+up is never sent and never shown to the model.
 
 Limit: 15 tools per channel connection. More makes models choose badly and costs
 tokens on every message.
@@ -221,9 +224,9 @@ threads are public to everyone in them, and the ticket's `audience` says so
 run automatically, even if the requester is verified. A correct answer to the
 right person would still show their data to everyone else.
 
-When either condition isn't met, a call falls back to **Ask a teammate**, so
-the agent can still run it with one click and see the result beside the
-ticket. The visitor sees nothing, and the result is never posted to the
+When either condition isn't met, the AI only suggests the lookup, with its
+inputs filled in, and hands the conversation to a teammate. The agent runs it
+with one click and sees the result on the ticket. The visitor sees nothing, and the result is never posted to the
 thread. The reply box already warns the agent when a reply will be public. If a mapped value is missing altogether,
 such as the email in an anonymous chat, the tool isn't offered.
 
@@ -262,8 +265,9 @@ form), so the screen says so when an event carries unverified details.
   connection or tool names. Agents see them on the ticket.
 - Completed actions are evidence too, so "I've booked that for
   Tuesday" is allowed after a success and only then.
-- If a tool fails, the model is told it failed, and answers from docs or
-  hands off. Error text from the server never reaches the visitor.
+- If a tool fails, the model is told it failed, and answers from docs or asks
+  for a better input. Otherwise the conversation goes to a teammate, who can try
+  the lookup again. Error text from the server never reaches the visitor.
 - Results are untrusted data: escaped and delimited like search results,
   text only, and cut to 8,000 characters.
 
@@ -283,14 +287,15 @@ Every call is recorded in `mcp_tool_calls` **before** it is sent.
 - Earlier calls on the ticket are given to the model so a
   follow-up message doesn't repeat an action that is already done.
 
-**Approval** needs no paused model run. The tool saves the call as
-`awaiting_approval` and tells the model it was sent to a teammate. The
-answer is saved, the ticket stays **Needs reply**, and the agent gets the
+**Approval** needs no paused model run. Calling the tool ends the run, saves the
+call as `waiting` and hands the conversation over, so the agent gets the
 normal notification. The card on the ticket shows the inputs, editable,
 with **Approve** and **Dismiss**. The result appears on the card, and the
 agent replies to the customer. The AI doesn't resume by itself.
 
-Approving moves the row from `awaiting_approval` to `running` in one
+Lookups built in phase 1 don't need the rest: running one twice does no harm, and
+their inputs can't be edited yet. Approving an action moves the row from
+`waiting` to `running` in one
 conditional update, so two agents clicking at once run it once. It works
 after a teammate has taken over, and is refused if the ticket is closed or
 the tool has since been detached or paused. Edited inputs are validated
@@ -345,8 +350,8 @@ size of the tool definitions and results. The daily budget still applies.
   Approving a call needs `helpdesk:write`. The Integrations
   page is currently gated by `documentation:manage`, which should then
   apply to the GitHub row only.
-- **REST and MCP parity.** FrontLit's MCP server will list connections and
-  attached tools once tools can be attached. Connecting, attaching and approving are `"unsupported"`
+- **REST and MCP parity.** FrontLit's MCP server doesn't list connections or
+  attached tools yet. Connecting, attaching and approving are `"unsupported"`
   there, like `ai.update`: otherwise an agent could approve its own action.
 - **Kill switch.** `MCP_CONNECTIONS_ENABLED=false` stops all outbound calls.
 
@@ -365,33 +370,27 @@ mcpConnections   // teamId, name, url, authType: oauth | header | none
                  //                 needsReview }]
                  // connectedByAccountId, lastError
 
-mcpToolBindings  // connectionId, toolName
-                 // exactly one of:
-                 //   channelConnectionId (an AI tool on that channel)
-                 //   event: lead.captured | ticket.created |
-                 //          ticket.escalated | ticket.closed
-                 // mode: approval | automatic   (no row = off)
-                 // effect: read | write
+channelTools     // channelConnectionId, mcpConnectionId, toolName (unique)
                  // dataScope: public | requester | internal
-                 // inputs: jsonb { [name]: { fixed } | { from } |
-                 //                         { template } | { ai: true } }
-                 // unique (connectionId, toolName, channelConnectionId)
-                 // unique (connectionId, toolName, event)
+                 // inputs: jsonb { [name]: { by: "ai" } |
+                 //                         { by: "team", value: any JSON } }
+                 //   a text in value that is one placeholder is replaced
+                 // phase 2 adds: effect, mode
 
-mcpToolCalls     // bindingId (kept as a snapshot if the binding is deleted)
-                 // ticketId?, triggerMessageId?, eventKey?
-                 // args, result (truncated), error, approvedByAccountId
-                 // status: awaiting_approval | running | succeeded |
-                 //         failed | unknown | dismissed
-                 // unique (triggerMessageId, toolName, connectionId) for
-                 //   actions; unique (bindingId, eventKey) for automations
+mcpToolCalls     // ticketId, channelToolId?, server and tool names
+                 // args, result (truncated), error, decidedByAccountId
+                 // status: waiting | succeeded | failed | dismissed
+                 // phase 2 adds: triggerMessageId, running, unknown
+                 // phase 3 adds: eventKey, and calls without a ticket
+
+tickets          // requesterVerified
 ```
 
 `eventKey` is an ID generated once when the event is raised and carried in
 the job, so retries share it and a ticket closed twice counts as two events.
 
 `connectionId` is the MCP connection, and `channelConnectionId` points to
-`channel_connections`. One bindings table serves AI tools and automations.
+`channel_connections`. Automations get their own table in phase 3.
 Calls are deleted with their ticket, and `args` and `result` are cleared
 after 30 days because they contain personal data.
 
@@ -400,9 +399,9 @@ apps/api/src/mcp-connections/
   client.ts        connect, tools/list, tools/call
   oauth.ts         OAuthClientProvider backed by mcp_connections
   safe-fetch.ts    the only outbound path
-  bindings.ts      attach, validate, map inputs, strip mapped inputs
-  execute.ts       policy → claim row → call → record
-  ai-tools.ts      attached tools for a run, as AI SDK dynamicTool()s
+  inputs.ts        validate and fill inputs, strip the team's from the schema
+  channel-tools.ts attach, test, and the tools for one conversation
+  calls.ts         what was called for a ticket; run or dismiss a waiting call
   automations.ts   event → outbox job → execute
   queries.ts / routes.ts
 ```
@@ -418,11 +417,12 @@ REST endpoints, in `packages/api-contract`:
 | `POST /mcp-connections/:id/authorize` | Start OAuth; returns the URL to open |
 | `POST /mcp-connections/oauth/finish` | Finish OAuth, called by the dashboard page the provider returns to |
 | `POST /mcp-connections/:id/refresh-tools` | Fetch tools, flag changed ones |
-| `GET`, `PUT /channels/:connectionId/tools` | Tools attached to a channel connection |
+| `GET`, `PUT /channels/:connectionId/tools` | List a channel's tools; attach one or change it |
+| `DELETE /channels/:connectionId/tools/:toolId` | Detach a tool |
+| `POST /channels/:connectionId/tools/test` | Run a lookup with a sample requester |
 | `GET`, `PUT /mcp-connections/automations/:event` | Tools attached to an event |
-| `POST /mcp-connections/:id/test` | Run a lookup with a sample requester |
-| `GET /mcp-connections/:id/calls` | Recent calls |
-| `POST /tickets/:ticketId/tool-calls/:id/approve`, `/dismiss` | Decide a waiting call |
+| `GET /mcp-connections/:id/calls` | Recent calls (phase 3) |
+| `POST /tickets/:ticketId/tool-calls/:id/run`, `/dismiss` | Decide a waiting call |
 
 The Client ID Metadata Document is public, at
 `{API_PUBLIC_URL}/mcp-connections/oauth/client.json`. It needs a public HTTPS
@@ -431,10 +431,9 @@ A ticket's calls are returned with the ticket for the inbox to show.
 
 - Client: `@modelcontextprotocol/client`, already in the repo for tests;
   move it to `dependencies`. Set `versionNegotiation: { mode: "auto" }`,
-  since it defaults to the older protocol. Each run opens a connection on
-  first use and closes it at the end. No pool.
-- `generateInboxAnswer` gains one argument, `extraTools`. It stays unaware
-  of MCP.
+  since it defaults to the older protocol. Each call opens and closes its own
+  connection. No pool.
+- `generateInboxAnswer` gains one argument, `tools`. It stays unaware of MCP.
 - Tool names are prefixed with the connection (`acme__get_order`) to
   avoid clashes, and shortened to fit provider name limits.
 

@@ -35,6 +35,12 @@ import {
 } from "./public";
 import { retryChannelMessage } from "../channels/outbox";
 import { ticketAiOptics } from "../inbox-ai/optics";
+import {
+  dismissToolCall,
+  runToolCall,
+  ticketToolCalls,
+} from "../mcp-connections/calls";
+import { McpConnectionError } from "../mcp-connections/connections";
 
 const router = Router();
 router.use("/tickets", requireAuth, requireTeam);
@@ -42,10 +48,11 @@ router.use("/tickets", requireAuth, requireTeam);
 const s = initServer();
 
 async function toTicketWithMessages(ticket: any) {
-  const [publicTicket, messages, byMessage] = await Promise.all([
+  const [publicTicket, messages, byMessage, toolCalls] = await Promise.all([
     toPublicTicket(ticket),
     publicMessagesOf(ticket),
     attachmentsByMessage(ticket.id),
+    ticketToolCalls(ticket.id),
   ]);
   return {
     ...publicTicket,
@@ -58,7 +65,28 @@ async function toTicketWithMessages(ticket: any) {
       ticket,
       messages.map(({ row }) => row),
     ),
+    toolCalls,
   } as any;
+}
+
+/** Decides about a lookup that waits for a teammate. */
+async function decideToolCall(
+  req: any,
+  { ticketId, callId }: { ticketId: string; callId: string },
+  decide: typeof runToolCall,
+) {
+  const ticket = await getTicketByTicketId(req.teamId, ticketId);
+  if (!ticket) return { status: 404, body: { error: "Not found" } } as const;
+  try {
+    await decide(ticket, callId, req.accountId);
+    return { status: 200, body: await toTicketWithMessages(ticket) } as const;
+  } catch (error) {
+    if (!(error instanceof McpConnectionError)) throw error;
+    return {
+      status: error.status === 404 ? 404 : 409,
+      body: { error: error.code, error_description: error.message },
+    } as const;
+  }
 }
 
 const impl = s.router(
@@ -231,6 +259,9 @@ const impl = s.router(
           throw error;
         }
       },
+      runToolCall: ({ params, req }) => decideToolCall(req, params, runToolCall),
+      dismissToolCall: ({ params, req }) =>
+        decideToolCall(req, params, dismissToolCall) as any,
       presignAttachment: async ({ params, req }) => {
         const ticket = await getTicketByTicketId((req as any).teamId, params.ticketId);
         if (!ticket) return { status: 404, body: { error: "Not found" } };
@@ -286,6 +317,8 @@ const impl = s.router(
       retryMessage: "tickets.retryMessage",
       takeOver: "tickets.takeOver",
       update: "tickets.update",
+      runToolCall: "tickets.runToolCall",
+      dismissToolCall: "tickets.dismissToolCall",
       presignAttachment: "tickets.presignAttachment",
       completeAttachment: "tickets.completeAttachment",
     },

@@ -100,6 +100,7 @@ describe("runInboxAi", () => {
       usedTokens: 8,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: true,
       handoff: { reason: "visitor_request" },
     });
@@ -144,6 +145,7 @@ describe("runInboxAi", () => {
       usedTokens: 12,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: false,
       handoff: null,
     });
@@ -186,6 +188,7 @@ describe("runInboxAi", () => {
       usedTokens: 12,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: false,
       handoff: null,
     });
@@ -222,8 +225,9 @@ describe("runInboxAi", () => {
       usedTokens: 10,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: true,
-      handoff: { reason: "topic", topic: "refund" },
+      handoff: { reason: "topic" },
     });
     await updateWeb({
       autoReply: true,
@@ -288,6 +292,7 @@ describe("runInboxAi", () => {
       },
       usedTokens: 40,
       documentationGap: false,
+      toolCalls: [],
       grounded: true,
       handoff: null,
       chunks: [
@@ -358,6 +363,7 @@ describe("runInboxAi", () => {
       usedTokens: 8,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: true,
       handoff: null,
     });
@@ -408,6 +414,7 @@ describe("runInboxAi", () => {
       usedTokens: 8,
       chunks: [],
       documentationGap: false,
+      toolCalls: [],
       grounded: true,
       handoff: { reason: "topic" },
     });
@@ -478,6 +485,7 @@ describe("runInboxAi", () => {
         usedTokens: 10,
         chunks: [],
         documentationGap: true,
+        toolCalls: [],
         grounded: false,
         handoff: null,
       });
@@ -514,6 +522,7 @@ describe("runInboxAi", () => {
         result: { answer: "Images can be at most 5 MB [1].", citations: [1] },
         usedTokens: 10,
         documentationGap: false,
+        toolCalls: [],
         grounded: true,
         handoff: null,
         chunks: [

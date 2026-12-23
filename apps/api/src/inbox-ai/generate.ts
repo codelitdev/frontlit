@@ -24,14 +24,18 @@ import { logger } from "../services/log";
 import { incrementCounter } from "../services/metrics";
 import {
   CHAT_PROVIDER_TIMEOUT_MS,
+  CHAT_TIMEOUT_WITH_TOOLS_MS,
   MAX_HISTORY_MESSAGES,
   MAX_MESSAGE_CHARS,
+  MAX_LOOKUPS,
   MAX_OUTPUT_TOKENS,
   REPLIES_PER_CONNECTION,
   REPLIES_PER_PERSON,
+  MODEL_STEPS_WITH_TOOLS,
   RETRY_DELAY_MS,
   TICKET_PROVIDER_RETRIES,
   TICKET_PROVIDER_TIMEOUT_MS,
+  TICKET_TIMEOUT_WITH_TOOLS_MS,
   estimateTokens,
   inboxAiEnabled,
 } from "./config";
@@ -39,6 +43,8 @@ import type { Channel } from "@frontlit/api-contract";
 import { getTicketConnection } from "../channels/connections";
 import { CHANNEL_RULES, handoffCopy } from "../channels/rules";
 import { typingDuring } from "../channels/typing";
+import { recordToolCall } from "../mcp-connections/calls";
+import { toolsForTicket } from "../mcp-connections/channel-tools";
 import { hit } from "./rate-limit";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
@@ -341,6 +347,12 @@ async function emailReply(
   });
 }
 
+function timeoutFor(mode: "sync" | "job", withTools: boolean) {
+  if (mode === "sync")
+    return withTools ? CHAT_TIMEOUT_WITH_TOOLS_MS : CHAT_PROVIDER_TIMEOUT_MS;
+  return withTools ? TICKET_TIMEOUT_WITH_TOOLS_MS : TICKET_PROVIDER_TIMEOUT_MS;
+}
+
 /** Skips where another run (or a newer message) decides instead. */
 const DEFERRED_SKIPS = new Set([
   "missing_ticket",
@@ -399,7 +411,7 @@ export async function runInboxAi(input: {
     return { ...empty, skipReason: "lease_wait" };
   }
 
-  const leaseMs = CHAT_PROVIDER_TIMEOUT_MS + 5_000;
+  const leaseMs = CHAT_TIMEOUT_WITH_TOOLS_MS + 5_000;
   // A job's run was claimed by the worker.
   if (runId && input.mode === "sync") await claimInboxAiRun(runId, leaseMs);
 
@@ -460,13 +472,15 @@ export async function runInboxAi(input: {
       if (runId) await markRun(runId, "skipped", { skipReason: "stale" });
       return { ...empty, skipReason: "stale" };
     }
-    await recordDocumentationEvidence({
-      teamId: input.teamId,
-      ticketDbId: ticket.id,
-      messageDbId: trigger.id,
-      trigger: "escalation",
-      retrieved: retrieval,
-    });
+    // Better docs wouldn't have answered a question that needs a lookup.
+    if (reason !== "lookup")
+      await recordDocumentationEvidence({
+        teamId: input.teamId,
+        ticketDbId: ticket.id,
+        messageDbId: trigger.id,
+        trigger: "escalation",
+        retrieved: retrieval,
+      });
     if (runId)
       await markRun(runId, "succeeded", {
         stopReason: reason,
@@ -491,12 +505,22 @@ export async function runInboxAi(input: {
       policy.escalateAfterBotTurns
   )
     return escalateDeterministic("turn_cap");
+  const tools = await toolsForTicket(ticket, policy, aiConfig);
   const estimated =
     estimateTokens(visitorText) +
     history.reduce((sum, turn) => sum + estimateTokens(turn.content), 0) +
     4 * MAX_OUTPUT_TOKENS +
     // Prompt overhead plus reranking (about 6k tokens per search).
-    25000;
+    25000 +
+    // Each step sends the tools again, and what they returned.
+    (tools.length &&
+      MODEL_STEPS_WITH_TOOLS *
+        (estimateTokens(
+          JSON.stringify(
+            tools.map(({ description, inputSchema }) => [description, inputSchema]),
+          ),
+        ) +
+          MAX_LOOKUPS * 1000));
 
   if (ticket.connectionId) {
     const limits = [
@@ -532,8 +556,8 @@ export async function runInboxAi(input: {
         style: CHANNEL_RULES[ticket.channel].style,
         audience: ticket.audience,
         context: ticket.context,
-        timeoutMs:
-          input.mode === "sync" ? CHAT_PROVIDER_TIMEOUT_MS : TICKET_PROVIDER_TIMEOUT_MS,
+        tools,
+        timeoutMs: timeoutFor(input.mode, tools.length > 0),
       }),
     );
     usedTokens = generated.usedTokens || estimated;
@@ -547,6 +571,19 @@ export async function runInboxAi(input: {
         retrieved: generated.chunks,
       });
 
+    const waiting = generated.toolCalls.filter(({ outcome }) => !outcome);
+    for (const { tool, args, outcome } of generated.toolCalls)
+      if (outcome) await recordToolCall(ticket.id, tool, args, outcome);
+
+    if (generated.handoff?.reason === "lookup") {
+      const result = await escalateDeterministic("lookup", retrieval);
+      if (result.outcome === "escalated" && waiting.length) {
+        for (const { tool, args } of waiting)
+          await recordToolCall(ticket.id, tool, args);
+        publishInboxUpdate(ticket.teamId, ticket.ticketId);
+      }
+      return result;
+    }
     if (generated.handoff) {
       return escalateDeterministic(generated.handoff.reason, retrieval);
     }

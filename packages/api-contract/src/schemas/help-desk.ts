@@ -2,6 +2,7 @@ import { z } from "zod";
 import { channelSchema, channelStatusSchema } from "./channels";
 import { chatSourceSchema } from "./chatbot";
 import { textEditorContentSchema } from "./documents";
+import { ticketToolCallSchema } from "./mcp-connections";
 
 export const ticketStatusSchema = z.enum(["open", "pending", "resolved", "closed"]);
 export const ticketSourceSchema = z.enum([
@@ -83,6 +84,9 @@ export const ticketSchema = z.object({
     .object({ id: z.string(), name: z.string().optional(), url: z.string().optional() })
     .nullable()
     .optional(),
+  /** The customer's own server said who this is. Otherwise anyone could have
+   * typed the email address. Inbox reads only. */
+  requesterVerified: z.boolean().optional(),
   /** When the requester last had the conversation in front of them, so
    * replies after it are unread (and earlier ones show "Seen"). */
   requesterLastReadAt: z.string().nullable().optional(),
@@ -137,6 +141,8 @@ export const ticketAiOpticsSchema = z.object({
 export const ticketWithMessagesSchema = ticketSchema.extend({
   messages: z.array(ticketMessageSchema),
   ai: ticketAiOpticsSchema.optional(),
+  /** What the AI looked up in connected systems. Inbox reads only. */
+  toolCalls: z.array(ticketToolCallSchema).optional(),
 });
 
 // ---- Workspace (authed) -----------------------------------------------------

@@ -2,10 +2,12 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
+import type { TeamPermission } from "@frontlit/api-contract";
 import { listChannels, type Channels } from "@/lib/api";
 import { useSetBreadcrumb } from "@/components/workspace/breadcrumb-context";
 import { CHANNEL_INFO, channelTitle } from "@/components/workspace/channel-info";
 import { ChannelConnectionCard } from "@/components/workspace/channel-connection-card";
+import { ChannelToolsCard } from "@/components/workspace/channel-tools-card";
 import { ChannelSettingsForm } from "@/components/workspace/channel-settings-form";
 import { Loading } from "@/components/workspace/loading";
 import { PageHeader } from "@/components/workspace/page-header";
@@ -59,9 +61,11 @@ export default function ChannelSettingsPage({
   }
 
   const info = CHANNEL_INFO[connection.channel];
-  const canWrite = Boolean(
-    currentTeam?.isOwner || currentTeam?.effectivePermissions.includes(info.write),
-  );
+  const can = (permission: TeamPermission) =>
+    Boolean(
+      currentTeam?.isOwner || currentTeam?.effectivePermissions.includes(permission),
+    );
+  const canWrite = can(info.write);
   return (
     <ScrollablePage>
       <div className="mx-auto w-full max-w-2xl space-y-6 p-6">
@@ -97,6 +101,13 @@ export default function ChannelSettingsPage({
           docSections={channels.docSections}
           readOnly={!canWrite}
         />
+        {canWrite && can("integrations:read") && (
+          <ChannelToolsCard
+            key={`tools-${connection.connectionId}`}
+            channel={connection}
+            canWrite={can("integrations:write")}
+          />
+        )}
       </div>
     </ScrollablePage>
   );
