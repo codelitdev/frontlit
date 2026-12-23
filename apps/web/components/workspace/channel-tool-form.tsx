@@ -206,7 +206,10 @@ export function ChannelToolForm({
             <RadioGroup
               aria-labelledby="lookup-scope"
               value={dataScope}
-              onValueChange={(value) => setDataScope(value as McpDataScope)}
+              onValueChange={(value) => {
+                setDataScope(value as McpDataScope);
+                setError(null);
+              }}
             >
               {SCOPES.map(({ value, label, help }) => (
                 <div key={value} className="flex items-start gap-2">
@@ -243,7 +246,10 @@ export function ChannelToolForm({
                   key={field.name}
                   field={field}
                   draft={drafts[field.name] ?? { source: "none", text: "" }}
-                  onChange={(draft) => setDrafts({ ...drafts, [field.name]: draft })}
+                  onChange={(draft) => {
+                    setDrafts({ ...drafts, [field.name]: draft });
+                    setError(null);
+                  }}
                 />
               ))}
             </fieldset>
