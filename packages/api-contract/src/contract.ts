@@ -217,6 +217,7 @@ import {
   inspectMcpServerBodySchema,
   mcpConnectionSchema,
   mcpServerSignInSchema,
+  runToolCallBodySchema,
   saveChannelToolBodySchema,
   testChannelToolBodySchema,
   updateMcpConnectionBodySchema,
@@ -1547,20 +1548,21 @@ const ticketsContract = c.router(
     runToolCall: {
       method: "POST",
       path: "/tickets/:ticketId/tool-calls/:callId/run",
-      body: c.noBody(),
+      body: runToolCallBodySchema,
       responses: {
         200: ticketWithMessagesSchema,
         404: errorSchema,
         409: errorSchema,
       },
-      summary: "Run a lookup the AI suggested. Only the team sees the result",
+      summary:
+        "Run a lookup or approve an action the AI suggested. Only the team sees the result",
     },
     dismissToolCall: {
       method: "POST",
       path: "/tickets/:ticketId/tool-calls/:callId/dismiss",
       body: c.noBody(),
       responses: { 200: ticketWithMessagesSchema, 404: errorSchema },
-      summary: "Decide against a lookup the AI suggested",
+      summary: "Decide against a lookup or action the AI suggested",
     },
     presignAttachment: {
       method: "POST",

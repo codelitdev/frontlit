@@ -15,7 +15,7 @@ import {
   type tickets,
 } from "../db/schema";
 import type { ChannelConnection } from "../channels/connections";
-import type { McpConnectionRow } from "./client";
+import { TEAMMATE_TOOL_TIMEOUT_MS, type McpConnectionRow } from "./client";
 import {
   McpConnectionError,
   findConnection,
@@ -49,6 +49,7 @@ function toPublic(row: ChannelToolRow, connection: McpConnectionRow): ChannelToo
     toolId: row.toolId,
     mcpConnectionId: connection.connectionId,
     toolName: row.toolName,
+    effect: row.effect,
     dataScope: row.dataScope,
     inputs: row.inputs,
     whenToUse: row.whenToUse,
@@ -100,7 +101,11 @@ async function checkSettings(teamId: string, body: SaveChannelToolBody) {
   const tool = usableTool(connection, body.toolName);
   const problem = inputsProblem(tool.inputSchema, body.inputs);
   if (problem) throw new McpConnectionError("invalid_inputs", problem);
-  if (body.dataScope === "requester" && !identifiesRequester(body.inputs))
+  if (
+    body.effect === "lookup" &&
+    body.dataScope === "requester" &&
+    !identifiesRequester(body.inputs)
+  )
     throw new McpConnectionError(
       "no_requester",
       "Take at least one input from the customer's email, user ID or account ID, so that the tool returns only their data.",
@@ -123,13 +128,15 @@ export async function saveChannelTool(
       "too_many_tools",
       `A channel can use up to ${MAX_TOOLS_PER_CHANNEL} tools.`,
     );
-  const { dataScope, inputs, whenToUse } = body;
+  const { effect, inputs, whenToUse } = body;
+  const dataScope = effect === "action" ? "internal" : body.dataScope;
   const [row] = await db
     .insert(channelTools)
     .values({
       channelConnectionId: channel.id,
       mcpConnectionId: connection.id,
       toolName: body.toolName,
+      effect,
       dataScope,
       inputs,
       whenToUse,
@@ -140,7 +147,7 @@ export async function saveChannelTool(
         channelTools.mcpConnectionId,
         channelTools.toolName,
       ],
-      set: { dataScope, inputs, whenToUse, updatedAt: new Date() },
+      set: { effect, dataScope, inputs, whenToUse, updatedAt: new Date() },
     })
     .returning();
   return toPublic(row, connection);
@@ -164,6 +171,12 @@ export async function testChannelTool(
   channel: ChannelConnection,
   body: TestChannelToolBody,
 ): Promise<ChannelToolTest> {
+  // Only a teammate's approval on a ticket runs an action.
+  if (body.effect === "action")
+    throw new McpConnectionError(
+      "changes_something",
+      "An action can't be tried out, because it would really happen.",
+    );
   const connection = await checkSettings(channel.teamId, body);
   const fromTeam = teamArgs(body.inputs, body.sample);
   if (!fromTeam)
@@ -187,7 +200,12 @@ export type AttachedTool = {
   /** The AI may run it itself. Otherwise a teammate has to. */
   automatic: boolean;
   /** For the ticket. */
-  record: { channelToolId: string; server: string; tool: string };
+  record: {
+    channelToolId: string;
+    server: string;
+    tool: string;
+    effect: ChannelToolRow["effect"];
+  };
   /** The inputs to send, given what the AI wrote. */
   args: (fromAi: unknown) => Record<string, unknown>;
   run: (args: Record<string, unknown>) => Promise<ToolOutcome>;
@@ -199,9 +217,10 @@ export type AttachedTool = {
  * doesn't depend on what the AI or the visitor says.
  */
 export function runsAutomatically(
-  dataScope: ChannelToolRow["dataScope"],
+  { effect, dataScope }: Pick<ChannelToolRow, "effect" | "dataScope">,
   ticket: Pick<TicketRow, "requesterVerified" | "audience">,
 ): boolean {
+  if (effect === "action") return false;
   if (dataScope === "public") return true;
   return (
     dataScope === "requester" &&
@@ -241,11 +260,12 @@ export async function toolsForTicket(
         description: [tool.title, tool.description].filter(Boolean).join(": "),
         inputSchema: schemaForAi(tool.inputSchema, row.inputs),
         whenToUse: row.whenToUse,
-        automatic: runsAutomatically(row.dataScope, ticket),
+        automatic: runsAutomatically(row, ticket),
         record: {
           channelToolId: row.id,
           server: connection.name,
           tool: tool.title || tool.name,
+          effect: row.effect,
         },
         args: (fromAi) => mergeArgs(row.inputs, fromTeam, fromAi),
         run: (args) => runMcpTool(connection, tool.name, args),
@@ -254,21 +274,26 @@ export async function toolsForTicket(
   });
 }
 
-/** Runs an attached tool for a teammate, with inputs decided earlier. */
-export async function runAttachedTool(
-  channelToolId: string,
-  args: Record<string, unknown>,
-): Promise<ToolOutcome> {
-  const [attached] = await db
-    .select({ row: channelTools, connection: mcpConnections })
-    .from(channelTools)
-    .innerJoin(mcpConnections, eq(mcpConnections.id, channelTools.mcpConnectionId))
-    .where(eq(channelTools.id, channelToolId));
+/** A tool that a teammate can run now, or an error that says why not. */
+export async function attachedToolFor(channelToolId: string | null) {
+  const [attached] = channelToolId
+    ? await db
+        .select({ row: channelTools, connection: mcpConnections })
+        .from(channelTools)
+        .innerJoin(mcpConnections, eq(mcpConnections.id, channelTools.mcpConnectionId))
+        .where(eq(channelTools.id, channelToolId))
+    : [];
   if (!attached)
     throw new McpConnectionError(
       "tool_removed",
       "This tool was removed from the channel.",
     );
-  usableTool(attached.connection, attached.row.toolName);
-  return runMcpTool(attached.connection, attached.row.toolName, args);
+  const { row, connection } = attached;
+  const tool = usableTool(connection, row.toolName);
+  return {
+    inputs: row.inputs,
+    inputSchema: tool.inputSchema,
+    run: (args: Record<string, unknown>) =>
+      runMcpTool(connection, row.toolName, args, TEAMMATE_TOOL_TIMEOUT_MS),
+  };
 }

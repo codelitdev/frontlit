@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-import type { ChannelTool, McpConnection, McpDataScope } from "@frontlit/api-contract";
+import type {
+  ChannelTool,
+  McpConnection,
+  McpDataScope,
+  McpToolEffect,
+} from "@frontlit/api-contract";
 import {
   listChannelTools,
   listMcpConnections,
@@ -24,7 +29,25 @@ const SCOPE_SUMMARIES: Record<McpDataScope, string> = {
   internal: "A teammate runs it.",
 };
 
-/** What a channel's AI can look up in connected MCP servers. */
+const SECTIONS: Record<
+  McpToolEffect,
+  { title: string; help: string; add: string; saved: string }
+> = {
+  lookup: {
+    title: "Lookups",
+    help: "Let AI look things up in your connected MCP servers when your content doesn't have the answer. Your team sees every lookup in the inbox.",
+    add: "Add a lookup",
+    saved: "Lookup saved.",
+  },
+  action: {
+    title: "Actions",
+    help: "Let AI prepare changes in your connected MCP servers, such as opening an issue. A teammate checks and approves each one in the inbox.",
+    add: "Add an action",
+    saved: "Action saved.",
+  },
+};
+
+/** What a channel's AI can do with connected MCP servers. */
 export function ChannelToolsCard({
   channel,
   canWrite,
@@ -36,7 +59,7 @@ export function ChannelToolsCard({
   const [supported, setSupported] = useState(true);
   const [connections, setConnections] = useState<McpConnection[]>([]);
   const [error, setError] = useState<string | null>(null);
-  /** The tool being changed, or "new". */
+  /** The tool being changed, or the kind being added. */
   const [editing, setEditing] = useState<string | null>(null);
   const { connectionId } = channel;
 
@@ -51,27 +74,29 @@ export function ChannelToolsCard({
   }, [connectionId]);
   useEffect(() => {
     load().catch((e) =>
-      setError(e instanceof Error ? e.message : "Unable to load the lookups."),
+      setError(e instanceof Error ? e.message : "Unable to load the tools."),
     );
   }, [load]);
 
   const usable = connections.filter(({ status }) => status === "connected");
-  const saved = async () => {
+  const saved = async (effect: McpToolEffect) => {
     setEditing(null);
-    toast.success("Lookup saved.");
+    toast.success(SECTIONS[effect].saved);
     await load();
+  };
+
+  const remove = async (tool: ChannelTool) => {
+    try {
+      await removeChannelTool(connectionId, tool.toolId);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't remove it.");
+    }
   };
 
   return (
     <Card>
-      <CardContent className="space-y-5">
-        <div>
-          <h2 className="text-base font-semibold">Lookups</h2>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Let AI look things up in your connected MCP servers when your content
-            doesn&apos;t have the answer. Your team sees every lookup in the inbox.
-          </p>
-        </div>
+      <CardContent className="space-y-8">
         {error ? (
           <p role="alert" className="text-sm">
             {error}
@@ -82,76 +107,77 @@ export function ChannelToolsCard({
           <>
             {!supported && (
               <Banner variant="warning">
-                Your AI provider can&apos;t use lookups. Choose another one in{" "}
+                Your AI provider can&apos;t use lookups or actions. Choose another one
+                in{" "}
                 <Link href="/settings/ai" className="underline">
                   AI settings
                 </Link>
                 .
               </Banner>
             )}
-            {tools.length > 0 && (
-              <ul className="divide-y border-y">
-                {tools.map((tool) => (
-                  <li key={tool.toolId} className="py-4">
-                    {editing === tool.toolId ? (
-                      <ChannelToolForm
-                        channelConnectionId={connectionId}
-                        connections={usable}
-                        initial={tool}
-                        attached={tools}
-                        onSaved={saved}
-                        onCancel={() => setEditing(null)}
-                      />
-                    ) : (
-                      <ToolSummary
-                        tool={tool}
-                        connection={connections.find(
-                          (item) => item.connectionId === tool.mcpConnectionId,
-                        )}
-                        canWrite={canWrite}
-                        onEdit={() => setEditing(tool.toolId)}
-                        onRemove={async () => {
-                          try {
-                            await removeChannelTool(connectionId, tool.toolId);
-                            await load();
-                          } catch (e) {
-                            toast.error(
-                              e instanceof Error ? e.message : "Couldn't remove it.",
-                            );
-                          }
-                        }}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {editing === "new" ? (
-              <ChannelToolForm
-                channelConnectionId={connectionId}
-                connections={usable}
-                attached={tools}
-                onSaved={saved}
-                onCancel={() => setEditing(null)}
-              />
-            ) : usable.length === 0 ? (
+            {(["lookup", "action"] as const).map((effect) => {
+              const { title, help, add } = SECTIONS[effect];
+              const shown = tools.filter((tool) => tool.effect === effect);
+              const form = {
+                effect,
+                channelConnectionId: connectionId,
+                connections: usable,
+                attached: tools,
+                onSaved: () => saved(effect),
+                onCancel: () => setEditing(null),
+              };
+              return (
+                <section key={effect} aria-label={title} className="space-y-5">
+                  <div>
+                    <h2 className="text-base font-semibold">{title}</h2>
+                    <p className="mt-1 text-xs text-muted-foreground">{help}</p>
+                  </div>
+                  {shown.length > 0 && (
+                    <ul className="divide-y border-y">
+                      {shown.map((tool) => (
+                        <li key={tool.toolId} className="py-4">
+                          {editing === tool.toolId ? (
+                            <ChannelToolForm {...form} initial={tool} />
+                          ) : (
+                            <ToolSummary
+                              tool={tool}
+                              connection={connections.find(
+                                (item) => item.connectionId === tool.mcpConnectionId,
+                              )}
+                              canWrite={canWrite}
+                              onEdit={() => setEditing(tool.toolId)}
+                              onRemove={() => remove(tool)}
+                            />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {editing === effect ? (
+                    <ChannelToolForm {...form} />
+                  ) : (
+                    canWrite &&
+                    supported &&
+                    usable.length > 0 && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setEditing(effect)}
+                      >
+                        {add}
+                      </Button>
+                    )
+                  )}
+                </section>
+              );
+            })}
+            {usable.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 <Link href="/settings/integrations" className="underline">
                   Connect an MCP server
                 </Link>{" "}
-                to add a lookup.
+                to add lookups and actions.
               </p>
-            ) : (
-              canWrite &&
-              supported && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditing("new")}
-                >
-                  Add a lookup
-                </Button>
-              )
             )}
           </>
         )}
@@ -190,7 +216,10 @@ function ToolSummary({
           {problem && <Badge variant="warning">Paused</Badge>}
         </div>
         <p className="text-sm text-muted-foreground">
-          {connection?.name} · {SCOPE_SUMMARIES[tool.dataScope]}
+          {connection?.name} ·{" "}
+          {tool.effect === "action"
+            ? "A teammate approves it."
+            : SCOPE_SUMMARIES[tool.dataScope]}
         </p>
         {problem && (
           <p className="text-sm">

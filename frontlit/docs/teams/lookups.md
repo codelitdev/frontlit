@@ -9,7 +9,8 @@ on?" or "has my order shipped?", it can also look things up in systems you
 connect. FrontLit connects to them through MCP, a standard that many products
 support.
 
-A lookup only reads. AI can't change anything in your systems.
+A lookup only reads. To let AI prepare a change, such as opening an issue, see
+[Let AI prepare actions](/docs/teams/actions).
 
 ## Connect a server
 
@@ -36,7 +37,7 @@ Connecting a server doesn't give AI anything yet.
    returns what you expect.
 8. Choose **Save lookup**.
 
-Each channel has its own lookups, up to 15.
+Each channel has its own lookups and actions, up to 15 together.
 
 You need permission to manage integrations, and to change that channel.
 
@@ -94,8 +95,9 @@ Every lookup appears in the conversation in your inbox, at the point where it
 happened. Select it to see its inputs and what it returned. Customers don't see
 it.
 
-When a teammate has to run one, AI hands the conversation to your team. Choose
-**Run lookup** to see the result, then write the reply yourself. Choose
+When a teammate has to run one, AI hands the conversation to your team. Correct
+what AI filled in if you need to, choose **Run lookup** to see the result, then
+write the reply yourself. Choose
 **Dismiss** if it isn't needed. A lookup that failed can be tried again.
 
 FrontLit deletes the inputs and results after 30 days.

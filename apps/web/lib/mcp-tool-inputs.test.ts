@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { McpTool } from "@frontlit/api-contract";
 import {
+  argsOf,
   draftOf,
   inputsOf,
   newDrafts,
+  textsOf,
   toolFields,
   usedPlaceholders,
 } from "./mcp-tool-inputs";
@@ -18,6 +20,35 @@ const fields = toolFields({
     required: ["query"],
   },
 } as unknown as McpTool);
+
+describe("a suggested call", () => {
+  it("offers a choice when only some values are allowed", () => {
+    const options = toolFields({
+      inputSchema: {
+        properties: {
+          urgent: { type: "boolean" },
+          kind: { type: "string", enum: ["bug", "idea"] },
+          title: { type: "string" },
+        },
+      },
+    }).map((field) => field.options);
+    expect(options).toEqual([["true", "false"], ["bug", "idea"], null]);
+  });
+
+  it("comes back unchanged when nobody edits it", () => {
+    const args = { query: "a\nb", filters: [{ value: "x" }] };
+    expect(argsOf(fields, textsOf(fields, args))).toEqual(args);
+  });
+
+  it("leaves out an optional input that someone cleared", () => {
+    expect(argsOf(fields, { query: "a", limit: "" })).toEqual({ query: "a" });
+  });
+
+  it("says which input is missing or wrong", () => {
+    expect(() => argsOf(fields, { query: "" })).toThrow("query");
+    expect(() => argsOf(fields, { query: "a", limit: "many" })).toThrow("limit");
+  });
+});
 
 describe("tool inputs", () => {
   it("leaves optional inputs out of a new tool", () => {

@@ -284,7 +284,7 @@ async function persistHandoff(
     teamId: ticket.teamId,
     ticketDbId: ticket.id,
     author: "bot",
-    content: textTicketMessage(handoffCopy(ticket.channel)),
+    content: textTicketMessage(handoffCopy(ticket.channel, reason)),
   });
   return true;
 }
@@ -472,8 +472,8 @@ export async function runInboxAi(input: {
       if (runId) await markRun(runId, "skipped", { skipReason: "stale" });
       return { ...empty, skipReason: "stale" };
     }
-    // Better docs wouldn't have answered a question that needs a lookup.
-    if (reason !== "lookup")
+    // Better docs wouldn't have done what a lookup or an action does.
+    if (reason !== "lookup" && reason !== "action")
       await recordDocumentationEvidence({
         teamId: input.teamId,
         ticketDbId: ticket.id,
@@ -487,11 +487,11 @@ export async function runInboxAi(input: {
         retrieval,
       });
     logEscalated(reason, ticket.channel);
-    await emailReply(ticket, handoffCopy(ticket.channel));
+    await emailReply(ticket, handoffCopy(ticket.channel, reason));
     publishInboxUpdate(ticket.teamId, ticket.ticketId);
     return {
       outcome: "escalated",
-      answer: handoffCopy(ticket.channel),
+      answer: handoffCopy(ticket.channel, reason),
       sources: [],
     };
   };
@@ -575,17 +575,14 @@ export async function runInboxAi(input: {
     for (const { tool, args, outcome } of generated.toolCalls)
       if (outcome) await recordToolCall(ticket.id, tool, args, outcome);
 
-    if (generated.handoff?.reason === "lookup") {
-      const result = await escalateDeterministic("lookup", retrieval);
+    if (generated.handoff) {
+      const result = await escalateDeterministic(generated.handoff.reason, retrieval);
       if (result.outcome === "escalated" && waiting.length) {
         for (const { tool, args } of waiting)
           await recordToolCall(ticket.id, tool, args);
         publishInboxUpdate(ticket.teamId, ticket.ticketId);
       }
       return result;
-    }
-    if (generated.handoff) {
-      return escalateDeterministic(generated.handoff.reason, retrieval);
     }
     // The host app reported an error and the docs don't explain it: a
     // likely bug, so a person takes it rather than a "couldn't verify"
