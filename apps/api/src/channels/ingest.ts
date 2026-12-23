@@ -9,6 +9,7 @@ import {
   type ExternalMessage,
 } from "../tickets/queries";
 import { isUniqueConstraintViolation } from "../utils/slug";
+import { showTyping } from "./typing";
 
 /** A chat app message in the shape every adapter produces. Adapters leave
  * out messages written by bots, and pass a thread's messages one at a time:
@@ -110,7 +111,7 @@ export async function ingestChannelMessage(
     const isAsker = latest?.requesterExternalId === message.author.id;
     if (!latest || latest.status === "closed") {
       if (!asks && !isAsker) return "ignored";
-      await createTicket({
+      const { ticket } = await createTicket({
         teamId: connection.teamId,
         subject: subjectOf(text || quoted),
         message: body,
@@ -127,6 +128,7 @@ export async function ingestChannelMessage(
         },
         external,
       });
+      if (connection.autoReply) void showTyping(ticket);
       return "saved";
     }
 
@@ -139,6 +141,13 @@ export async function ingestChannelMessage(
       external,
       triggersAi: asks || isAsker,
     });
+    const aiAnswers =
+      connection.autoReply &&
+      !takesOver &&
+      (asks || isAsker) &&
+      latest.aiState !== "escalated" &&
+      latest.aiState !== "taken_over";
+    if (aiAnswers) void showTyping(latest);
     return "saved";
   } catch (error) {
     // The same event, delivered twice at once.

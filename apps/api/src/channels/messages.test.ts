@@ -44,6 +44,7 @@ import { ACKNOWLEDGEMENT_COPY, HANDOFF_COPY } from "./rules";
 
 const db = testDb as unknown as TestDb;
 const send = vi.fn();
+const showTyping = vi.fn();
 let teamId: string;
 let connectionId: string;
 let counter = 0;
@@ -114,9 +115,11 @@ beforeEach(async () => {
   send
     .mockReset()
     .mockImplementation(async () => ({ externalMessageId: `out-${++counter}` }));
+  showTyping.mockReset().mockResolvedValue(undefined);
   channelAdapters.discord = {
     maxLength: 2000,
     send,
+    showTyping,
     options: vi.fn(),
     leave: vi.fn(),
   };
@@ -434,5 +437,63 @@ describe("sending", () => {
     await runAi();
     await deliver();
     expect(send.mock.calls.map(([input]) => input.text)).toEqual([HANDOFF_COPY.im]);
+  });
+});
+
+describe("typing", () => {
+  it("shows from the question until the AI has its answer", async () => {
+    await say("How do refunds work?", { mentionsBot: true });
+    expect(showTyping).toHaveBeenCalledExactlyOnceWith({
+      channelId: "help",
+      conversationId: "thread-1",
+      subject: "How do refunds work?",
+    });
+
+    await makeDue();
+    let finish = (_: ReturnType<typeof answer>) => {};
+    vi.mocked(generateInboxAnswer).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const run = processOneAiJob();
+      await vi.waitFor(() => expect(generateInboxAnswer).toHaveBeenCalled());
+      expect(showTyping).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(8_000);
+      expect(showTyping).toHaveBeenCalledTimes(3);
+      finish(answer("Like this."));
+      await run;
+      vi.advanceTimersByTime(60_000);
+      expect(showTyping).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows for a follow-up, until a teammate has the thread", async () => {
+    await say("How do refunds work?", { mentionsBot: true });
+    await say("And for yearly plans?");
+    expect(showTyping).toHaveBeenCalledTimes(2);
+    await say("Unrelated chat", { author: OTHER });
+    await say("I'll take this one", { author: STAFF });
+    await say("Thanks!");
+    expect(showTyping).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't show when AI replies are off", async () => {
+    await db.update(channelConnections).set({ autoReply: false });
+    await say("How do refunds work?", { mentionsBot: true });
+    await runAi();
+    expect(showTyping).not.toHaveBeenCalled();
+  });
+
+  it("never gets in the way of the answer", async () => {
+    showTyping.mockRejectedValue(new Error("Discord is down"));
+    await say("How do refunds work?", { mentionsBot: true });
+    await runAi();
+    await deliver();
+    expect(send).toHaveBeenCalledOnce();
   });
 });

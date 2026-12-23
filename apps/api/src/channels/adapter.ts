@@ -19,6 +19,12 @@ export interface ChannelAdapter {
     /** The same for every attempt, so the app can drop a repeat. */
     nonce: string;
   }): Promise<{ externalMessageId: string }>;
+  /** Shows "typing" in the thread for a few seconds, opening it like `send`. */
+  showTyping(input: {
+    channelId: string | null;
+    conversationId: string;
+    subject: string;
+  }): Promise<void>;
   /** What a teammate can choose from for this connection. */
   options(connection: ChannelConnection): Promise<ChannelOptions>;
   /** Leaves the server. Best effort: the team may have removed us already. */

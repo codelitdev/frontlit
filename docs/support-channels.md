@@ -110,6 +110,12 @@ a direct message doesn't say which team it's for.
 - Replying directly in the thread also stops the AI, and the message appears in
   the inbox as a teammate reply. §7.4 covers how we recognize teammates.
 
+**While the AI works on an answer**
+
+- The bot opens the thread as soon as the question arrives and shows "typing"
+  in it until the answer is ready. It doesn't when auto-reply is off or a
+  teammate has the conversation.
+
 **When the AI doesn't answer**
 
 - If auto-reply is off, the bot posts once: "Thanks, a teammate will reply
@@ -238,6 +244,8 @@ interface ChannelAdapter {
    * app's ID for the message. */
   send(input: { connection; channelId; conversationId; subject; text; nonce }):
     Promise<{ externalMessageId: string }>;
+  /** Show "typing" in the thread for a few seconds, opening it like `send`. */
+  showTyping(input: { channelId; conversationId; subject }): Promise<void>;
   /** The channels and roles a teammate can choose from. */
   options(connection): Promise<ChannelOptions>;
   /** Leave the server when the team disconnects. */
