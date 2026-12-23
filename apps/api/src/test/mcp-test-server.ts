@@ -1,6 +1,6 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
-import { pathToFileURL } from "node:url";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import {
   McpServer,
@@ -85,14 +85,16 @@ export async function startMcpTestServer(port = 0) {
     );
     return server;
   }
-  const mcp = toNodeHandler(
+  const handler = toNodeHandler(
     createMcpHandler(() => buildServer(), { legacy: "stateless" }),
   );
+  // FrontLit gives Express requests an `auth` of its own type.
+  const mcp = (req: IncomingMessage, res: ServerResponse) => void handler(req, res);
 
-  app.all("/open/mcp", (req, res) => void mcp(req, res));
+  app.all("/open/mcp", (req, res) => mcp(req, res));
   app.all("/key/mcp", (req, res) => {
     if (req.headers["x-api-key"] !== "test-key") return void res.sendStatus(401);
-    void mcp(req, res);
+    mcp(req, res);
   });
   for (const mode of ["oauth", "manual"]) {
     const issuer = () => `${base}/${mode}`;
@@ -104,7 +106,7 @@ export async function startMcpTestServer(port = 0) {
           .status(401)
           .set("www-authenticate", `Bearer resource_metadata="${base}${metadataPath}"`)
           .end();
-      void mcp(req, res);
+      mcp(req, res);
     });
     app.get(metadataPath, (_req, res) => {
       res.json({ resource: `${issuer()}/mcp`, authorization_servers: [issuer()] });
@@ -184,7 +186,9 @@ export async function startMcpTestServer(port = 0) {
   app.get("/moved/mcp", (_req, res) => res.redirect("https://example.com/mcp"));
   app.get("/large", (_req, res) => void res.send("x".repeat(2 * 1024 * 1024)));
   app.post("/_control/:name", (req, res) => {
-    const control = controls[req.params.name as keyof typeof controls];
+    const control = (controls as Record<string, (() => void) | undefined>)[
+      req.params.name
+    ];
     control?.();
     res.sendStatus(control ? 204 : 404);
   });
@@ -202,7 +206,7 @@ export async function startMcpTestServer(port = 0) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (process.argv[1]?.endsWith("mcp-test-server.ts"))
   void startMcpTestServer(Number(process.env.PORT ?? 4710)).then(({ base }) =>
     console.warn(`MCP test server on ${base}`),
   );
