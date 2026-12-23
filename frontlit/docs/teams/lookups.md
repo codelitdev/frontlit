@@ -10,7 +10,7 @@ connect. FrontLit connects to them through MCP, a standard that many products
 support.
 
 A lookup only reads. To let AI prepare a change, such as opening an issue, see
-[Let AI prepare actions](/docs/teams/actions).
+[Let AI take actions](/docs/teams/actions).
 
 ## Connect a server
 

@@ -101,14 +101,10 @@ async function checkSettings(teamId: string, body: SaveChannelToolBody) {
   const tool = usableTool(connection, body.toolName);
   const problem = inputsProblem(tool.inputSchema, body.inputs);
   if (problem) throw new McpConnectionError("invalid_inputs", problem);
-  if (
-    body.effect === "lookup" &&
-    body.dataScope === "requester" &&
-    !identifiesRequester(body.inputs)
-  )
+  if (body.dataScope === "requester" && !identifiesRequester(body.inputs))
     throw new McpConnectionError(
       "no_requester",
-      "Take at least one input from the customer's email, user ID or account ID, so that the tool returns only their data.",
+      `Take at least one input from the customer's email, user ID or account ID, so that the tool ${body.effect === "action" ? "changes" : "returns"} only their data.`,
     );
   return connection;
 }
@@ -128,8 +124,7 @@ export async function saveChannelTool(
       "too_many_tools",
       `A channel can use up to ${MAX_TOOLS_PER_CHANNEL} tools.`,
     );
-  const { effect, inputs, whenToUse } = body;
-  const dataScope = effect === "action" ? "internal" : body.dataScope;
+  const { effect, dataScope, inputs, whenToUse } = body;
   const [row] = await db
     .insert(channelTools)
     .values({
@@ -171,7 +166,7 @@ export async function testChannelTool(
   channel: ChannelConnection,
   body: TestChannelToolBody,
 ): Promise<ChannelToolTest> {
-  // Only a teammate's approval on a ticket runs an action.
+  // An action runs only for a conversation.
   if (body.effect === "action")
     throw new McpConnectionError(
       "changes_something",
@@ -208,19 +203,27 @@ export type AttachedTool = {
   };
   /** The inputs to send, given what the AI wrote. */
   args: (fromAi: unknown) => Record<string, unknown>;
-  run: (args: Record<string, unknown>) => Promise<ToolOutcome>;
+  /** Null when it didn't run and a teammate has to decide. */
+  run: (args: Record<string, unknown>) => Promise<ToolOutcome | null>;
 };
+
+/** An action that the AI does without asking a teammate. */
+export function isOwnAction({ automatic, record }: AttachedTool): boolean {
+  return automatic && record.effect === "action";
+}
 
 /**
  * Whether the AI may run a tool and show its result in this conversation
  * (docs/mcp-connections.md §6). Prompts can't protect anyone's data, so this
- * doesn't depend on what the AI or the visitor says.
+ * doesn't depend on what the AI or the visitor says. Text in a file can give
+ * the AI instructions, so with one a teammate decides about every action.
  */
 export function runsAutomatically(
   { effect, dataScope }: Pick<ChannelToolRow, "effect" | "dataScope">,
   ticket: Pick<TicketRow, "requesterVerified" | "audience">,
+  hasFile: boolean,
 ): boolean {
-  if (effect === "action") return false;
+  if (effect === "action" && hasFile) return false;
   if (dataScope === "public") return true;
   return (
     dataScope === "requester" &&
@@ -245,6 +248,7 @@ export async function toolsForTicket(
   ticket: TicketRow,
   channel: ChannelConnection,
   aiConfig: ResolvedAiConfig,
+  hasFile: boolean,
 ): Promise<AttachedTool[]> {
   if (!mcpConnectionsEnabled() || !supportsTools(aiConfig)) return [];
   const facts = ticketFacts(ticket);
@@ -260,7 +264,7 @@ export async function toolsForTicket(
         description: [tool.title, tool.description].filter(Boolean).join(": "),
         inputSchema: schemaForAi(tool.inputSchema, row.inputs),
         whenToUse: row.whenToUse,
-        automatic: runsAutomatically(row, ticket),
+        automatic: runsAutomatically(row, ticket, hasFile),
         record: {
           channelToolId: row.id,
           server: connection.name,

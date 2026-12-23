@@ -170,7 +170,7 @@ function aiStopLabel(reason: string | null | undefined, retrievalCount = 0) {
     case "lookup":
       return "The answer needs a lookup from your team";
     case "action":
-      return "AI prepared an action for your team to approve";
+      return "An action needs your team";
     case "app_error":
       return "The app reported an error the docs don't explain";
     // Why AI skipped a message.

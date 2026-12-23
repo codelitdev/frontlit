@@ -65,6 +65,9 @@ function ToolCall({
   const fixed = Object.entries(call.args).filter(
     ([name]) => !fields.some((field) => field.name === name),
   );
+  /** The AI did it without asking. */
+  const byAi =
+    isAction && !call.decidedBy && !["waiting", "dismissed"].includes(call.status);
   const [texts, setTexts] = useState(() => textsOf(fields, call.args));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,7 +126,9 @@ function ToolCall({
           <p className="text-muted-foreground">
             {isAction && call.status === "waiting"
               ? "AI prepared this. Nothing happens until you approve it. Only your team sees it."
-              : "Only your team sees this."}
+              : byAi
+                ? "AI did this without approval. Only your team sees the details here."
+                : "Only your team sees this."}
           </p>
           {fixed.length > 0 && (
             <dl className="space-y-1">

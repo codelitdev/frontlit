@@ -34,6 +34,11 @@ function readableText(message: DiscordMessage, botId: string, botRoleId?: string
   return [text.trim(), ...files].filter(Boolean).join("\n");
 }
 
+/** Whether a message, as `readableText` wrote it, came with a file. */
+export function mentionsFile(text: string): boolean {
+  return /^\[File: .+\]$/m.test(text);
+}
+
 /**
  * Turns a Discord message into the shape every chat app shares, or null if
  * it can't matter to support: written by a bot, a notice such as "Sam pinned

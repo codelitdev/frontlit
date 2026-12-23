@@ -30,9 +30,21 @@ import { getLanguageModel } from "../ai/provider";
 import { getTeamChannel, updateChannelConnection } from "../channels/connections";
 import { eq } from "drizzle-orm";
 import { db as testDb } from "../db/client";
-import { mcpConnections, mcpToolCalls, tickets } from "../db/schema";
+import {
+  mcpConnections,
+  mcpToolCalls,
+  rateLimitBuckets,
+  ticketAttachments,
+  tickets,
+} from "../db/schema";
 import { runInboxAi } from "../inbox-ai/generate";
-import { createTicket, getTicketMessages, ticketMessageText } from "../tickets/queries";
+import {
+  addTicketMessage,
+  createTicket,
+  getTicketMessages,
+  textTicketMessage,
+  ticketMessageText,
+} from "../tickets/queries";
 import {
   clearOldToolCalls,
   dismissToolCall,
@@ -347,7 +359,7 @@ describe("actions", () => {
     save({
       toolName: "create_issue",
       effect: "action",
-      dataScope: "public",
+      dataScope: "internal",
       inputs: { title: ai, urgent: ai, reporter: from("requester.email") },
       ...body,
     });
@@ -503,6 +515,233 @@ describe("actions", () => {
     await ask();
     expect(model.prompt()).toContain("Actions you can prepare: acme__create_issue");
     expect(model.prompt()).toContain("Someone reports a bug");
+  });
+});
+
+describe("actions the AI does itself", () => {
+  const TOOL = "acme__create_issue";
+  const report = (title = "Export fails") => ({ tool: TOOL, input: { title } });
+  const saveIssues = (body: Partial<SaveChannelToolBody> = {}) =>
+    save({
+      toolName: "create_issue",
+      effect: "action",
+      dataScope: "public",
+      inputs: { title: ai },
+      ...body,
+    });
+  const reasonOf = async (ticket: { id: string }) =>
+    (await db.query.tickets.findFirst({ where: eq(tickets.id, ticket.id) }))
+      ?.aiStopReason;
+  const write = async (ticket: { id: string }, text: string) => {
+    const message = await addTicketMessage({
+      teamId,
+      ticketDbId: ticket.id,
+      author: "requester",
+      content: textTicketMessage(text),
+    });
+    return message.id;
+  };
+  const reply = (ticket: { id: string }, triggerMessageId: string) =>
+    runInboxAi({ teamId, ticketDbId: ticket.id, triggerMessageId, mode: "sync" });
+
+  beforeEach(() => {
+    server.issues.length = 0;
+  });
+
+  it("does it at once, and tells the visitor", async () => {
+    await saveIssues();
+    const model = modelThat(report(), "I've reported it [1].");
+    const { result, calls } = await ask();
+    expect(result).toMatchObject({
+      outcome: "answered",
+      answer: "I've reported it.",
+    });
+    expect(server.issues).toEqual(["Export fails"]);
+    expect(await calls()).toMatchObject([
+      { status: "succeeded", result: "Opened: Export fails", decidedBy: null },
+    ]);
+    expect(model.prompt()).toContain(`Actions you do yourself: ${TOOL}`);
+    expect(model.prompt()).not.toContain("Actions you can prepare");
+  });
+
+  it.each([
+    ["a verified customer", { requesterVerified: true }, ["Export fails"]],
+    ["an email anyone could have typed", { requesterVerified: false }, []],
+  ])("changes a customer's own record only for them: %s", async (_c, details, done) => {
+    await saveIssues({
+      dataScope: "requester",
+      inputs: { title: ai, reporter: from("requester.email") },
+    });
+    modelThat(report(), "I've reported it [1].");
+    const { calls } = await ask(details);
+    expect(server.issues).toEqual(done);
+    expect(await calls()).toMatchObject([
+      {
+        status: done.length ? "succeeded" : "waiting",
+        args: { reporter: "jane@example.com" },
+      },
+    ]);
+  });
+
+  it("needs an input that says whose record it is", async () => {
+    await expect(saveIssues({ dataScope: "requester" })).rejects.toMatchObject({
+      code: "no_requester",
+    });
+  });
+
+  it("asks a teammate once the conversation has a file", async () => {
+    await saveIssues();
+    modelThat(report(), "I've reported it [1].", report("Import fails"));
+    const { ticket, calls } = await ask();
+    expect(server.issues).toHaveLength(1);
+    await db.insert(ticketAttachments).values({
+      teamId,
+      ticketId: ticket.id,
+      mediaLitId: "m",
+      url: "",
+      fileName: "log.pdf",
+      mimeType: "application/pdf",
+      size: 1,
+    });
+    const result = await reply(ticket, await write(ticket, "Report this too"));
+    expect(result.outcome).toBe("escalated");
+    expect(server.issues).toHaveLength(1);
+    expect(await calls()).toMatchObject([
+      { status: "succeeded" },
+      { status: "waiting", args: { title: "Import fails" } },
+    ]);
+  });
+
+  it("asks a teammate about a file sent in Discord", async () => {
+    await saveIssues();
+    modelThat(report());
+    await ask({ message: "Please report this\n[File: error.png]" });
+    expect(server.issues).toEqual([]);
+  });
+
+  it("doesn't repeat it when the reply is generated again", async () => {
+    // A reply that fails is charged in full.
+    vi.stubEnv("INBOX_AI_DAILY_TOKEN_BUDGET", "1000000");
+    await saveIssues();
+    // The model fails after the action, so the reply is never sent.
+    modelThat(report());
+    const { ticket, calls } = await ask();
+    expect(server.issues).toHaveLength(1);
+    const [{ id }] = await getTicketMessages(ticket.id);
+
+    const model = modelThat(report(), "I've reported it [1].");
+    const result = await reply(ticket, id);
+    expect(result.answer).toBe("I've reported it.");
+    expect(model.prompt()).toContain("Already done in this conversation");
+    expect(server.issues).toHaveLength(1);
+    expect(await calls()).toHaveLength(1);
+  });
+
+  it("tells the AI what it did when the visitor writes again", async () => {
+    await saveIssues();
+    modelThat(report(), "I've reported it [1].");
+    const { ticket } = await ask();
+    const model = modelThat("Yes, I've reported it [1].");
+    const result = await reply(ticket, await write(ticket, "Did you report it?"));
+    expect(result.answer).toBe("Yes, I've reported it.");
+    expect(model.prompt()).toContain("Opened: Export fails");
+    expect(server.issues).toHaveLength(1);
+  });
+
+  it("leaves a second, different one for the same message to a teammate", async () => {
+    await saveIssues();
+    modelThat(report(), report("Import fails"));
+    const { ticket, calls } = await ask();
+    expect(server.issues).toEqual(["Export fails"]);
+    expect(await calls()).toMatchObject([
+      { status: "succeeded" },
+      { status: "waiting", args: { title: "Import fails" } },
+    ]);
+    expect(await reasonOf(ticket)).toBe("action");
+  });
+
+  it.each([
+    ["break", "failed"],
+    ["drop-answers", "unknown"],
+  ] as const)("hands over when it doesn't work: %s", async (control, status) => {
+    await saveIssues();
+    if (control === "break")
+      await db.update(mcpConnections).set({ url: "http://localhost:1/mcp" });
+    else server.controls[control]();
+    // The turn ends there: the model isn't asked what to say.
+    modelThat(report());
+    const { ticket, result, calls } = await ask();
+    expect(result.outcome).toBe("escalated");
+    expect(result.answer).toContain("A teammate will review it");
+    expect(await reasonOf(ticket)).toBe("action");
+    expect(await calls()).toMatchObject([{ status }]);
+  });
+
+  it("hands over when its run died halfway", async () => {
+    await saveIssues();
+    modelThat("NO_ANSWER");
+    const { ticket } = await ask();
+    const id = await write(ticket, "Hello?");
+    await db.insert(mcpToolCalls).values({
+      ticketId: ticket.id,
+      triggerMessageId: id,
+      server: "Acme",
+      tool: "Create issue",
+      effect: "action",
+      status: "running",
+      args: {},
+    });
+    modelThat();
+    expect((await reply(ticket, id)).outcome).toBe("escalated");
+    expect(await reasonOf(ticket)).toBe("action");
+  });
+
+  it("hands over when it worked but there is nothing to send", async () => {
+    await saveIssues();
+    modelThat(report(), "NO_ANSWER");
+    const { ticket, result } = await ask();
+    expect(result.outcome).toBe("escalated");
+    expect(await reasonOf(ticket)).toBe("action");
+  });
+
+  it("stops at the channel's hourly limit", async () => {
+    await saveIssues();
+    await db.insert(rateLimitBuckets).values({
+      key: `ai-action:${(await web()).id}`,
+      count: 30,
+      resetAt: new Date(Date.now() + 60_000),
+    });
+    modelThat(report());
+    const { calls } = await ask();
+    expect(server.issues).toEqual([]);
+    expect(await calls()).toMatchObject([{ status: "waiting" }]);
+  });
+
+  it("does nothing once a teammate took over", async () => {
+    await saveIssues();
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        await db.update(tickets).set({ aiState: "taken_over" });
+        return {
+          content: [
+            {
+              type: "tool-call" as const,
+              toolCallId: "1",
+              toolName: TOOL,
+              input: JSON.stringify({ title: "Export fails" }),
+            },
+          ],
+          finishReason: { unified: "tool-calls", raw: undefined },
+          usage: { inputTokens: { total: 1 }, outputTokens: { total: 1 } },
+          warnings: [],
+        } as any;
+      },
+    });
+    vi.mocked(getLanguageModel).mockResolvedValue(model as never);
+    const { result, calls } = await ask();
+    expect(result.skipReason).toBe("stale");
+    expect(server.issues).toEqual([]);
+    expect(await calls()).toEqual([]);
   });
 });
 

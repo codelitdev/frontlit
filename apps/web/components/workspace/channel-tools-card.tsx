@@ -22,11 +22,19 @@ import { Badge } from "@/components/ui/codelit/badge";
 import { Button } from "@/components/ui/codelit/button";
 import { Card, CardContent } from "@/components/ui/codelit/card";
 
-const SCOPE_SUMMARIES: Record<McpDataScope, string> = {
-  public: "AI runs it for anyone.",
-  requester:
-    "AI runs it for customers signed in to your product. A teammate runs it for anyone else.",
-  internal: "A teammate runs it.",
+const SCOPE_SUMMARIES: Record<McpToolEffect, Record<McpDataScope, string>> = {
+  lookup: {
+    public: "AI runs it for anyone.",
+    requester:
+      "AI runs it for customers signed in to your product. A teammate runs it for anyone else.",
+    internal: "A teammate runs it.",
+  },
+  action: {
+    public: "AI does it for anyone, without approval.",
+    requester:
+      "AI does it for customers signed in to your product. A teammate approves it for anyone else.",
+    internal: "A teammate approves it.",
+  },
 };
 
 const SECTIONS: Record<
@@ -41,7 +49,7 @@ const SECTIONS: Record<
   },
   action: {
     title: "Actions",
-    help: "Let AI prepare changes in your connected MCP servers, such as opening an issue. A teammate checks and approves each one in the inbox.",
+    help: "Let AI make changes in your connected MCP servers, such as opening an issue. A teammate approves each one in the inbox, unless you let AI do it alone.",
     add: "Add an action",
     saved: "Action saved.",
   },
@@ -216,10 +224,7 @@ function ToolSummary({
           {problem && <Badge variant="warning">Paused</Badge>}
         </div>
         <p className="text-sm text-muted-foreground">
-          {connection?.name} ·{" "}
-          {tool.effect === "action"
-            ? "A teammate approves it."
-            : SCOPE_SUMMARIES[tool.dataScope]}
+          {connection?.name} · {SCOPE_SUMMARIES[tool.effect][tool.dataScope]}
         </p>
         {problem && (
           <p className="text-sm">

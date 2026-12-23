@@ -29,6 +29,8 @@ import {
   MAX_MESSAGE_CHARS,
   MAX_LOOKUPS,
   MAX_OUTPUT_TOKENS,
+  MAX_OWN_ACTIONS,
+  OWN_ACTIONS_PER_CHANNEL,
   REPLIES_PER_CONNECTION,
   REPLIES_PER_PERSON,
   MODEL_STEPS_WITH_TOOLS,
@@ -43,8 +45,10 @@ import type { Channel } from "@frontlit/api-contract";
 import { getTicketConnection } from "../channels/connections";
 import { CHANNEL_RULES, handoffCopy } from "../channels/rules";
 import { typingDuring } from "../channels/typing";
-import { recordToolCall } from "../mcp-connections/calls";
-import { toolsForTicket } from "../mcp-connections/channel-tools";
+import { listAttachmentsForTicket } from "../tickets/attachments";
+import { mentionsFile } from "../channels/discord/incoming";
+import { ownActions, recordToolCall, runActionOnce } from "../mcp-connections/calls";
+import { isOwnAction, toolsForTicket } from "../mcp-connections/channel-tools";
 import { hit } from "./rate-limit";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
@@ -505,7 +509,28 @@ export async function runInboxAi(input: {
       policy.escalateAfterBotTurns
   )
     return escalateDeterministic("turn_cap");
-  const tools = await toolsForTicket(ticket, policy, aiConfig);
+  // An action that failed, or whose run died halfway, is a teammate's to check.
+  const { done, unsettled } = await ownActions(ticket.id);
+  if (unsettled) return escalateDeterministic("action");
+  const hasFile =
+    (await listAttachmentsForTicket(ticket.id)).length > 0 ||
+    messages.some((message) => mentionsFile(ticketMessageText(message.content)));
+  let actionsStarted = 0;
+  const tools = (await toolsForTicket(ticket, policy, aiConfig, hasFile)).map((tool) =>
+    isOwnAction(tool)
+      ? {
+          ...tool,
+          run: async (args: Record<string, unknown>) => {
+            if (++actionsStarted > MAX_OWN_ACTIONS) return null;
+            const { windowMs, max } = OWN_ACTIONS_PER_CHANNEL;
+            if (!(await hit(`ai-action:${policy.id}`, windowMs, max))) return null;
+            // Not once a teammate took over or the visitor wrote again.
+            if (!(await canCommit(ticket, claim, trigger.id)).ok) return null;
+            return runActionOnce(ticket.id, trigger.id, tool, args);
+          },
+        }
+      : tool,
+  );
   const estimated =
     estimateTokens(visitorText) +
     history.reduce((sum, turn) => sum + estimateTokens(turn.content), 0) +
@@ -557,6 +582,7 @@ export async function runInboxAi(input: {
         audience: ticket.audience,
         context: ticket.context,
         tools,
+        done,
         timeoutMs: timeoutFor(input.mode, tools.length > 0),
       }),
     );
@@ -573,7 +599,8 @@ export async function runInboxAi(input: {
 
     const waiting = generated.toolCalls.filter(({ outcome }) => !outcome);
     for (const { tool, args, outcome } of generated.toolCalls)
-      if (outcome) await recordToolCall(ticket.id, tool, args, outcome);
+      if (outcome && !isOwnAction(tool))
+        await recordToolCall(ticket.id, tool, args, outcome);
 
     if (generated.handoff) {
       const result = await escalateDeterministic(generated.handoff.reason, retrieval);
