@@ -51,6 +51,7 @@ function toPublic(row: ChannelToolRow, connection: McpConnectionRow): ChannelToo
     toolName: row.toolName,
     dataScope: row.dataScope,
     inputs: row.inputs,
+    whenToUse: row.whenToUse,
   };
 }
 
@@ -122,7 +123,7 @@ export async function saveChannelTool(
       "too_many_tools",
       `A channel can use up to ${MAX_TOOLS_PER_CHANNEL} tools.`,
     );
-  const { dataScope, inputs } = body;
+  const { dataScope, inputs, whenToUse } = body;
   const [row] = await db
     .insert(channelTools)
     .values({
@@ -131,6 +132,7 @@ export async function saveChannelTool(
       toolName: body.toolName,
       dataScope,
       inputs,
+      whenToUse,
     })
     .onConflictDoUpdate({
       target: [
@@ -138,7 +140,7 @@ export async function saveChannelTool(
         channelTools.mcpConnectionId,
         channelTools.toolName,
       ],
-      set: { dataScope, inputs, updatedAt: new Date() },
+      set: { dataScope, inputs, whenToUse, updatedAt: new Date() },
     })
     .returning();
   return toPublic(row, connection);
@@ -180,6 +182,8 @@ export type AttachedTool = {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** The team's words for when to use it, or empty. */
+  whenToUse: string;
   /** The AI may run it itself. Otherwise a teammate has to. */
   automatic: boolean;
   /** For the ticket. */
@@ -236,6 +240,7 @@ export async function toolsForTicket(
         name: modelToolName(connection.name, tool.name, taken),
         description: [tool.title, tool.description].filter(Boolean).join(": "),
         inputSchema: schemaForAi(tool.inputSchema, row.inputs),
+        whenToUse: row.whenToUse,
         automatic: runsAutomatically(row.dataScope, ticket),
         record: {
           channelToolId: row.id,

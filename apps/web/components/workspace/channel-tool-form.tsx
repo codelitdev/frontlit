@@ -83,6 +83,7 @@ export function ChannelToolForm({
   const [dataScope, setDataScope] = useState<McpDataScope>(
     initial?.dataScope ?? "internal",
   );
+  const [whenToUse, setWhenToUse] = useState(initial?.whenToUse ?? "");
   const [onlyLooksUp, setOnlyLooksUp] = useState(Boolean(initial));
   const tool = connections
     .find((item) => item.connectionId === mcpConnectionId)
@@ -118,6 +119,7 @@ export function ChannelToolForm({
       toolName,
       dataScope,
       inputs: inputsOf(fields, drafts),
+      whenToUse,
       onlyLooksUp: true,
     };
   }
@@ -164,6 +166,7 @@ export function ChannelToolForm({
                 setMcpConnectionId(connectionId);
                 setToolName(name);
                 setDrafts(next ? newDrafts(toolFields(next)) : {});
+                setWhenToUse("");
                 setOnlyLooksUp(false);
                 setError(null);
               }}
@@ -198,6 +201,23 @@ export function ChannelToolForm({
               {tool.description}
             </p>
           )}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="lookup-when">When should AI use this? (optional)</Label>
+            <Textarea
+              id="lookup-when"
+              rows={2}
+              maxLength={500}
+              value={whenToUse}
+              placeholder="When someone asks which products or brochures we have"
+              aria-describedby="lookup-when-help"
+              onChange={(event) => setWhenToUse(event.target.value)}
+            />
+            <p id="lookup-when-help" className="text-xs text-muted-foreground">
+              Say which questions it answers, in the words your customers use. Without
+              this, AI has only the tool&apos;s own description to go by.
+            </p>
+          </div>
 
           <div className="space-y-2.5">
             <p id="lookup-scope" className="text-sm font-medium">

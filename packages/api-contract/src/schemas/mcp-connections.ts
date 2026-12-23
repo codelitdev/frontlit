@@ -143,6 +143,9 @@ const toolSettings = {
   dataScope: mcpDataScopeSchema,
   /** By input name. An input that isn't listed is never sent. */
   inputs: z.record(z.string(), mcpToolInputSchema),
+  /** The team's own words for the AI. Tools describe themselves without
+   * knowing the business. */
+  whenToUse: z.string().trim().max(500).default(""),
 };
 
 /** A tool that a support channel's AI can use. */

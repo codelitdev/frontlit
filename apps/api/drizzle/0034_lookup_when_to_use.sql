@@ -1,0 +1,1 @@
+ALTER TABLE "channel_tools" ADD COLUMN "when_to_use" text DEFAULT '' NOT NULL;

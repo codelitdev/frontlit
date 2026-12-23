@@ -247,6 +247,12 @@ function toolInstructions(tools: AttachedTool[]) {
           `- Lookups a teammate runs: ${teammate}. Calling one hands the conversation to a teammate, who sees the inputs you wrote. Call one only when the answer needs it and the published content doesn't have it.`,
         ]
       : []),
+    ...tools
+      .filter((tool) => tool.whenToUse)
+      .map(
+        ({ name, whenToUse }) =>
+          `- The business says when to use ${name}: ${JSON.stringify(whenToUse)}. When a question fits that and the published content doesn't answer it, use ${name} before you say that you found nothing or ask what the visitor means.`,
+      ),
     "- If a lookup needs something the visitor hasn't said, ask for it first. Never guess an input.",
     "- A lookup already uses the visitor's own details where it needs them. You can't look up anyone else.",
     "- Never mention tools, lookups or the names of these systems.",

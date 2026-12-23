@@ -27,16 +27,32 @@ Connecting a server doesn't give AI anything yet.
 
 1. Open **Settings → Channels** and choose a channel, such as **Web chat**.
 2. Under **Lookups**, choose **Add a lookup**, then a tool.
-3. Under **What does it return?**, say whose data it is. See the next section.
-4. Say where each input comes from.
-5. Confirm that the tool only looks things up.
-6. Choose **Try it out** to run it once with sample details, and check that it
+3. Under **When should AI use this?**, say which questions it answers.
+4. Under **What does it return?**, say whose data it is. See
+   [Whose data it returns](#whose-data-it-returns).
+5. Say where each input comes from.
+6. Confirm that the tool only looks things up.
+7. Choose **Try it out** to run it once with sample details, and check that it
    returns what you expect.
-7. Choose **Save lookup**.
+8. Choose **Save lookup**.
 
 Each channel has its own lookups, up to 15.
 
 You need permission to manage integrations, and to change that channel.
+
+## When AI uses it
+
+AI searches your published content first, and uses a lookup when the content
+doesn't have the answer. To decide which one, it reads the tool's own
+description, which knows nothing about your business. A tool described as "Lists
+media items" doesn't look like an answer to "Which scanners do you sell?".
+
+Use **When should AI use this?** to make the connection, in the words your
+customers use: "When someone asks which scanners or other products we sell. Their
+brochures are stored here."
+
+AI still answers only from what the lookup returns. If it returns only file
+names, AI can't say what is in the files.
 
 ## Whose data it returns
 

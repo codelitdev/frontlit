@@ -175,6 +175,10 @@ preselect a suggestion but never turn a tool on. The person attaching the
 tool confirms that it only looks things up. Until phase 2, tools that make
 changes can't be attached.
 
+**When to use it** (optional): the team's own words, added to the AI's
+instructions. Tools describe themselves without knowing the business, so a
+model doesn't see that "List media" can answer a question about brochures.
+
 **Whose data**: public, the requester's own, or internal. This decides who
 the tool may run for (§6). Internal is the default.
 

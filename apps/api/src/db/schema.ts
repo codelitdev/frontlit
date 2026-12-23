@@ -1472,6 +1472,8 @@ export const channelTools = pgTable(
     toolName: text("tool_name").notNull(),
     dataScope: text("data_scope", { enum: mcpDataScopes }).notNull(),
     inputs: jsonb("inputs").$type<Record<string, McpToolInput>>().notNull(),
+    /** What the team tells the AI about when to use it. */
+    whenToUse: text("when_to_use").notNull().default(""),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

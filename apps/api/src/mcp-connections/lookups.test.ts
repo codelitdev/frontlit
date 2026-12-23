@@ -62,6 +62,7 @@ const save = async (body: Partial<SaveChannelToolBody>) =>
     toolName: "get_plan",
     dataScope: "requester",
     inputs: { email: from("requester.email") },
+    whenToUse: "",
     onlyLooksUp: true,
     ...body,
   });
@@ -236,6 +237,24 @@ describe("other lookups", () => {
     expect(await calls()).toMatchObject([{ args: { order_number: "17" } }]);
   });
 
+  it("tells the AI when the team wants it used", async () => {
+    const orders = {
+      toolName: "get_order",
+      dataScope: "public" as const,
+      inputs: { order_number: ai },
+    };
+    await save({ ...orders, whenToUse: "Questions about parcels" });
+    const told = modelThat("NO_ANSWER");
+    await ask();
+    expect(told.prompt()).toContain("when to use acme__get_order");
+    expect(told.prompt()).toContain("Questions about parcels");
+
+    await save(orders);
+    const untold = modelThat("NO_ANSWER");
+    await ask();
+    expect(untold.prompt()).not.toContain("when to use acme__get_order");
+  });
+
   it("never runs an internal one, even for a verified customer", async () => {
     await saveOrders("internal");
     modelThat({ tool: "acme__get_order", input: { order_number: "17" } });
@@ -358,6 +377,7 @@ describe("setting up a tool", () => {
       toolName: "get_plan",
       dataScope: "requester" as const,
       inputs: { email: from("requester.email") },
+      whenToUse: "",
       onlyLooksUp: true as const,
       args: {},
     };
