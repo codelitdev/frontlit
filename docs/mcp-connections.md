@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: phase 1 and approved actions (phase 2, first half) are built (§13). Decisions are recorded in §14.
+Status: phases 1 and 2 are built (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -164,14 +164,15 @@ tool has:
 **Kind**: a lookup or an action, chosen by the person who attaches it. Lookups and
 actions are separate lists on the page.
 
-**Mode** (for actions; until the second half of phase 2, always Ask a teammate). A lookup has no mode: whose data it returns
-already decides whether the AI or a teammate runs it (§6).
+**Who runs it** follows from whose data the tool touches (§6), so there is no
+separate mode. For an action the form asks it as "Does a teammate approve it
+first?":
 
-| Mode | Behaviour |
-| --- | --- |
-| Off | Default for every tool |
-| Ask a teammate | The AI fills in the inputs. The call waits on the ticket for Approve or Dismiss |
-| Automatic | Runs immediately |
+| Answer | Whose data | Behaviour |
+| --- | --- | --- |
+| Always (default) | Internal | The AI fills in the inputs. The call waits on the ticket for Approve or Dismiss |
+| Not for customers signed in to your product | Requester's own | Runs immediately for a verified requester, otherwise waits |
+| Never | Public | Runs immediately for anyone |
 
 A tool's own `readOnlyHint` is only a claim by its server, so it can
 preselect a suggestion but never turn a tool on. The person attaching the
@@ -231,7 +232,11 @@ threads are public to everyone in them, and the ticket's `audience` says so
 run automatically, even if the requester is verified. A correct answer to the
 right person would still show their data to everyone else.
 
-When either condition isn't met, the AI only suggests the lookup, with its
+**Third rule, for actions: files.** Once a conversation has a file, a teammate
+approves every action. A file's text can hold instructions for the AI that the
+person reading along never sees. Actions don't send files either.
+
+When a condition isn't met, the AI only suggests the lookup, with its
 inputs filled in, and hands the conversation to a teammate. The agent runs it
 with one click and sees the result on the ticket. The visitor sees nothing, and the result is never posted to the
 thread. The reply box already warns the agent when a reply will be public. If a mapped value is missing altogether,
@@ -272,9 +277,12 @@ form), so the screen says so when an event carries unverified details.
   connection or tool names. Agents see them on the ticket.
 - Completed actions are evidence too, so "I've booked that for
   Tuesday" is allowed after a success and only then.
-- If a tool fails, the model is told it failed, and answers from docs or asks
+- If a lookup fails, the model is told it failed, and answers from docs or asks
   for a better input. Otherwise the conversation goes to a teammate, who can try
   the lookup again. Error text from the server never reaches the visitor.
+- If an action the AI runs itself doesn't clearly succeed, the turn ends and the
+  conversation goes to a teammate, whatever the model wrote. The same happens
+  when it succeeded but there is no answer to send.
 - Results are untrusted data: escaped and delimited like search results,
   text only, and cut to 8,000 characters.
 
@@ -282,17 +290,19 @@ form), so the screen says so when an event carries unverified details.
 
 Every call is recorded in `mcp_tool_calls` **before** it is sent.
 
-- For tools that make changes, `(trigger message, tool)` is unique. A
-  retried run finds the row and reuses its result instead of calling again.
-  A row still `running` after its run's lease expired means the process died
-  mid-call; it becomes `unknown`.
+- For actions the AI runs itself, `(trigger message, tool)` is unique. A
+  retried run finds the row and reuses its result instead of calling again. If
+  the inputs differ, a teammate decides about the second one.
+- A row that didn't clearly succeed (the process died, no answer came, or it was
+  refused) sends the conversation to a teammate before the AI runs again.
 - Immediately before an action the AI runs itself, the executor repeats the existing
   `canCommit` check, so nothing runs after a teammate has taken over.
 - A timeout after sending means we don't know whether it worked. The row
   becomes `unknown`, is **never retried automatically**, and the agent sees
   "This may have completed. Check the other system before trying again."
-- Earlier calls on the ticket are given to the model so a
-  follow-up message doesn't repeat an action that is already done.
+- Actions the AI did earlier on the ticket are given to the model, as evidence it
+  can cite, so a follow-up message doesn't repeat one. Results of what a teammate
+  ran are not: only the team sees those.
 
 **Approval** needs no paused model run. Calling the tool ends the run, saves the
 call as `waiting` and hands the conversation over, so the agent gets the
@@ -323,7 +333,8 @@ later from another person and process.
 | Whole background run (every channel except Web) | 30 s | 60 s |
 | Model steps | 4 | 6 |
 | Output tokens per step | 800 | 1,500 (tool inputs count as output) |
-| Tool calls per run | none | 6, of which 2 actions |
+| Lookups per run | none | 6 |
+| Actions the AI runs itself | none | 2 per run and 30 per hour in a channel; beyond that a teammate decides |
 
 Teams without tools keep today's limits. Leases are derived from the
 timeouts, so they follow. support-channels.md §7.7 splits the worker into an AI
@@ -385,14 +396,13 @@ channelTools     // channelConnectionId, mcpConnectionId, toolName (unique)
                  //                         { by: "team", value: any JSON } }
                  //   a text in value that is one placeholder is replaced
                  // effect: lookup | action
-                 // automatic actions add: mode
 
 mcpToolCalls     // ticketId, channelToolId?, server and tool names
                  // args, result (truncated), error, decidedByAccountId
                  // effect
                  // status: waiting | running | succeeded | failed | unknown |
                  //         dismissed
-                 // automatic actions add: triggerMessageId
+                 // triggerMessageId, for actions the AI ran itself
                  // phase 3 adds: eventKey, and calls without a ticket
 
 tickets          // requesterVerified

@@ -41,7 +41,9 @@ import {
 } from "@/components/ui/codelit/select";
 import { Textarea } from "@/components/ui/codelit/textarea";
 
-const SCOPES: { value: McpDataScope; label: string; help: string }[] = [
+type Scope = { value: McpDataScope; label: string; help: string };
+
+const LOOKUP_SCOPES: Scope[] = [
   {
     value: "public",
     label: "Information anyone may see",
@@ -59,14 +61,36 @@ const SCOPES: { value: McpDataScope; label: string; help: string }[] = [
   },
 ];
 
+const ACTION_SCOPES: Scope[] = [
+  {
+    value: "internal",
+    label: "Always (recommended)",
+    help: "AI fills in the inputs, and nothing happens until a teammate approves it in the inbox. They can change what AI wrote.",
+  },
+  {
+    value: "requester",
+    label: "Not for customers signed in to your product",
+    help: "AI does it right away in chats inside your product, where your app says who the customer is. Everywhere else a teammate approves it.",
+  },
+  {
+    value: "public",
+    label: "Never",
+    help: "AI does it right away for anyone who writes to you, with whatever details they typed. Choose this only if an unwanted or made-up one does no harm.",
+  },
+];
+
 const COPY = {
   lookup: {
+    scopes: LOOKUP_SCOPES,
+    scopeQuestion: "What does it return?",
     noun: "lookup",
     whenPlaceholder: "When someone asks which products or brochures we have",
     whenHelp:
       "Say which questions it answers, in the words your customers use. Without this, AI has only the tool's own description to go by.",
   },
   action: {
+    scopes: ACTION_SCOPES,
+    scopeQuestion: "Does a teammate approve it first?",
     noun: "action",
     whenPlaceholder: "When someone reports a bug that the docs don't explain",
     whenHelp:
@@ -100,7 +124,9 @@ export function ChannelToolForm({
   const [toolName, setToolName] = useState(initial?.toolName);
   const copy = COPY[effect];
   const isLookup = effect === "lookup";
-  const [dataScope, setDataScope] = useState(initial?.dataScope);
+  // A lookup's scope has no safe guess. An action's does: ask a teammate.
+  const defaultScope: McpDataScope | undefined = isLookup ? undefined : "internal";
+  const [dataScope, setDataScope] = useState(initial?.dataScope ?? defaultScope);
   const [whenToUse, setWhenToUse] = useState(initial?.whenToUse ?? "");
   const [onlyLooksUp, setOnlyLooksUp] = useState(Boolean(initial));
   const tool = connections
@@ -131,14 +157,14 @@ export function ChannelToolForm({
   /** Throws a message for the person when something is missing. */
   function settings(): SaveChannelToolBody {
     if (!mcpConnectionId || !toolName) throw new Error("Choose a tool.");
-    if (isLookup && !dataScope) throw new Error("Choose what the tool returns.");
+    if (!dataScope) throw new Error("Choose what the tool returns.");
     if (isLookup && !onlyLooksUp)
       throw new Error("Confirm that this tool only looks things up.");
     return {
       mcpConnectionId,
       toolName,
       effect,
-      dataScope: dataScope ?? "internal",
+      dataScope,
       inputs: inputsOf(fields, drafts),
       whenToUse,
     };
@@ -186,7 +212,7 @@ export function ChannelToolForm({
                 setMcpConnectionId(connectionId);
                 setToolName(name);
                 setDrafts(next ? newDrafts(toolFields(next)) : {});
-                setDataScope(undefined);
+                setDataScope(defaultScope);
                 setWhenToUse("");
                 setOnlyLooksUp(false);
                 setError(null);
@@ -239,48 +265,52 @@ export function ChannelToolForm({
             </p>
           </div>
 
-          {isLookup && (
-            <div className="space-y-2.5">
-              <p id="lookup-scope" className="text-sm font-medium">
-                What does it return?
-              </p>
-              <RadioGroup
-                aria-labelledby="lookup-scope"
-                value={dataScope ?? ""}
-                onValueChange={(value) => {
-                  setDataScope(value as McpDataScope);
-                  setError(null);
-                }}
-              >
-                {SCOPES.map(({ value, label, help }) => (
-                  <div key={value} className="flex items-start gap-2">
-                    <RadioGroupItem
-                      id={`lookup-scope-${value}`}
-                      value={value}
-                      aria-describedby={`lookup-scope-${value}-help`}
-                      className="mt-0.5"
-                    />
-                    <div>
-                      <Label htmlFor={`lookup-scope-${value}`}>{label}</Label>
-                      <p
-                        id={`lookup-scope-${value}-help`}
-                        className="mt-1 text-xs text-muted-foreground"
-                      >
-                        {help}
-                      </p>
-                    </div>
+          <div className="space-y-2.5">
+            <p id="lookup-scope" className="text-sm font-medium">
+              {copy.scopeQuestion}
+            </p>
+            <RadioGroup
+              aria-labelledby="lookup-scope"
+              value={dataScope ?? ""}
+              onValueChange={(value) => {
+                setDataScope(value as McpDataScope);
+                setError(null);
+              }}
+            >
+              {copy.scopes.map(({ value, label, help }) => (
+                <div key={value} className="flex items-start gap-2">
+                  <RadioGroupItem
+                    id={`lookup-scope-${value}`}
+                    value={value}
+                    aria-describedby={`lookup-scope-${value}-help`}
+                    className="mt-0.5"
+                  />
+                  <div>
+                    <Label htmlFor={`lookup-scope-${value}`}>{label}</Label>
+                    <p
+                      id={`lookup-scope-${value}-help`}
+                      className="mt-1 text-xs text-muted-foreground"
+                    >
+                      {help}
+                    </p>
                   </div>
-                ))}
-              </RadioGroup>
-            </div>
-          )}
+                </div>
+              ))}
+            </RadioGroup>
+            {!isLookup && dataScope !== "internal" && (
+              <Banner variant="warning">
+                AI can misunderstand people, and an action can&apos;t be undone here.
+                Once a conversation has a file, a teammate approves every action.
+              </Banner>
+            )}
+          </div>
 
           {fields.length > 0 && (
             <fieldset className="space-y-4">
               <legend className="text-sm font-medium">Inputs</legend>
               <p className="text-xs text-muted-foreground">
                 {dataScope === "requester"
-                  ? "Take the input that says whose data to return from the customer's details, not from AI. AI and the customer can't change it."
+                  ? `Take the input that says whose data to ${isLookup ? "return" : "change"} from the customer's details, not from AI. AI and the customer can't change it.`
                   : "AI and the customer can't change an input unless you leave it to AI."}
               </p>
               {fields.map((field) => (
@@ -326,12 +356,12 @@ export function ChannelToolForm({
               />
             </>
           ) : (
-            <p className="text-sm">
-              Nothing happens until a teammate approves it. They see the inputs in the
-              inbox and can change what AI wrote.
-              {tool.readOnlyHint &&
-                " The server says that this tool only looks things up, so it may work better as a lookup."}
-            </p>
+            tool.readOnlyHint && (
+              <p className="text-sm">
+                The server says that this tool only looks things up, so it may work
+                better as a lookup.
+              </p>
+            )
           )}
         </>
       )}

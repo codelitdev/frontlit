@@ -131,13 +131,13 @@ export const mcpToolInputSchema = z.discriminatedUnion("by", [
 ]);
 export type McpToolInput = z.infer<typeof mcpToolInputSchema>;
 
-/** Whose data a tool returns (docs/mcp-connections.md §6). It decides whether
- * the AI may run it or a teammate has to. */
+/** Whose data a tool returns or changes (docs/mcp-connections.md §6). It
+ * decides whether the AI may run it or a teammate has to. */
 export const mcpDataScopeSchema = z.enum(["public", "requester", "internal"]);
 export type McpDataScope = z.infer<typeof mcpDataScopeSchema>;
 
-/** What the team uses a tool for. An `action` changes something, so a teammate
- * approves every call. A `lookup` doesn't, which the person who added it
+/** What the team uses a tool for. An `action` changes something, so it never
+ * runs twice by itself. A `lookup` doesn't, which the person who added it
  * confirmed: a server's own claim isn't enough. */
 export const mcpToolEffectSchema = z.enum(["lookup", "action"]);
 export type McpToolEffect = z.infer<typeof mcpToolEffectSchema>;
@@ -147,7 +147,7 @@ const toolSettings = {
   mcpConnectionId: z.string(),
   toolName: z.string(),
   effect: mcpToolEffectSchema,
-  /** For a lookup. An action always counts as internal. */
+  /** For an action, `internal` means that a teammate approves every call. */
   dataScope: mcpDataScopeSchema,
   /** By input name. An input that isn't listed is never sent. */
   inputs: z.record(z.string(), mcpToolInputSchema),

@@ -1509,6 +1509,10 @@ export const mcpToolCalls = pgTable(
     channelToolId: text("channel_tool_id").references(() => channelTools.id, {
       onDelete: "set null",
     }),
+    /** The message that made the AI run an action itself. */
+    triggerMessageId: text("trigger_message_id").references(() => ticketMessages.id, {
+      onDelete: "set null",
+    }),
     server: text("server").notNull(),
     tool: text("tool").notNull(),
     effect: text("effect", { enum: mcpToolEffects }).notNull().default("lookup"),
@@ -1526,6 +1530,11 @@ export const mcpToolCalls = pgTable(
   (table) => [
     index("mcp_tool_calls_ticket_idx").on(table.ticketId, table.createdAt),
     index("mcp_tool_calls_created_idx").on(table.createdAt),
+    // One message never makes the AI repeat an action.
+    uniqueIndex("mcp_tool_calls_trigger_idx").on(
+      table.triggerMessageId,
+      table.channelToolId,
+    ),
     publicIdCheck("call_id", "mtc"),
   ],
 );

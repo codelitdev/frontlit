@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import type { TicketToolCall } from "@frontlit/api-contract";
-import { and, asc, eq, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   accounts,
@@ -51,6 +52,78 @@ export async function recordToolCall(
       ? outcomeColumns(outcome, tool.record.effect)
       : { status: "waiting" as const }),
   });
+}
+
+/**
+ * Runs an action for the AI, at most once for the message that led to it: the
+ * call is stored before it is sent, so a retry of the reply finds it. Null when
+ * the same message asked for something else, which a teammate has to decide.
+ */
+export async function runActionOnce(
+  ticketDbId: string,
+  triggerMessageId: string,
+  tool: AttachedTool,
+  args: Record<string, unknown>,
+): Promise<ToolOutcome | null> {
+  const [started] = await db
+    .insert(mcpToolCalls)
+    .values({
+      ticketId: ticketDbId,
+      triggerMessageId,
+      ...tool.record,
+      args,
+      status: "running",
+    })
+    .onConflictDoNothing()
+    .returning({ id: mcpToolCalls.id });
+  if (!started) {
+    const earlier = await db.query.mcpToolCalls.findFirst({
+      where: and(
+        eq(mcpToolCalls.triggerMessageId, triggerMessageId),
+        eq(mcpToolCalls.channelToolId, tool.record.channelToolId),
+      ),
+    });
+    if (!earlier || !isDeepStrictEqual(earlier.args, args)) return null;
+    return earlier.status === "succeeded"
+      ? { ok: true, text: earlier.result ?? "" }
+      : { ok: false, error: earlier.error ?? "It was already tried." };
+  }
+  const outcome = await tool.run(args);
+  if (outcome)
+    await db
+      .update(mcpToolCalls)
+      .set({ ...outcomeColumns(outcome, "action"), updatedAt: new Date() })
+      .where(eq(mcpToolCalls.id, started.id));
+  return outcome;
+}
+
+/** An action the AI did earlier in the conversation. */
+export type DoneAction = Pick<
+  typeof mcpToolCalls.$inferSelect,
+  "tool" | "args" | "result"
+>;
+
+const MAX_DONE_ACTIONS = 5;
+
+/** What the AI did itself on a ticket. `unsettled`: one of them may not have
+ * worked, and no teammate has looked at it yet. */
+export async function ownActions(
+  ticketDbId: string,
+): Promise<{ done: DoneAction[]; unsettled: boolean }> {
+  const rows = await db.query.mcpToolCalls.findMany({
+    where: and(
+      eq(mcpToolCalls.ticketId, ticketDbId),
+      isNotNull(mcpToolCalls.triggerMessageId),
+      isNull(mcpToolCalls.decidedByAccountId),
+    ),
+    orderBy: asc(mcpToolCalls.createdAt),
+  });
+  return {
+    done: rows.filter(({ status }) => status === "succeeded").slice(-MAX_DONE_ACTIONS),
+    unsettled: rows.some(({ status }) =>
+      ["running", "failed", "unknown"].includes(status),
+    ),
+  };
 }
 
 export async function ticketToolCalls(ticketDbId: string): Promise<TicketToolCall[]> {

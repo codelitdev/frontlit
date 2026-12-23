@@ -26,6 +26,10 @@ export const MODEL_STEPS_WITH_TOOLS = 6;
 export const CHAT_TIMEOUT_WITH_TOOLS_MS = 40_000;
 export const TICKET_TIMEOUT_WITH_TOOLS_MS = 60_000;
 export const MAX_LOOKUPS = 6;
+/** Actions the AI does itself: in one reply, and in one channel. Beyond that a
+ * teammate decides. */
+export const MAX_OWN_ACTIONS = 2;
+export const OWN_ACTIONS_PER_CHANNEL = { windowMs: 60 * 60_000, max: 30 };
 export const TICKET_PROVIDER_RETRIES = 2;
 export const RETRY_DELAY_MS = 15_000;
 /** AI replies in chat apps, where anyone can ask (support-channels.md §10). */

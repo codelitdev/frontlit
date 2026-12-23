@@ -1,6 +1,6 @@
 ---
-title: Let AI prepare actions
-description: Let AI fill in changes to your other systems, such as opening an issue, for a teammate to approve.
+title: Let AI take actions
+description: Let AI make changes in your other systems, such as opening an issue, with a teammate's approval or on its own.
 nav_order: 40
 ---
 
@@ -8,7 +8,8 @@ Customers often write because something has to be done: report a bug, book a
 call, extend a trial. AI can prepare that in a system you connect through MCP.
 A teammate checks it and approves it with one click.
 
-Nothing happens in the other system until someone approves it.
+Nothing happens in the other system until someone approves it, unless you
+[let AI do that action on its own](#let-ai-act-without-approval).
 
 ## Add an action
 
@@ -18,8 +19,10 @@ Nothing happens in the other system until someone approves it.
 4. Under **When should AI use this?**, say what a customer asks for or describes
    when this is the right step: "When someone reports a bug that the docs don't
    explain."
-5. Say where each input comes from. See [Inputs](/docs/teams/lookups#inputs).
-6. Choose **Save action**.
+5. Under **Does a teammate approve it first?**, keep **Always**, or see
+   [Let AI act without approval](#let-ai-act-without-approval).
+6. Say where each input comes from. See [Inputs](/docs/teams/lookups#inputs).
+7. Choose **Save action**.
 
 If a tool only reads, add it as a [lookup](/docs/teams/lookups) instead. Then AI
 may be able to run it without waiting for your team.
@@ -44,6 +47,34 @@ approved it. FrontLit deletes the inputs and results after 30 days.
 
 Outside chats [inside your product](/docs/developers/in-app-support), nothing
 proves who the customer is. Check before you change anything on their account.
+
+## Let AI act without approval
+
+For an action that does little harm when it's wrong, such as opening an issue,
+you can skip the approval. AI then does it during the conversation and tells the
+customer. Under **Does a teammate approve it first?**, choose:
+
+| Choice | AI does it alone for |
+| --- | --- |
+| **Always** | Nobody. A teammate approves every one |
+| **Not for customers signed in to your product** | Customers in chats [inside your product](/docs/developers/in-app-support). At least one input has to come from the customer's email, user ID or account ID, so AI can only change their record |
+| **Never** | Anyone who writes to you, in every conversation of that channel |
+
+Choose **Never** with care. Anyone can type any name or email in a public chat,
+and can talk AI into an action you didn't expect. Keep approval for anything that
+costs money, deletes something or changes an account.
+
+A teammate still has to approve an action when:
+
+- the conversation has a file, because text in a file can mislead AI;
+- one message asks for the same action twice with different details, or for more
+  than two actions;
+- AI already did 30 actions in that channel within an hour.
+
+If an action doesn't work, AI hands the conversation to your team. Actions that
+AI did alone are in the conversation too, with what was sent and what came back.
+
+Actions can't send files that a customer uploaded.
 
 ## When an action doesn't work
 

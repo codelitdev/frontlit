@@ -253,6 +253,13 @@
       "when": 1798049582730,
       "tag": "0035_mcp_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798054656764,
+      "tag": "0036_automatic_actions",
+      "breakpoints": true
     }
   ]
 }
