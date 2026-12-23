@@ -208,6 +208,14 @@ import {
   upsertEspConfigBodySchema,
 } from "./schemas/esp";
 import { aiConfigSchema, updateAiConfigBodySchema } from "./schemas/ai";
+import {
+  createMcpConnectionBodySchema,
+  finishMcpSignInBodySchema,
+  inspectMcpServerBodySchema,
+  mcpConnectionSchema,
+  mcpServerSignInSchema,
+  updateMcpConnectionBodySchema,
+} from "./schemas/mcp-connections";
 
 const c = initContract();
 
@@ -1680,6 +1688,77 @@ const channelsContract = c.router(
   { metadata: { tag: "Channels" } },
 );
 
+const mcpConnectionParams = z.object({ connectionId: z.string() });
+
+const mcpConnectionsContract = c.router(
+  {
+    list: {
+      method: "GET",
+      path: "/mcp-connections",
+      responses: { 200: z.object({ items: z.array(mcpConnectionSchema) }) },
+      summary: "List the MCP servers the team connected, with their tools",
+    },
+    inspect: {
+      method: "POST",
+      path: "/mcp-connections/inspect",
+      body: inspectMcpServerBodySchema,
+      responses: { 200: mcpServerSignInSchema, 400: errorSchema },
+      summary: "Find out how an MCP server wants to be signed in to",
+    },
+    create: {
+      method: "POST",
+      path: "/mcp-connections",
+      body: createMcpConnectionBodySchema,
+      responses: { 201: mcpConnectionSchema, 400: errorSchema },
+      summary: "Connect an MCP server. With OAuth, `authorize` comes next",
+    },
+    update: {
+      method: "PATCH",
+      path: "/mcp-connections/:connectionId",
+      pathParams: mcpConnectionParams,
+      body: updateMcpConnectionBodySchema,
+      responses: { 200: mcpConnectionSchema, 400: errorSchema, 404: errorSchema },
+      summary: "Rename a connection, replace its API key or review changed tools",
+    },
+    remove: {
+      method: "DELETE",
+      path: "/mcp-connections/:connectionId",
+      pathParams: mcpConnectionParams,
+      body: c.noBody(),
+      responses: { 204: c.noBody(), 404: errorSchema },
+      summary: "Disconnect an MCP server and delete its credentials",
+    },
+    authorize: {
+      method: "POST",
+      path: "/mcp-connections/:connectionId/authorize",
+      pathParams: mcpConnectionParams,
+      body: c.noBody(),
+      responses: {
+        200: z.object({ url: z.string() }),
+        400: errorSchema,
+        404: errorSchema,
+      },
+      summary: "Get the page where a person signs in to the MCP server",
+    },
+    finishSignIn: {
+      method: "POST",
+      path: "/mcp-connections/oauth/finish",
+      body: finishMcpSignInBodySchema,
+      responses: { 200: mcpConnectionSchema, 400: errorSchema },
+      summary: "Finish signing in to an MCP server",
+    },
+    refreshTools: {
+      method: "POST",
+      path: "/mcp-connections/:connectionId/refresh-tools",
+      pathParams: mcpConnectionParams,
+      body: c.noBody(),
+      responses: { 200: mcpConnectionSchema, 400: errorSchema, 404: errorSchema },
+      summary: "Fetch the server's tools again and pause those that changed",
+    },
+  },
+  { metadata: { tag: "MCP connections" } },
+);
+
 const aiContract = c.router(
   {
     get: {
@@ -2163,6 +2242,7 @@ type ContractShape = {
   chatbot: typeof chatbotContract;
   ai: typeof aiContract;
   channels: typeof channelsContract;
+  mcpConnections: typeof mcpConnectionsContract;
   tickets: typeof ticketsContract;
   supportSessions: typeof supportSessionsContract;
   domains: typeof domainsContract;
@@ -2185,6 +2265,7 @@ export const contract: ContractShape = c.router({
   chatbot: chatbotContract,
   ai: aiContract,
   channels: channelsContract,
+  mcpConnections: mcpConnectionsContract,
   tickets: ticketsContract,
   supportSessions: supportSessionsContract,
   domains: domainsContract,

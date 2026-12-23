@@ -40,7 +40,13 @@ const ROUTE_ACCESS: readonly RouteAccess[] = [
   { href: "/settings/esp", permissions: ["esp:read"] },
   { href: "/settings/ai", permissions: ["ai:read"] },
   { href: "/settings/content", permissions: ["documentation:read"] },
-  { href: "/settings/integrations", permissions: ["documentation:manage"] },
+  { href: "/settings/integrations/mcp", permissions: ["integrations:read"] },
+  /** Shows only the integrations the member may see. */
+  {
+    href: "/settings/integrations",
+    permissions: ["documentation:manage", "integrations:read"],
+    permissionMode: "any",
+  },
   /** Lists only the channels the member may read. */
   {
     href: "/settings/channels",
@@ -69,6 +75,7 @@ const WORKSPACE_LANDING_PATHS = [
   "/settings/esp",
   "/settings/ai",
   "/settings/channels",
+  "/settings/integrations",
 ] as const;
 
 /** Editors are separate chrome-free routes, so they need their own explicit

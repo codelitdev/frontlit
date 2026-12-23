@@ -30,6 +30,7 @@ import domainsRoutes from "./domains/routes";
 import settingsRoutes from "./settings/routes";
 import aiRoutes from "./ai/routes";
 import channelRoutes from "./channels/routes";
+import mcpConnectionRoutes from "./mcp-connections/routes";
 import publicRoutes from "./public/routes";
 import inboundMailRoutes from "./mail/routes";
 import metricsRoutes from "./metrics/routes";
@@ -151,6 +152,7 @@ export function createApp() {
   app.use(settingsRoutes);
   app.use(aiRoutes);
   app.use(channelRoutes);
+  app.use(mcpConnectionRoutes);
 
   app.use(
     (

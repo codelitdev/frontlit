@@ -53,6 +53,15 @@ describe("isNavItemActive", () => {
     expect(
       canAccessWorkspacePath("/settings/integrations", team(["documentation:manage"])),
     ).toBe(true);
+    expect(
+      canAccessWorkspacePath("/settings/integrations", team(["integrations:read"])),
+    ).toBe(true);
+    expect(
+      canAccessWorkspacePath(
+        "/settings/integrations/mcp/mcp_1",
+        team(["documentation:manage"]),
+      ),
+    ).toBe(false);
     expect(canAccessWorkspacePath("/", readOnlyDocs)).toBe(false);
     expect(canAccessWorkspacePath("/content", readOnlyDocs)).toBe(true);
     expect(canAccessWorkspacePath("/website/pages", readOnlyDocs)).toBe(false);

@@ -479,6 +479,29 @@ export const REST_OPERATION_POLICIES = {
   "ai.get": teamPermission("ai:read", "unsupported"),
   "ai.update": teamPermission("ai:write", "unsupported"),
   "ai.remove": teamPermission("ai:write", "unsupported"),
+  // An agent that could connect a server could also give itself its tools, so
+  // changing these takes a signed-in person.
+  "mcpConnections.list": teamPermission("integrations:read", "unsupported"),
+  "mcpConnections.inspect": teamPermission("integrations:write", "unsupported", "deny"),
+  "mcpConnections.create": teamPermission("integrations:write", "unsupported", "deny"),
+  "mcpConnections.update": teamPermission("integrations:write", "unsupported", "deny"),
+  "mcpConnections.remove": teamPermission("integrations:write", "unsupported", "deny"),
+  "mcpConnections.authorize": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+  "mcpConnections.finishSignIn": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+  "mcpConnections.refreshTools": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+
   "channels.list": teamMember(MCP_SCOPES.chatbotRead),
   "channels.update": teamMember(MCP_SCOPES.chatbotWrite),
   "channels.disconnect": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
