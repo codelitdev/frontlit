@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   isStaleTeamSelectionError,
   needsTeamSelection,
@@ -52,7 +52,9 @@ describe("resolveCurrentTeamId", () => {
     expect(resolveCurrentTeamId([{ teamId: "team_a" }])).toBe("team_a");
   });
 
-  it("returns null when there are several teams and no cookie", () => {
+  it("returns null when there are several teams and no cookie", async () => {
+    vi.resetModules();
+    const { resolveCurrentTeamId } = await import("./tokens");
     expect(
       resolveCurrentTeamId([{ teamId: "team_a" }, { teamId: "team_b" }]),
     ).toBeNull();
@@ -60,5 +62,50 @@ describe("resolveCurrentTeamId", () => {
 
   it("returns null when the account has no teams", () => {
     expect(resolveCurrentTeamId([])).toBeNull();
+  });
+});
+
+describe("a tab's team", () => {
+  const teams = [{ teamId: "team_a" }, { teamId: "team_b" }];
+  const events = new EventTarget();
+  const page = Object.assign(events, { cookie: "", visibilityState: "visible" });
+
+  /** Loads the page afresh, as a new tab would. */
+  async function openTab(cookie: string) {
+    vi.resetModules();
+    page.cookie = cookie;
+    vi.stubGlobal("document", page);
+    vi.stubGlobal(
+      "window",
+      Object.assign(new EventTarget(), { location: { protocol: "https:" } }),
+    );
+    return import("./tokens");
+  }
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stays the same when another tab switches", async () => {
+    const tab = await openTab("frontlit_team_id=team_a");
+    expect(tab.teamHeaders()).toEqual({});
+    expect(tab.resolveCurrentTeamId(teams)).toBe("team_a");
+    page.cookie = "frontlit_team_id=team_b";
+    expect(tab.resolveCurrentTeamId(teams)).toBe("team_a");
+    expect(tab.teamHeaders()).toEqual({ "x-frontlit-team-id": "team_a" });
+  });
+
+  it("falls back to the selected team when the tab's team is gone", async () => {
+    const tab = await openTab("frontlit_team_id=team_a");
+    tab.resolveCurrentTeamId(teams);
+    page.cookie = "frontlit_team_id=team_b";
+    expect(tab.resolveCurrentTeamId([{ teamId: "team_b" }])).toBe("team_b");
+  });
+
+  it("becomes the selected team when someone returns to the tab", async () => {
+    const tab = await openTab("frontlit_team_id=team_a");
+    tab.resolveCurrentTeamId(teams);
+    const stop = tab.keepTeamCookieInStep();
+    page.cookie = "frontlit_team_id=team_b";
+    page.dispatchEvent(new Event("visibilitychange"));
+    expect(page.cookie).toContain("frontlit_team_id=team_a;");
+    stop();
   });
 });

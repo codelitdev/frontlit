@@ -23,6 +23,8 @@ import {
   clearTeamIdCookie,
   isStaleTeamSelectionError,
   needsTeamSelection,
+  teamHeaders,
+  TEAM_ID_HEADER,
 } from "./tokens";
 
 function describeApiError(code: string): string {
@@ -34,7 +36,7 @@ function describeApiError(code: string): string {
     case "GITHUB_CHECK_NOT_FOUND":
       return "This documentation check is unavailable.";
     case "insufficient_permission":
-      return "You don't have permission to do that.";
+      return "You don't have permission for this in this workspace.";
     case "owner_required":
       return "Only the team owner can do that.";
     case "recent_authentication_required":
@@ -54,7 +56,7 @@ function describeApiError(code: string): string {
  */
 const client = initClient(contract, {
   baseUrl: "/api/proxy",
-  baseHeaders: {},
+  baseHeaders: { [TEAM_ID_HEADER]: () => teamHeaders()[TEAM_ID_HEADER] ?? "" },
 });
 
 // Broadcast so components with their own team-list fetch (e.g. the
@@ -107,7 +109,9 @@ async function unwrap<T>(
   const code = errorBody?.code || errorBody?.error || `request_failed`;
   throw new ApiError(
     result.status,
-    errorBody?.error_description ||
+    // The API names the permission it wanted, which means nothing to a person.
+    (code === "insufficient_permission" && describeApiError(code)) ||
+      errorBody?.error_description ||
       errorBody?.diagnostics?.[0]?.message ||
       // Coded errors carry a human message in `error`; plain errors use it as the code.
       (errorBody?.code && errorBody.error && errorBody.error !== errorBody.code

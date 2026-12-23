@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ApiError } from "@/lib/api-client";
 import { listTeams, type TeamMembership } from "@/lib/api";
-import { resolveCurrentTeamId } from "@/lib/tokens";
+import { keepTeamCookieInStep, resolveCurrentTeamId } from "@/lib/tokens";
 import { canAccessEditorPath, getEditorFallbackPath } from "@/lib/workspace-access";
 import { FullScreenLoading } from "@/components/workspace/loading";
 
@@ -52,6 +52,8 @@ export function EditorAccessGate({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  useEffect(keepTeamCookieInStep, []);
 
   const allowed = canAccessEditorPath(pathname, team);
   const fallback = getEditorFallbackPath(pathname, team);

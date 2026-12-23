@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Upload as TUSUpload, type UploadOptions } from "tus-js-client";
+import { teamHeaders } from "./tokens";
 
 /**
  * Direct-to-MediaLit resumable upload, ported from
@@ -31,7 +32,10 @@ export function useMediaLit({
     signature?: string;
     endpoint?: string;
   }> {
-    const res = await fetch(signatureEndpoint, { method: "POST" });
+    const res = await fetch(signatureEndpoint, {
+      method: "POST",
+      headers: teamHeaders(),
+    });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error ?? "Failed to obtain upload signature.");

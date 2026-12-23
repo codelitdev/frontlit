@@ -11,7 +11,7 @@ import {
 import { usePathname, useRouter } from "next/navigation";
 import { listTeams, TEAMS_CHANGED_EVENT, type TeamMembership } from "@/lib/api";
 import { ApiError } from "@/lib/api-client";
-import { resolveCurrentTeamId } from "@/lib/tokens";
+import { keepTeamCookieInStep, resolveCurrentTeamId } from "@/lib/tokens";
 import {
   canAccessWorkspacePath,
   getWorkspaceLandingPath,
@@ -57,6 +57,8 @@ export function WorkspaceAccessProvider({ children }: { children: React.ReactNod
     window.addEventListener(TEAMS_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(TEAMS_CHANGED_EVENT, refresh);
   }, [refresh]);
+
+  useEffect(keepTeamCookieInStep, []);
 
   const currentTeam = teams.find((team) => team.teamId === currentTeamId) ?? null;
   const canAccess = useCallback(
