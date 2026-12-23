@@ -82,3 +82,17 @@ describe("tool inputs", () => {
     expect(wrong("filters")).toThrow("valid JSON");
   });
 });
+
+describe("an automation's inputs", () => {
+  it("start as fixed values, since AI doesn't fill them in", () => {
+    const drafts = newDrafts(fields, "fixed");
+    expect(drafts.query.source).toBe("fixed");
+    expect(drafts.limit.source).toBe("none");
+  });
+
+  it("come back as the detail that was saved", () => {
+    expect(draftOf(fields[0], { by: "team", value: "{{lead.page}}" }).source).toBe(
+      "lead.page",
+    );
+  });
+});

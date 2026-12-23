@@ -10,6 +10,7 @@ vi.mock("../documentation/publications", () => ({
   documentationEvidenceAllowed: vi.fn().mockResolvedValue(true),
 }));
 vi.mock("../tickets/notify", () => ({
+  inboxUrl: (ticketId: string) => `http://localhost:3000/?ticket=${ticketId}`,
   notifyRequesterOfReply: vi.fn(),
   notifyRequesterOfReplies: vi.fn(),
   notifyRequesterOfTicketCreated: vi.fn(),

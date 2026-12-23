@@ -21,10 +21,10 @@ import {
   toolFields,
   usedPlaceholders,
   type InputDraft,
-  type InputSource,
   type ToolField,
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
+import { ToolInputRow } from "@/components/workspace/tool-input-row";
 import { Button } from "@/components/ui/codelit/button";
 import { Checkbox } from "@/components/ui/codelit/checkbox";
 import { Input } from "@/components/ui/codelit/input";
@@ -314,10 +314,13 @@ export function ChannelToolForm({
                   : "AI and the customer can't change an input unless you leave it to AI."}
               </p>
               {fields.map((field) => (
-                <InputRow
+                <ToolInputRow
                   key={field.name}
                   field={field}
                   draft={drafts[field.name] ?? { source: "none", text: "" }}
+                  placeholders={PLACEHOLDERS}
+                  fromLabel="From the conversation"
+                  allowAi
                   onChange={(draft) => {
                     setDrafts({ ...drafts, [field.name]: draft });
                     setError(null);
@@ -380,77 +383,6 @@ export function ChannelToolForm({
         </Button>
       </div>
     </form>
-  );
-}
-
-function InputRow({
-  field,
-  draft,
-  onChange,
-}: {
-  field: ToolField;
-  draft: InputDraft;
-  onChange: (draft: InputDraft) => void;
-}) {
-  const id = `lookup-input-${field.name}`;
-  const value = {
-    id: `${id}-value`,
-    "aria-label": `Value for ${field.name}`,
-    value: draft.text,
-  };
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="font-mono text-xs break-all">
-        {field.name}
-      </Label>
-      {field.description && (
-        <p className="text-xs break-words text-muted-foreground">{field.description}</p>
-      )}
-      <Select
-        value={draft.source}
-        onValueChange={(source) =>
-          onChange({ source: source as InputSource, text: draft.text })
-        }
-      >
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="ai">AI decides</SelectItem>
-          <SelectItem value="fixed">Always the same value</SelectItem>
-          {!field.required && <SelectItem value="none">Leave out</SelectItem>}
-          <SelectGroup>
-            <SelectLabel>From the conversation</SelectLabel>
-            {PLACEHOLDERS.map((name) => (
-              <SelectItem key={name} value={name}>
-                {PLACEHOLDER_LABELS[name]}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-      {draft.source === "fixed" &&
-        (field.isLong ? (
-          <>
-            <Textarea
-              {...value}
-              rows={5}
-              className="font-mono text-xs"
-              aria-describedby={`${id}-help`}
-              onChange={(event) => onChange({ ...draft, text: event.target.value })}
-            />
-            <p id={`${id}-help`} className="text-xs text-muted-foreground">
-              Write it as JSON. To use a detail of the conversation, put it in as a
-              whole value: {PLACEHOLDERS.map((name) => `"{{${name}}}"`).join(", ")}.
-            </p>
-          </>
-        ) : (
-          <Input
-            {...value}
-            onChange={(event) => onChange({ ...draft, text: event.target.value })}
-          />
-        ))}
-    </div>
   );
 }
 

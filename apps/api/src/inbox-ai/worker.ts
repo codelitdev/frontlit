@@ -179,7 +179,7 @@ export async function processOneChannelMessage(): Promise<boolean> {
 }
 
 /** Runs jobs one after another, then checks for more every two seconds. */
-function startLoop(name: string, processOne: () => Promise<boolean>) {
+export function startLoop(name: string, processOne: () => Promise<boolean>) {
   let stopped = false;
   async function tick() {
     try {
@@ -200,7 +200,7 @@ function startLoop(name: string, processOne: () => Promise<boolean>) {
   };
 }
 
-function stopAll(stops: (() => void)[]) {
+export function stopAll(stops: (() => void)[]) {
   return () => {
     for (const stop of stops) stop();
   };

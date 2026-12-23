@@ -821,6 +821,81 @@ export const mcpConnections = pgTable(
   ],
 );
 
+export const mcpEvents = ["lead.captured", "ticket.created"] as const;
+export const mcpRunStatuses = [
+  "pending",
+  "running",
+  "succeeded",
+  "failed",
+  "unknown",
+] as const;
+
+/** Runs a tool every time an event happens (docs/mcp-connections.md §12). */
+export const mcpAutomations = pgTable(
+  "mcp_automations",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    automationId: text("automation_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("mau")),
+    mcpConnectionId: text("mcp_connection_id")
+      .notNull()
+      .references(() => mcpConnections.id, { onDelete: "cascade" }),
+    event: text("event", { enum: mcpEvents }).notNull(),
+    toolName: text("tool_name").notNull(),
+    inputs: jsonb("inputs").$type<Record<string, McpToolInput>>().notNull(),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("mcp_automations_tool_idx").on(
+      table.mcpConnectionId,
+      table.event,
+      table.toolName,
+    ),
+    publicIdCheck("automation_id", "mau"),
+  ],
+);
+
+/** One automation for one event: both the queue and the log. */
+export const mcpAutomationRuns = pgTable(
+  "mcp_automation_runs",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    runId: text("run_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("mrn")),
+    mcpConnectionId: text("mcp_connection_id")
+      .notNull()
+      .references(() => mcpConnections.id, { onDelete: "cascade" }),
+    /** Null once the automation was removed. */
+    automationId: text("automation_id").references(() => mcpAutomations.id, {
+      onDelete: "set null",
+    }),
+    ticketId: text("ticket_id").references(() => tickets.id, { onDelete: "cascade" }),
+    event: text("event", { enum: mcpEvents }).notNull(),
+    toolName: text("tool_name").notNull(),
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    status: text("status", { enum: mcpRunStatuses }).notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),
+    result: text("result"),
+    error: text("error"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("mcp_automation_runs_poll_idx").on(table.status, table.nextAttemptAt),
+    index("mcp_automation_runs_connection_idx").on(
+      table.mcpConnectionId,
+      table.createdAt,
+    ),
+    publicIdCheck("run_id", "mrn"),
+  ],
+);
+
 // ---------------------------------------------------------------------------
 // Team settings (branding + code snippets). One row per team, lazily
 // created on first read — mirrors chatbotSettings.

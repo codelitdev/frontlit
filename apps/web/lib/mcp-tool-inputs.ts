@@ -1,11 +1,15 @@
 import {
+  MCP_PLACEHOLDERS,
   mcpPlaceholderOf,
+  type McpEventPlaceholder,
   type McpPlaceholder,
   type McpTool,
   type McpToolInput,
 } from "@frontlit/api-contract";
 
-export const PLACEHOLDER_LABELS: Record<McpPlaceholder, string> = {
+export type Placeholder = McpPlaceholder | McpEventPlaceholder;
+
+export const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   "requester.email": "Customer's email",
   "requester.name": "Customer's name",
   "requester.externalId": "Customer's user ID",
@@ -13,12 +17,15 @@ export const PLACEHOLDER_LABELS: Record<McpPlaceholder, string> = {
   "ticket.id": "Conversation ID",
   "ticket.url": "Link to the conversation",
   "ticket.subject": "Conversation subject",
+  "ticket.message": "First message",
+  "ticket.channel": "Channel, such as web or email",
+  "lead.page": "Page they signed up on",
 };
-export const PLACEHOLDERS = Object.keys(PLACEHOLDER_LABELS) as McpPlaceholder[];
+export const PLACEHOLDERS: readonly McpPlaceholder[] = MCP_PLACEHOLDERS;
 
 /** What fills an input: the AI, a fixed value, nothing, or a detail of the
- * conversation. */
-export type InputSource = "ai" | "fixed" | "none" | McpPlaceholder;
+ * conversation or event. */
+export type InputSource = "ai" | "fixed" | "none" | Placeholder;
 export type InputDraft = { source: InputSource; text: string };
 
 export type ToolField = {
@@ -63,7 +70,7 @@ export function draftOf(field: ToolField, input: McpToolInput | undefined): Inpu
   if (input.by === "ai") return { source: "ai", text: "" };
   const name = mcpPlaceholderOf(input.value);
   if (name && name in PLACEHOLDER_LABELS)
-    return { source: name as McpPlaceholder, text: "" };
+    return { source: name as Placeholder, text: "" };
   return {
     source: "fixed",
     text:
@@ -73,13 +80,16 @@ export function draftOf(field: ToolField, input: McpToolInput | undefined): Inpu
   };
 }
 
-/** A new tool starts with its required inputs left to the AI. Optional ones
- * stay out, since they can widen what the tool returns. */
-export function newDrafts(fields: ToolField[]): Record<string, InputDraft> {
+/** A new tool starts with its required inputs left to the AI, if there is one.
+ * Optional ones stay out, since they can widen what the tool returns. */
+export function newDrafts(
+  fields: ToolField[],
+  forRequired: InputSource = "ai",
+): Record<string, InputDraft> {
   return Object.fromEntries(
     fields.map(({ name, required }) => [
       name,
-      { source: required ? "ai" : "none", text: "" },
+      { source: required ? forRequired : "none", text: "" },
     ]),
   );
 }

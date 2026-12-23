@@ -79,7 +79,7 @@ export async function listChannelTools(
 }
 
 /** The tool if it can be called now, or an error that says why not. */
-function usableTool(connection: McpConnectionRow, toolName: string): McpToolRow {
+export function usableTool(connection: McpConnectionRow, toolName: string): McpToolRow {
   const tool = connection.tools.find(({ name }) => name === toolName);
   if (!tool)
     throw new McpConnectionError("unknown_tool", "The server doesn't offer this tool.");

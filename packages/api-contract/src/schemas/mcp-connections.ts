@@ -207,6 +207,63 @@ export const ticketToolCallSchema = z.object({
 });
 export type TicketToolCall = z.infer<typeof ticketToolCallSchema>;
 
+/** What makes an automation run its tool (docs/mcp-connections.md §12). */
+export const mcpEventSchema = z.enum(["lead.captured", "ticket.created"]);
+export type McpEvent = z.infer<typeof mcpEventSchema>;
+
+/** What an automation's inputs can take from each event. */
+export const MCP_EVENT_PLACEHOLDERS = {
+  "lead.captured": ["requester.email", "lead.page"],
+  "ticket.created": [...MCP_PLACEHOLDERS, "ticket.message", "ticket.channel"],
+} as const satisfies Record<McpEvent, readonly string[]>;
+export type McpEventPlaceholder = (typeof MCP_EVENT_PLACEHOLDERS)[McpEvent][number];
+
+/** `pending`: about to run, or to be tried again at `nextAttemptAt`.
+ * `unknown`: it was sent, but no answer came, so it may have worked. */
+export const mcpRunStatusSchema = z.enum([
+  "pending",
+  "running",
+  "succeeded",
+  "failed",
+  "unknown",
+]);
+export type McpRunStatus = z.infer<typeof mcpRunStatusSchema>;
+
+export const saveMcpAutomationBodySchema = z.object({
+  event: mcpEventSchema,
+  toolName: z.string(),
+  /** By input name, all set by the team. An input that isn't listed is never
+   * sent. */
+  inputs: z.record(z.string(), mcpToolInputSchema),
+});
+export type SaveMcpAutomationBody = z.infer<typeof saveMcpAutomationBodySchema>;
+
+/** Runs one of the server's tools every time something happens. */
+export const mcpAutomationSchema = saveMcpAutomationBodySchema.extend({
+  automationId: z.string(),
+  lastRun: z
+    .object({ status: mcpRunStatusSchema, createdAt: z.string().nullable() })
+    .nullable(),
+});
+export type McpAutomation = z.infer<typeof mcpAutomationSchema>;
+
+export const mcpAutomationRunSchema = z.object({
+  runId: z.string(),
+  event: mcpEventSchema,
+  toolName: z.string(),
+  status: mcpRunStatusSchema,
+  /** What was sent, or will be. */
+  args: z.record(z.string(), z.any()),
+  result: z.string().nullable(),
+  error: z.string().nullable(),
+  attempts: z.number(),
+  nextAttemptAt: z.string().nullable(),
+  /** The conversation it ran for. */
+  ticketId: z.string().nullable(),
+  createdAt: z.string().nullable(),
+});
+export type McpAutomationRun = z.infer<typeof mcpAutomationRunSchema>;
+
 export const runToolCallBodySchema = z.object({
   /** Replaces what the AI wrote. */
   args: z.record(z.string(), z.any()).optional(),

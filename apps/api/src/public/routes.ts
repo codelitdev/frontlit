@@ -51,6 +51,7 @@ import {
 } from "../support/sessions";
 import { mintAccessGrant } from "../inbox-ai/grants";
 import { enqueueOutboxJob } from "../email/outbox";
+import { raiseEvent, raiseTicketCreated } from "../mcp-connections/events";
 import {
   addTicketMessage,
   createTicket,
@@ -1016,6 +1017,8 @@ const impl = s.router(contract.public, {
 
       if (existing) {
         ticket = existing.ticket;
+        // A chat that began with a file has no message yet.
+        const isFirst = (await getTicketMessages(ticket.id)).length === 0;
         const appended = await addTicketMessage({
           teamId: team.id,
           ticketDbId: ticket.id,
@@ -1023,6 +1026,7 @@ const impl = s.router(contract.public, {
           content: textTicketMessage(message || "Sent an attachment"),
         });
         triggerMessageId = appended.id;
+        if (isFirst) await raiseTicketCreated(ticket, message || "Sent an attachment");
         conversationToken = existing.token;
         if (attachmentIds.length) {
           await attachFilesToMessage({
@@ -1155,6 +1159,10 @@ const impl = s.router(contract.public, {
         email: body.email,
         sourcePageId: body.sourcePageId,
         sourcePath: body.sourcePath,
+      });
+      await raiseEvent(team.id, "lead.captured", {
+        "requester.email": body.email,
+        "lead.page": body.sourcePath,
       });
       return { status: 200, body: { accepted: true } };
     },

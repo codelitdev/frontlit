@@ -25,7 +25,9 @@ Nothing happens in the other system until someone approves it, unless you
 7. Choose **Save action**.
 
 If a tool only reads, add it as a [lookup](/docs/teams/lookups) instead. Then AI
-may be able to run it without waiting for your team.
+may be able to run it without waiting for your team. If something must happen
+every time, such as saving each new lead, add an
+[automation](/docs/teams/automations).
 
 You need permission to manage integrations, and to change that channel.
 

@@ -2,6 +2,7 @@ import {
   MCP_IDENTITY_PLACEHOLDERS,
   MCP_PLACEHOLDERS,
   mcpPlaceholderOf,
+  type McpEventPlaceholder,
   type McpPlaceholder,
   type McpToolInput,
 } from "@frontlit/api-contract";
@@ -10,7 +11,9 @@ import { inboxUrl } from "../tickets/notify";
 
 export type ToolInputs = Record<string, McpToolInput>;
 /** What a conversation has for each placeholder. */
-export type ToolFacts = Partial<Record<McpPlaceholder, string | null>>;
+export type ToolFacts = Partial<
+  Record<McpPlaceholder | McpEventPlaceholder, string | null>
+>;
 
 export function ticketFacts(ticket: typeof tickets.$inferSelect): ToolFacts {
   return {
@@ -54,6 +57,7 @@ type ObjectSchema = {
 export function inputsProblem(
   inputSchema: Record<string, unknown>,
   inputs: ToolInputs,
+  placeholders: readonly string[] = MCP_PLACEHOLDERS,
 ): string | null {
   const { properties = {}, required = [] } = inputSchema as ObjectSchema;
   for (const name of Object.keys(inputs))
@@ -67,7 +71,7 @@ export function inputsProblem(
     const name = mcpPlaceholderOf(text);
     if (!name)
       return `"${text}" mixes a placeholder with other text. A placeholder has to be the whole value.`;
-    if (!(MCP_PLACEHOLDERS as readonly string[]).includes(name))
+    if (!placeholders.includes(name))
       return `"${text}" isn't something FrontLit can fill in.`;
   }
   return null;
@@ -138,6 +142,20 @@ export function teamArgs(
     if (error instanceof MissingFactError) return null;
     throw error;
   }
+}
+
+/** The inputs for an event. One whose detail is missing stays out, since not
+ * every lead or ticket has them all. */
+export function eventArgs(
+  inputs: ToolInputs,
+  facts: ToolFacts,
+): Record<string, unknown> {
+  return Object.assign(
+    {},
+    ...Object.entries(inputs).map(([name, input]) =>
+      teamArgs({ [name]: input }, facts),
+    ),
+  );
 }
 
 /** Everything to send. The AI can add only the inputs left to it, so nothing
