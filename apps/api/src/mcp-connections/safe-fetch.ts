@@ -1,8 +1,7 @@
 import { lookup } from "node:dns/promises";
-import { request as httpRequest } from "node:http";
+import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
-import { Readable, Transform } from "node:stream";
 import { isPublicRoutableHost } from "@better-auth/core/utils/host";
 
 const MAX_RESPONSE_BYTES = 1024 * 1024;
@@ -42,7 +41,7 @@ export function assertAllowedUrl(url: URL): void {
     throw new BlockedAddressError("The address must start with https://.");
 }
 
-/** The address to connect to, after checking every one the name has. */
+/** The addresses to connect to. Every one the name has must be allowed. */
 async function resolveAllowed(url: URL) {
   assertAllowedUrl(url);
   const host = bareHost(url);
@@ -53,7 +52,7 @@ async function resolveAllowed(url: URL) {
     !addresses.every(({ address }) => isPublicRoutableHost(address))
   )
     throw new BlockedAddressError("This address isn't reachable from the internet.");
-  return addresses[0];
+  return addresses;
 }
 
 function toHeaders(raw: NodeJS.Dict<string | string[]>) {
@@ -63,8 +62,30 @@ function toHeaders(raw: NodeJS.Dict<string | string[]>) {
   return headers;
 }
 
+/** Reads the response up to the size limit. Not `Readable.toWeb`: in Bun,
+ * cancelling its stream while data arrives crashes the process. */
+function cappedBody(incoming: IncomingMessage): ReadableStream<Uint8Array> {
+  const chunks = incoming[Symbol.asyncIterator]();
+  let size = 0;
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await chunks.next();
+      if (done) return controller.close();
+      size += value.length;
+      if (size > MAX_RESPONSE_BYTES) {
+        incoming.destroy();
+        throw new Error("The response is too large");
+      }
+      controller.enqueue(value);
+    },
+    cancel() {
+      incoming.destroy();
+    },
+  });
+}
+
 async function send(url: URL, request: Request, body: Buffer, signal: AbortSignal) {
-  const address = await resolveAllowed(url);
+  const addresses = await resolveAllowed(url);
   const secure = url.protocol === "https:";
   return new Promise<Response>((resolve, reject) => {
     const outgoing = (secure ? httpsRequest : httpRequest)(
@@ -80,30 +101,18 @@ async function send(url: URL, request: Request, body: Buffer, signal: AbortSigna
         },
         signal,
         ...(secure && !isIP(bareHost(url)) ? { servername: url.hostname } : {}),
-        // Connects to the address that was checked, whatever DNS says next.
+        // Connects to an address that was checked, whatever DNS says next.
         lookup: (_host, options, callback) => {
-          if (options.all) callback(null, [address]);
-          else callback(null, address.address, address.family);
+          if (options.all) callback(null, addresses);
+          else callback(null, addresses[0].address, addresses[0].family);
         },
       },
       (incoming) => {
         const status = incoming.statusCode ?? 500;
-        let size = 0;
-        const capped = new Transform({
-          transform(chunk, _encoding, done) {
-            size += chunk.length;
-            if (size > MAX_RESPONSE_BYTES) {
-              done(new Error("The response is too large"));
-              outgoing.destroy();
-            } else done(null, chunk);
-          },
-        });
-        incoming.on("error", (error) => capped.destroy(error));
         const empty = request.method === "HEAD" || NO_BODY_STATUSES.has(status);
         if (empty) incoming.resume();
-        else incoming.pipe(capped);
         resolve(
-          new Response(empty ? null : (Readable.toWeb(capped) as ReadableStream), {
+          new Response(empty ? null : cappedBody(incoming), {
             status,
             statusText: incoming.statusMessage,
             headers: toHeaders(incoming.headers),

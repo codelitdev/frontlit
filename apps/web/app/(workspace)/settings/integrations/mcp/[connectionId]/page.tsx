@@ -147,8 +147,17 @@ export default function McpConnectionPage({
                 Nobody has signed in to this server yet, so it isn&apos;t connected.
               </Banner>
             )}
-            {connection.lastError && (
-              <Banner variant="warning">{connection.lastError}</Banner>
+            {connection.status === "needs_reconnect" ? (
+              <Banner variant="warning">
+                This server stopped accepting FrontLit&apos;s{" "}
+                {connection.authType === "header"
+                  ? "API key. Replace the key to reconnect."
+                  : "sign-in. Sign in again to reconnect."}
+              </Banner>
+            ) : (
+              connection.lastError && (
+                <Banner variant="warning">{connection.lastError}</Banner>
+              )
             )}
             <dl className="space-y-3 text-sm">
               <div>
