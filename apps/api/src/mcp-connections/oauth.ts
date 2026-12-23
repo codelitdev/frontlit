@@ -61,10 +61,11 @@ function clientMetadataUrl(): string | undefined {
     : undefined;
 }
 
+/** No `client_uri`: servers can require it to be on the API's own address, and
+ * the dashboard is elsewhere. */
 function clientMetadata(authMethod: string): OAuthClientMetadata {
   return {
     client_name: "FrontLit",
-    client_uri: webClientUrl,
     redirect_uris: [mcpRedirectUrl()],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
