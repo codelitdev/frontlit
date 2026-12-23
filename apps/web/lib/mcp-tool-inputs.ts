@@ -1,0 +1,122 @@
+import {
+  mcpPlaceholderOf,
+  type McpPlaceholder,
+  type McpTool,
+  type McpToolInput,
+} from "@frontlit/api-contract";
+
+export const PLACEHOLDER_LABELS: Record<McpPlaceholder, string> = {
+  "requester.email": "Customer's email",
+  "requester.name": "Customer's name",
+  "requester.externalId": "Customer's user ID",
+  "requester.accountId": "Customer's account ID",
+  "ticket.id": "Conversation ID",
+  "ticket.url": "Link to the conversation",
+  "ticket.subject": "Conversation subject",
+};
+export const PLACEHOLDERS = Object.keys(PLACEHOLDER_LABELS) as McpPlaceholder[];
+
+/** What fills an input: the AI, a fixed value, nothing, or a detail of the
+ * conversation. */
+export type InputSource = "ai" | "fixed" | "none" | McpPlaceholder;
+export type InputDraft = { source: InputSource; text: string };
+
+export type ToolField = {
+  name: string;
+  description: string;
+  required: boolean;
+  /** Its fixed value is plain text. Anything else is written as JSON. */
+  isText: boolean;
+  isLong: boolean;
+};
+
+export function toolFields(tool: McpTool): ToolField[] {
+  const { properties = {}, required = [] } = tool.inputSchema as {
+    properties?: Record<string, { type?: unknown; description?: unknown }>;
+    required?: string[];
+  };
+  return Object.entries(properties).map(([name, schema]) => {
+    const type = schema?.type;
+    return {
+      name,
+      description: typeof schema?.description === "string" ? schema.description : "",
+      required: required.includes(name),
+      isText: type === "string",
+      isLong: !["string", "number", "integer", "boolean"].includes(String(type)),
+    };
+  });
+}
+
+export function draftOf(field: ToolField, input: McpToolInput | undefined): InputDraft {
+  if (!input) return { source: "none", text: "" };
+  if (input.by === "ai") return { source: "ai", text: "" };
+  const name = mcpPlaceholderOf(input.value);
+  if (name && name in PLACEHOLDER_LABELS)
+    return { source: name as McpPlaceholder, text: "" };
+  return {
+    source: "fixed",
+    text:
+      field.isText && typeof input.value === "string"
+        ? input.value
+        : JSON.stringify(input.value, null, 2),
+  };
+}
+
+/** A new tool starts with its required inputs left to the AI. Optional ones
+ * stay out, since they can widen what the tool returns. */
+export function newDrafts(fields: ToolField[]): Record<string, InputDraft> {
+  return Object.fromEntries(
+    fields.map(({ name, required }) => [
+      name,
+      { source: required ? "ai" : "none", text: "" },
+    ]),
+  );
+}
+
+/** Reads a typed value. Throws a message for the person if it isn't valid. */
+export function parseValue(field: ToolField, text: string): unknown {
+  if (field.isText) {
+    if (!text) throw new Error(`Enter a value for ${field.name}.`);
+    return text;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(
+      field.isLong
+        ? `The value for ${field.name} has to be valid JSON.`
+        : `The value for ${field.name} has to be a number, true or false.`,
+    );
+  }
+}
+
+export function inputsOf(
+  fields: ToolField[],
+  drafts: Record<string, InputDraft>,
+): Record<string, McpToolInput> {
+  const inputs: Record<string, McpToolInput> = {};
+  for (const field of fields) {
+    const { source, text } = drafts[field.name] ?? { source: "none", text: "" };
+    if (source === "none") continue;
+    if (source === "ai") inputs[field.name] = { by: "ai" };
+    else if (source === "fixed")
+      inputs[field.name] = { by: "team", value: parseValue(field, text) };
+    else inputs[field.name] = { by: "team", value: `{{${source}}}` };
+  }
+  return inputs;
+}
+
+/** The conversation details that the inputs use, also inside fixed JSON. */
+export function usedPlaceholders(drafts: Record<string, InputDraft>): McpPlaceholder[] {
+  const all = Object.values(drafts);
+  return PLACEHOLDERS.filter((name) =>
+    all.some(
+      ({ source, text }) =>
+        source === name ||
+        (source === "fixed" &&
+          [...text.matchAll(/"\{\{\s*([\w.]+)\s*\}\}"/g)].some(
+            (match) => match[1] === name,
+          )),
+    ),
+  );
+}

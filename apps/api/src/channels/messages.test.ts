@@ -104,6 +104,7 @@ function answer(text: string) {
     handoff: null,
     grounded: true,
     documentationGap: false,
+    toolCalls: [],
   };
 }
 

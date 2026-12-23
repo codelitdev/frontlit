@@ -97,3 +97,101 @@ export const finishMcpSignInBodySchema = z.object({
   /** The provider's identity, when it sends one back. */
   iss: z.string().max(2000).optional(),
 });
+
+/** What a tool's input can take from the conversation instead of the AI. */
+export const MCP_PLACEHOLDERS = [
+  "requester.email",
+  "requester.name",
+  "requester.externalId",
+  "requester.accountId",
+  "ticket.id",
+  "ticket.url",
+  "ticket.subject",
+] as const;
+export type McpPlaceholder = (typeof MCP_PLACEHOLDERS)[number];
+
+/** The ones that say whose data to return. */
+export const MCP_IDENTITY_PLACEHOLDERS: readonly McpPlaceholder[] = [
+  "requester.email",
+  "requester.externalId",
+  "requester.accountId",
+];
+
+/** The placeholder a text consists of, e.g. `{{requester.email}}`. */
+export function mcpPlaceholderOf(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  return /^\{\{\s*([\w.]+)\s*\}\}$/.exec(value)?.[1] ?? null;
+}
+
+/** Who writes an input: the AI, or the team in advance. A fixed value can be
+ * any JSON, and a text in it that is exactly one placeholder is replaced. */
+export const mcpToolInputSchema = z.discriminatedUnion("by", [
+  z.object({ by: z.literal("ai") }),
+  z.object({ by: z.literal("team"), value: z.any() }),
+]);
+export type McpToolInput = z.infer<typeof mcpToolInputSchema>;
+
+/** Whose data a tool returns (docs/mcp-connections.md §6). It decides whether
+ * the AI may run it or a teammate has to. */
+export const mcpDataScopeSchema = z.enum(["public", "requester", "internal"]);
+export type McpDataScope = z.infer<typeof mcpDataScopeSchema>;
+
+const toolSettings = {
+  /** The MCP server's connection. */
+  mcpConnectionId: z.string(),
+  toolName: z.string(),
+  dataScope: mcpDataScopeSchema,
+  /** By input name. An input that isn't listed is never sent. */
+  inputs: z.record(z.string(), mcpToolInputSchema),
+  /** The team's own words for the AI. Tools describe themselves without
+   * knowing the business. */
+  whenToUse: z.string().trim().max(500).default(""),
+};
+
+/** A tool that a support channel's AI can use. */
+export const channelToolSchema = z.object({ toolId: z.string(), ...toolSettings });
+export type ChannelTool = z.infer<typeof channelToolSchema>;
+
+export const channelToolsSchema = z.object({
+  items: z.array(channelToolSchema),
+  /** False when the team's AI provider can't use tools. */
+  supported: z.boolean(),
+});
+export type ChannelTools = z.infer<typeof channelToolsSchema>;
+
+export const saveChannelToolBodySchema = z.object({
+  ...toolSettings,
+  /** The person confirmed that the tool changes nothing. */
+  onlyLooksUp: z.literal(true),
+});
+export type SaveChannelToolBody = z.infer<typeof saveChannelToolBodySchema>;
+
+export const testChannelToolBodySchema = saveChannelToolBodySchema.extend({
+  /** Stands in for what the AI would write. */
+  args: z.record(z.string(), z.any()),
+  /** Stands in for the conversation. */
+  sample: z.record(z.enum(MCP_PLACEHOLDERS), z.string().max(500)),
+});
+export type TestChannelToolBody = z.infer<typeof testChannelToolBodySchema>;
+
+export const channelToolTestSchema = z.object({
+  ok: z.boolean(),
+  /** The inputs as they were sent. */
+  args: z.record(z.string(), z.any()),
+  /** What the tool returned, or what went wrong. */
+  text: z.string(),
+});
+export type ChannelToolTest = z.infer<typeof channelToolTestSchema>;
+
+/** A lookup on a ticket. `waiting`: a teammate decides whether to run it. */
+export const ticketToolCallSchema = z.object({
+  callId: z.string(),
+  server: z.string(),
+  tool: z.string(),
+  status: z.enum(["waiting", "succeeded", "failed", "dismissed"]),
+  args: z.record(z.string(), z.any()),
+  result: z.string().nullable(),
+  error: z.string().nullable(),
+  createdAt: z.string().nullable(),
+});
+export type TicketToolCall = z.infer<typeof ticketToolCallSchema>;

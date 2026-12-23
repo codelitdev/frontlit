@@ -17,6 +17,8 @@ export type McpServer = Pick<McpConnectionRow, "url"> & { id?: string };
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_TOOLS = 200;
+const TOOL_TIMEOUT_MS = 8_000;
+const MAX_RESULT_CHARS = 8_000;
 
 /** The server no longer accepts the stored credentials. */
 export class NeedsReconnectError extends Error {
@@ -119,6 +121,43 @@ export async function fetchTools(
     client.listTools(undefined, { timeout: REQUEST_TIMEOUT_MS }),
   );
   return tools.slice(0, MAX_TOOLS).map(toRow);
+}
+
+export class ToolTimeoutError extends Error {
+  constructor() {
+    super("The server took too long to answer.");
+    this.name = "ToolTimeoutError";
+  }
+}
+
+/** Runs a tool and returns its text. */
+export async function callTool(
+  server: McpServer,
+  auth: McpAuth,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<{ failed: boolean; text: string }> {
+  let timer: NodeJS.Timeout | undefined;
+  const result = await Promise.race([
+    withMcpClient(server, auth, (client) =>
+      client.callTool({ name, arguments: args }, { timeout: TOOL_TIMEOUT_MS }),
+    ),
+    new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new ToolTimeoutError()), TOOL_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  const written = result.content
+    .flatMap((part) => (part.type === "text" ? part.text : []))
+    .join("\n");
+  const text =
+    written ||
+    (result.structuredContent ? JSON.stringify(result.structuredContent) : "") ||
+    "(The tool returned no text.)";
+  return {
+    failed: result.isError === true,
+    // Postgres can't store a null character.
+    text: text.replaceAll("\u0000", "").slice(0, MAX_RESULT_CHARS),
+  };
 }
 
 /** Pauses the tools whose definition changed, so that a server can't give an

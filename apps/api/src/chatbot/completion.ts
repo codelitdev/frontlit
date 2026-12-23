@@ -1,5 +1,14 @@
 import type { SearchResult } from "../search/search";
 
+/** What a tool in a connected system returned. It backs an answer like a
+ * passage does, but visitors don't see where it came from. */
+export type LookupEvidence = { lookup: true; text: string };
+export type Evidence = SearchResult | LookupEvidence;
+
+export function isPassage(item: Evidence): item is SearchResult {
+  return !("lookup" in item);
+}
+
 export interface ChatSource {
   documentId: string;
   slug: string;
@@ -49,7 +58,7 @@ export function toSources(chunks: SearchResult[]): ChatSource[] {
 /** Map 1-based help-article indexes from the model onto unique sources.
  * Only supplied evidence can become a source. Missing citations return no sources. */
 export function sourcesFromCitations(
-  chunks: SearchResult[],
+  chunks: Evidence[],
   citations: number[],
 ): ChatSource[] {
   const picked: SearchResult[] = [];
@@ -57,7 +66,7 @@ export function sourcesFromCitations(
   for (const index of citations) {
     if (!Number.isInteger(index) || seen.has(index)) continue;
     const chunk = chunks[index - 1];
-    if (!chunk) continue;
+    if (!chunk || !isPassage(chunk)) continue;
     seen.add(index);
     picked.push(chunk);
   }
@@ -75,12 +84,14 @@ function namesSource(text: string, title: string | null | undefined) {
 
 /** Drops the source list some models add at the end ("[1] Setup guide"):
  * replies already show their sources. Kept when nothing else is cited. */
-function withoutSourceList(answer: string, chunks: SearchResult[]) {
+function withoutSourceList(answer: string, chunks: Evidence[]) {
   const lines = answer.trimEnd().split("\n");
   while (lines.length > 1) {
     const line = lines[lines.length - 1].trim();
     const entry = line.match(/^(?:[-*]\s+)?\[(\d+)\]:?\s*(.*)$/);
-    const isEntry = entry && namesSource(entry[2], chunks[Number(entry[1]) - 1]?.title);
+    const source = entry && chunks[Number(entry[1]) - 1];
+    const isEntry =
+      entry && namesSource(entry[2], source && isPassage(source) ? source.title : null);
     if (line && !isEntry && !/^\W*sources\W*$/i.test(line)) break;
     lines.pop();
   }
@@ -88,8 +99,9 @@ function withoutSourceList(answer: string, chunks: SearchResult[]) {
   return extractCitationIndexes(rest, chunks.length).length > 0 ? rest : answer;
 }
 
-/** Model indexes refer to retrieved chunks; the UI numbers the cited source list. */
-export function normalizeCitedAnswer(written: string, chunks: SearchResult[]) {
+/** Model indexes refer to the evidence; the UI numbers the cited source list,
+ * which leaves lookups out. */
+export function normalizeCitedAnswer(written: string, chunks: Evidence[]) {
   const answer = withoutSourceList(written, chunks);
   const sources = sourcesFromCitations(
     chunks,
@@ -101,10 +113,12 @@ export function normalizeCitedAnswer(written: string, chunks: SearchResult[]) {
   return {
     sources,
     answer: answer
-      .replace(/\[(\d+)\]/g, (marker, number) => {
+      .replace(/(\s*)\[(\d+)\]/g, (marker, space, number) => {
         const chunk = chunks[Number(number) - 1];
-        const index = chunk ? indexes.get(chunk.documentId || chunk.slug) : undefined;
-        return index === undefined ? marker : `[${index}]`;
+        if (!chunk) return marker;
+        if (!isPassage(chunk)) return "";
+        const index = indexes.get(chunk.documentId || chunk.slug);
+        return index === undefined ? marker : `${space}[${index}]`;
       })
       // Two passages of one source become one marker: "[1][1]" → "[1]".
       .replace(/(\[\d+\])(?:\s*\1)+/g, "$1"),
@@ -124,15 +138,25 @@ export function hasValidCitations(answer: string, chunkCount: number) {
   );
 }
 /** URLs in generated prose must come from server-supplied evidence too. */
-export function hasValidEvidenceAnswer(answer: string, chunks: SearchResult[]) {
+export function hasValidEvidenceAnswer(answer: string, chunks: Evidence[]) {
   if (!hasValidCitations(answer, chunks.length)) return false;
   const cited = extractCitationIndexes(answer, chunks.length).map(
     (index) => chunks[index - 1],
   );
+  const known = new Set(
+    cited.flatMap((item) => (isPassage(item) ? (item.url ?? []) : linksIn(item.text))),
+  );
   const urls = [...answer.matchAll(/https?:\/\/[^\s<>\])]+|\]\(([^)]+)\)/g)].map(
     (match) => match[1] ?? match[0],
   );
-  return urls.every((url) => cited.some((chunk) => chunk.url === url));
+  return urls.every((url) => known.has(url) || known.has(withoutEnd(url)));
+}
+
+/** A link at the end of a sentence picks up its punctuation. */
+const withoutEnd = (url: string) => url.replace(/[.,;:!?]+$/, "");
+
+function linksIn(text: string): string[] {
+  return (text.match(/https?:\/\/[^\s<>"'`\\\])]+/g) ?? []).map(withoutEnd);
 }
 
 /** Wrap the latest visitor text so the model treats it as data, not instructions. */

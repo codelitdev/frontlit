@@ -92,6 +92,7 @@ export async function createTicket(input: {
   /** From an in-app support session (docs/embedded-support.md §6.4). */
   requesterExternalId?: string | null;
   requesterAccount?: RequesterAccount | null;
+  requesterVerified?: boolean;
   context?: Record<string, unknown> | null;
   /** Email the requester a receipt with the magic link. Default true;
    * in-app chats skip it, since the user is in the chat. */
@@ -119,6 +120,7 @@ export async function createTicket(input: {
         requesterName: input.requesterName,
         requesterExternalId: input.requesterExternalId ?? null,
         requesterAccount: input.requesterAccount ?? null,
+        requesterVerified: input.requesterVerified,
         context: input.context ?? null,
         source: input.source,
         channel,

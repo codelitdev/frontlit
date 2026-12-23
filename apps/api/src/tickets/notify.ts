@@ -46,7 +46,7 @@ async function threadUrl(
   return `${origin}/help/tickets/${encodeURIComponent(ticketId)}?token=${encodeURIComponent(token)}`;
 }
 
-function inboxUrl(ticketId: string): string {
+export function inboxUrl(ticketId: string): string {
   const base = (process.env.WEB_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
   return `${base}/?ticket=${encodeURIComponent(ticketId)}`;
 }

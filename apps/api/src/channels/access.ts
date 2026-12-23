@@ -82,7 +82,7 @@ export type ChannelUpdateError = {
 };
 
 /** The connection, if the actor may change it. */
-async function findWritable(
+export async function findWritable(
   teamId: string,
   actor: ChannelActor,
   connectionId: string,

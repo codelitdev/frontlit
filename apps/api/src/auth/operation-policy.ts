@@ -506,6 +506,11 @@ export const REST_OPERATION_POLICIES = {
   "channels.update": teamMember(MCP_SCOPES.chatbotWrite),
   "channels.disconnect": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "channels.options": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
+  // The handlers also check the permission to change that channel.
+  "channels.tools": teamPermission("integrations:read", "unsupported", "deny"),
+  "channels.saveTool": teamPermission("integrations:write", "unsupported", "deny"),
+  "channels.removeTool": teamPermission("integrations:write", "unsupported", "deny"),
+  "channels.testTool": teamPermission("integrations:write", "unsupported", "deny"),
   // Adding the bot takes a person, signed in to both FrontLit and Discord.
   "channels.installDiscord": teamPermission("helpdesk:write", "unsupported", "deny"),
   "channels.connectDiscord": teamPermission("helpdesk:write", "unsupported", "deny"),
@@ -516,6 +521,9 @@ export const REST_OPERATION_POLICIES = {
   "tickets.reply": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "tickets.retryMessage": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
   "tickets.takeOver": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),
+  // An agent must not run its own suggestions.
+  "tickets.runToolCall": teamPermission("helpdesk:write", "unsupported", "deny"),
+  "tickets.dismissToolCall": teamPermission("helpdesk:write", "unsupported", "deny"),
   "tickets.presignAttachment": teamPermission(
     "helpdesk:write",
     MCP_SCOPES.helpdeskWrite,

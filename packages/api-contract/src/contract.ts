@@ -209,11 +209,16 @@ import {
 } from "./schemas/esp";
 import { aiConfigSchema, updateAiConfigBodySchema } from "./schemas/ai";
 import {
+  channelToolSchema,
+  channelToolTestSchema,
+  channelToolsSchema,
   createMcpConnectionBodySchema,
   finishMcpSignInBodySchema,
   inspectMcpServerBodySchema,
   mcpConnectionSchema,
   mcpServerSignInSchema,
+  saveChannelToolBodySchema,
+  testChannelToolBodySchema,
   updateMcpConnectionBodySchema,
 } from "./schemas/mcp-connections";
 
@@ -1539,6 +1544,24 @@ const ticketsContract = c.router(
       summary:
         "Take the conversation from the AI: it stops answering and the thread records who joined",
     },
+    runToolCall: {
+      method: "POST",
+      path: "/tickets/:ticketId/tool-calls/:callId/run",
+      body: c.noBody(),
+      responses: {
+        200: ticketWithMessagesSchema,
+        404: errorSchema,
+        409: errorSchema,
+      },
+      summary: "Run a lookup the AI suggested. Only the team sees the result",
+    },
+    dismissToolCall: {
+      method: "POST",
+      path: "/tickets/:ticketId/tool-calls/:callId/dismiss",
+      body: c.noBody(),
+      responses: { 200: ticketWithMessagesSchema, 404: errorSchema },
+      summary: "Decide against a lookup the AI suggested",
+    },
     presignAttachment: {
       method: "POST",
       path: "/tickets/:ticketId/attachments/presign",
@@ -1664,6 +1687,47 @@ const channelsContract = c.router(
         502: errorSchema,
       },
       summary: "List the channels and roles of a connected chat app server",
+    },
+    tools: {
+      method: "GET",
+      path: "/channels/:connectionId/tools",
+      pathParams: z.object({ connectionId: z.string() }),
+      responses: { 200: channelToolsSchema, 403: errorSchema, 404: errorSchema },
+      summary: "List the connected tools a channel's AI can use",
+    },
+    saveTool: {
+      method: "PUT",
+      path: "/channels/:connectionId/tools",
+      pathParams: z.object({ connectionId: z.string() }),
+      body: saveChannelToolBodySchema,
+      responses: {
+        200: channelToolSchema,
+        400: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
+      summary: "Let a channel's AI use a tool, or change how it does",
+    },
+    removeTool: {
+      method: "DELETE",
+      path: "/channels/:connectionId/tools/:toolId",
+      pathParams: z.object({ connectionId: z.string(), toolId: z.string() }),
+      body: c.noBody(),
+      responses: { 204: c.noBody(), 403: errorSchema, 404: errorSchema },
+      summary: "Stop a channel's AI from using a tool",
+    },
+    testTool: {
+      method: "POST",
+      path: "/channels/:connectionId/tools/test",
+      pathParams: z.object({ connectionId: z.string() }),
+      body: testChannelToolBodySchema,
+      responses: {
+        200: channelToolTestSchema,
+        400: errorSchema,
+        403: errorSchema,
+        404: errorSchema,
+      },
+      summary: "Run a tool once with sample details",
     },
     installDiscord: {
       method: "POST",

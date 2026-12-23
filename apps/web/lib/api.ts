@@ -9,9 +9,15 @@ import {
   type CodeSnippetInput,
   type CookieConsentRecord,
   type CookieConsentSettings,
+  type ChannelTool,
+  type ChannelTools,
+  type ChannelToolTest,
   type CreateMcpConnectionBody,
   type McpConnection,
   type McpServerSignIn,
+  type SaveChannelToolBody,
+  type TestChannelToolBody,
+  type TicketToolCall,
   type UpdateMcpConnectionBody,
   type UpdateCookieConsentSettings,
 } from "@frontlit/api-contract";
@@ -1396,6 +1402,26 @@ export function connectDiscord(body: { code: string; state: string }) {
 
 // ---- MCP servers ------------------------------------------------------------
 
+export function listChannelTools(connectionId: string) {
+  return unwrap<ChannelTools>(client.channels.tools({ params: { connectionId } }));
+}
+
+export function saveChannelTool(connectionId: string, body: SaveChannelToolBody) {
+  return unwrap<ChannelTool>(
+    client.channels.saveTool({ params: { connectionId }, body }),
+  );
+}
+
+export function removeChannelTool(connectionId: string, toolId: string) {
+  return unwrap<void>(client.channels.removeTool({ params: { connectionId, toolId } }));
+}
+
+export function testChannelTool(connectionId: string, body: TestChannelToolBody) {
+  return unwrap<ChannelToolTest>(
+    client.channels.testTool({ params: { connectionId }, body }),
+  );
+}
+
 export function listMcpConnections() {
   return unwrap<{ items: McpConnection[] }>(client.mcpConnections.list());
 }
@@ -1549,6 +1575,8 @@ export interface Ticket {
   /** From an in-app support session (docs/embedded-support.md §6.4). */
   requesterExternalId?: string | null;
   requesterAccount?: { id: string; name?: string; url?: string } | null;
+  /** The customer's app said who this is, not the visitor. */
+  requesterVerified?: boolean;
   contactId?: string | null;
   /** Incident context from the customer's app. Untrusted: text only. */
   context?: Record<string, unknown> | null;
@@ -1593,6 +1621,8 @@ export interface TicketAiOptics {
 export interface TicketWithMessages extends Ticket {
   messages: TicketMessage[];
   ai?: TicketAiOptics;
+  /** What the AI looked up in connected systems. */
+  toolCalls?: TicketToolCall[];
 }
 
 export function listTickets(
@@ -1631,6 +1661,19 @@ export function replyToTicket(
 export function retryTicketMessage(ticketId: string, messageId: string) {
   return unwrap<TicketWithMessages>(
     client.tickets.retryMessage({ params: { ticketId, messageId } }),
+  );
+}
+
+/** Runs a lookup the AI suggested, for the team only. */
+export function runToolCall(ticketId: string, callId: string) {
+  return unwrap<TicketWithMessages>(
+    client.tickets.runToolCall({ params: { ticketId, callId } }),
+  );
+}
+
+export function dismissToolCall(ticketId: string, callId: string) {
+  return unwrap<TicketWithMessages>(
+    client.tickets.dismissToolCall({ params: { ticketId, callId } }),
   );
 }
 

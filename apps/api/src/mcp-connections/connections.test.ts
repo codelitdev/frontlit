@@ -134,6 +134,7 @@ describe("connecting without a sign-in page", () => {
         needsReview: false,
         inputSchema: { properties: { order_number: { type: "string" } } },
       },
+      { name: "get_plan", readOnlyHint: true },
       { name: "create_issue", readOnlyHint: false },
     ]);
   });
@@ -178,7 +179,7 @@ describe("signing in with OAuth", () => {
   it("registers itself, signs in and reads the tools", async () => {
     const connection = await signIn();
     expect(connection).toMatchObject({ status: "connected", authType: "oauth" });
-    expect(connection.tools).toHaveLength(2);
+    expect(connection.tools).toHaveLength(3);
     expect(readAuth((await row()).encryptedAuth)).toMatchObject({
       tokens: { access_token: expect.any(String) },
     });
@@ -230,9 +231,9 @@ describe("signing in with OAuth", () => {
     server.controls.expire();
     const before = server.refreshes();
     const list = () => withMcpClient(connection, auth, (client) => client.listTools());
-    expect((await list()).tools).toHaveLength(2);
+    expect((await list()).tools).toHaveLength(3);
     // Still holds the old token, as a call that started earlier would.
-    expect((await list()).tools).toHaveLength(2);
+    expect((await list()).tools).toHaveLength(3);
     expect(server.refreshes()).toBe(before + 1);
   });
 
@@ -263,7 +264,7 @@ describe("signing in with OAuth", () => {
     expect((await row()).status).toBe("needs_reconnect");
     const again = await finishMcpSignIn(teamId, accountId, await allow(connectionId));
     expect(again).toMatchObject({ connectionId, status: "connected", lastError: null });
-    expect(again.tools).toHaveLength(2);
+    expect(again.tools).toHaveLength(3);
   });
 });
 
@@ -272,7 +273,7 @@ describe("tools", () => {
     const { connectionId } = await signIn();
     server.controls["change-tools"]();
     const changed = await refreshMcpTools(teamId, connectionId);
-    expect(changed.tools.map((tool) => tool.needsReview)).toEqual([true, false]);
+    expect(changed.tools.map((tool) => tool.needsReview)).toEqual([true, false, false]);
     // It stays paused if nobody looked.
     const again = await refreshMcpTools(teamId, connectionId);
     expect(again.tools[0].needsReview).toBe(true);

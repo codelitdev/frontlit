@@ -21,6 +21,7 @@ import type {
   Channel,
   ContentScope,
   CookieConsentSnapshot,
+  McpToolInput,
 } from "@frontlit/api-contract";
 import { genId, genPublicId } from "./id";
 
@@ -775,6 +776,14 @@ export const mcpConnectionStatuses = [
   "needs_reconnect",
 ] as const;
 
+export const mcpDataScopes = ["public", "requester", "internal"] as const;
+export const mcpToolCallStatuses = [
+  "waiting",
+  "succeeded",
+  "failed",
+  "dismissed",
+] as const;
+
 /** An MCP server a team connected (docs/mcp-connections.md §11). */
 export const mcpConnections = pgTable(
   "mcp_connections",
@@ -1162,6 +1171,8 @@ export const ticketAiStopReasons = [
   "agent_takeover",
   /** The host app reported an error the published docs don't explain. */
   "app_error",
+  /** The answer needs a lookup that a teammate has to run, or that failed. */
+  "lookup",
 ] as const;
 export type TicketAiStopReason = (typeof ticketAiStopReasons)[number];
 
@@ -1224,6 +1235,9 @@ export const tickets = pgTable(
     requesterExternalId: text("requester_external_id"),
     /** The requester's account in the host app (e.g. a CourseLit school). */
     requesterAccount: jsonb("requester_account").$type<RequesterAccount>(),
+    /** The requester's details came from the host app's server, not from the
+     * visitor (docs/mcp-connections.md §6). */
+    requesterVerified: boolean("requester_verified").notNull().default(false),
     /** SendLit contact ID, written back by the contact_sync worker. SendLit
      * is the system of record for contacts; nothing in support needs it. */
     contactId: text("contact_id"),
@@ -1437,6 +1451,75 @@ export const channelConnections = pgTable(
       .on(table.channel, table.externalId)
       .where(sql`${table.status} <> 'disconnected'`),
     publicIdCheck("connection_id", "chn"),
+  ],
+);
+
+/** An MCP tool that a channel's AI can use (docs/mcp-connections.md §5). */
+export const channelTools = pgTable(
+  "channel_tools",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    toolId: text("tool_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("ctl")),
+    channelConnectionId: text("channel_connection_id")
+      .notNull()
+      .references(() => channelConnections.id, { onDelete: "cascade" }),
+    mcpConnectionId: text("mcp_connection_id")
+      .notNull()
+      .references(() => mcpConnections.id, { onDelete: "cascade" }),
+    toolName: text("tool_name").notNull(),
+    dataScope: text("data_scope", { enum: mcpDataScopes }).notNull(),
+    inputs: jsonb("inputs").$type<Record<string, McpToolInput>>().notNull(),
+    /** What the team tells the AI about when to use it. */
+    whenToUse: text("when_to_use").notNull().default(""),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("channel_tools_tool_idx").on(
+      table.channelConnectionId,
+      table.mcpConnectionId,
+      table.toolName,
+    ),
+    publicIdCheck("tool_id", "ctl"),
+  ],
+);
+
+/** A call to a connected tool for a ticket, kept so the team can see it. */
+export const mcpToolCalls = pgTable(
+  "mcp_tool_calls",
+  {
+    id: text("id").primaryKey().$defaultFn(genId),
+    callId: text("call_id")
+      .notNull()
+      .unique()
+      .$defaultFn(() => genPublicId("mtc")),
+    ticketId: text("ticket_id")
+      .notNull()
+      .references(() => tickets.id, { onDelete: "cascade" }),
+    /** Null once the tool was removed from the channel. */
+    channelToolId: text("channel_tool_id").references(() => channelTools.id, {
+      onDelete: "set null",
+    }),
+    server: text("server").notNull(),
+    tool: text("tool").notNull(),
+    status: text("status", { enum: mcpToolCallStatuses }).notNull(),
+    args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    result: text("result"),
+    error: text("error"),
+    /** The teammate who ran or dismissed it. */
+    decidedByAccountId: text("decided_by_account_id").references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    index("mcp_tool_calls_ticket_idx").on(table.ticketId, table.createdAt),
+    index("mcp_tool_calls_created_idx").on(table.createdAt),
+    publicIdCheck("call_id", "mtc"),
   ],
 );
 

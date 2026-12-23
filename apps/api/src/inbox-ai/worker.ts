@@ -19,7 +19,7 @@ import { claimNextChannelMessage, deliverChannelMessage } from "../channels/outb
 import { ACKNOWLEDGEMENT_COPY, CHANNEL_RULES } from "../channels/rules";
 import { logger } from "../services/log";
 import { incrementCounter } from "../services/metrics";
-import { TICKET_PROVIDER_RETRIES, TICKET_PROVIDER_TIMEOUT_MS } from "./config";
+import { TICKET_PROVIDER_RETRIES, TICKET_TIMEOUT_WITH_TOOLS_MS } from "./config";
 import { needsHuman, runInboxAi } from "./generate";
 import {
   addTicketMessage,
@@ -37,7 +37,7 @@ const QUEUED_CHANNELS = channels.filter(
 /** AI runs at once, so a slow one doesn't hold up other teams. */
 const AI_RUNS_AT_ONCE = 5;
 /** Long enough for an answer and the one correction a run may ask for. */
-const JOB_LEASE_MS = 2 * TICKET_PROVIDER_TIMEOUT_MS + 15_000;
+const JOB_LEASE_MS = 2 * TICKET_TIMEOUT_WITH_TOOLS_MS + 15_000;
 const POLL_INTERVAL_MS = 2000;
 
 /** Takes the next run whose ticket has none in progress. */
