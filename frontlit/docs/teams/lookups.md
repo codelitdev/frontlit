@@ -74,8 +74,9 @@ that input out.
 
 ## Lookups in the inbox
 
-Every lookup appears in the conversation in your inbox, with its inputs and what
-it returned. Customers don't see it.
+Every lookup appears in the conversation in your inbox, at the point where it
+happened. Select it to see its inputs and what it returned. Customers don't see
+it.
 
 When a teammate has to run one, AI hands the conversation to your team. Choose
 **Run lookup** to see the result, then write the reply yourself. Choose

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -70,6 +71,7 @@ import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
 import { cn } from "@/lib/utils";
 import { CHANNEL_LABELS } from "@/components/workspace/channel-info";
 import { TicketToolCalls } from "@/components/workspace/ticket-tool-calls";
+import { placeToolCalls } from "@/lib/ticket-tool-calls";
 import { RequesterDetails } from "@/components/workspace/requester-details";
 import { workspaceContentPath } from "@frontlit/api-contract";
 
@@ -647,6 +649,10 @@ export default function InboxPage() {
   }
 
   const replyBlocked = selectedTicket && replyBlockedReason(selectedTicket);
+  const toolCallPlaces = placeToolCalls(
+    selectedTicket?.messages ?? [],
+    selectedTicket?.toolCalls ?? [],
+  );
   const inChatApp =
     selectedTicket?.channel !== "web" && selectedTicket?.channel !== "email";
 
@@ -1016,153 +1022,164 @@ export default function InboxPage() {
                       Date.parse(selectedTicket.requesterLastReadAt) >=
                         Date.parse(message.createdAt);
                     const isRequester = message.author === "requester";
+                    const lookups = (
+                      <TicketToolCalls
+                        ticket={selectedTicket}
+                        calls={toolCallPlaces[index]}
+                        onChange={setSelectedTicket}
+                      />
+                    );
                     if (message.author === "system") {
                       return (
-                        <p
-                          key={message.messageId}
-                          className="text-center text-xs text-muted-foreground"
-                        >
-                          {plainText(message.content)}
-                          {message.createdAt
-                            ? ` · ${new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                            : ""}
-                        </p>
-                      );
-                    }
-                    return (
-                      <div
-                        key={message.messageId}
-                        className={cn(
-                          "flex",
-                          isRequester ? "justify-start" : "justify-end",
-                        )}
-                      >
-                        <div className="max-w-[76%]">
-                          <div
-                            className={cn(
-                              "rounded-2xl px-4 py-3 text-sm shadow-sm",
-                              isRequester
-                                ? "rounded-tl-sm bg-background"
-                                : message.author === "bot"
-                                  ? "rounded-tr-sm border border-primary/20 bg-primary/5"
-                                  : "rounded-tr-sm bg-primary text-primary-foreground",
-                            )}
-                          >
-                            <TextRenderer json={message.content} />
-                            {isRequester && canFlagDocumentation && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                disabled={
-                                  feedbackSaved.includes(message.messageId) ||
-                                  feedbackPending.includes(message.messageId)
-                                }
-                                onClick={async () => {
-                                  setFeedbackPending((ids) => [
-                                    ...ids,
-                                    message.messageId,
-                                  ]);
-                                  try {
-                                    await recordTicketDocumentationFeedback(
-                                      selectedTicket.ticketId,
-                                      message.messageId,
-                                    );
-                                    setFeedbackSaved((ids) => [
-                                      ...ids,
-                                      message.messageId,
-                                    ]);
-                                  } catch (error) {
-                                    toast.error(
-                                      error instanceof Error
-                                        ? error.message
-                                        : "Unable to record documentation feedback.",
-                                    );
-                                  } finally {
-                                    setFeedbackPending((ids) =>
-                                      ids.filter((id) => id !== message.messageId),
-                                    );
-                                  }
-                                }}
-                              >
-                                {feedbackSaved.includes(message.messageId)
-                                  ? "Documentation feedback recorded"
-                                  : "Flag documentation gap"}
-                              </Button>
-                            )}
-                            <MessageAttachments
-                              attachments={message.attachments ?? []}
-                              align={isRequester ? "start" : "end"}
-                            />
-                            {message.author === "bot" && (
-                              <MessageCitations sources={message.sources} />
-                            )}
-                            {message.author === "bot" && message.feedback && (
-                              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                                {message.feedback === "up" ? (
-                                  <ThumbsUp aria-hidden className="size-3.5" />
-                                ) : (
-                                  <ThumbsDown aria-hidden className="size-3.5" />
-                                )}
-                                Visitor rated this answer{" "}
-                                {message.feedback === "up" ? "helpful" : "not helpful"}
-                              </p>
-                            )}
-                          </div>
-                          <p
-                            className={cn(
-                              "mt-1.5 text-xs text-muted-foreground",
-                              !isRequester && "text-right",
-                            )}
-                          >
-                            {message.externalAuthorName ??
-                              (message.author === "requester"
-                                ? requesterLabel(selectedTicket)
-                                : message.author === "bot"
-                                  ? assistantName
-                                  : "Support agent")}
+                        <Fragment key={message.messageId}>
+                          {lookups}
+                          <p className="text-center text-xs text-muted-foreground">
+                            {plainText(message.content)}
                             {message.createdAt
                               ? ` · ${new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
                               : ""}
-                            {seen ? " · Seen" : ""}
-                            {message.delivery?.status === "pending"
-                              ? " · Sending…"
-                              : ""}
                           </p>
-                          {message.delivery?.status === "failed" && (
+                        </Fragment>
+                      );
+                    }
+                    return (
+                      <Fragment key={message.messageId}>
+                        {lookups}
+                        <div
+                          className={cn(
+                            "flex",
+                            isRequester ? "justify-start" : "justify-end",
+                          )}
+                        >
+                          <div className="max-w-[76%]">
                             <div
-                              role="alert"
-                              className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs text-destructive"
+                              className={cn(
+                                "rounded-2xl px-4 py-3 text-sm shadow-sm",
+                                isRequester
+                                  ? "rounded-tl-sm bg-background"
+                                  : message.author === "bot"
+                                    ? "rounded-tr-sm border border-primary/20 bg-primary/5"
+                                    : "rounded-tr-sm bg-primary text-primary-foreground",
+                              )}
                             >
-                              <span>
-                                Not delivered
-                                {message.delivery.error
-                                  ? `: ${message.delivery.error}`
-                                  : ""}
-                              </span>
-                              {!replyBlocked && (
+                              <TextRenderer json={message.content} />
+                              {isRequester && canFlagDocumentation && (
                                 <Button
-                                  variant="outline"
+                                  variant="ghost"
                                   size="sm"
-                                  disabled={retrying !== null}
-                                  onClick={() => void retryMessage(message.messageId)}
+                                  disabled={
+                                    feedbackSaved.includes(message.messageId) ||
+                                    feedbackPending.includes(message.messageId)
+                                  }
+                                  onClick={async () => {
+                                    setFeedbackPending((ids) => [
+                                      ...ids,
+                                      message.messageId,
+                                    ]);
+                                    try {
+                                      await recordTicketDocumentationFeedback(
+                                        selectedTicket.ticketId,
+                                        message.messageId,
+                                      );
+                                      setFeedbackSaved((ids) => [
+                                        ...ids,
+                                        message.messageId,
+                                      ]);
+                                    } catch (error) {
+                                      toast.error(
+                                        error instanceof Error
+                                          ? error.message
+                                          : "Unable to record documentation feedback.",
+                                      );
+                                    } finally {
+                                      setFeedbackPending((ids) =>
+                                        ids.filter((id) => id !== message.messageId),
+                                      );
+                                    }
+                                  }}
                                 >
-                                  {retrying === message.messageId
-                                    ? "Retrying…"
-                                    : "Retry"}
+                                  {feedbackSaved.includes(message.messageId)
+                                    ? "Documentation feedback recorded"
+                                    : "Flag documentation gap"}
                                 </Button>
                               )}
+                              <MessageAttachments
+                                attachments={message.attachments ?? []}
+                                align={isRequester ? "start" : "end"}
+                              />
+                              {message.author === "bot" && (
+                                <MessageCitations sources={message.sources} />
+                              )}
+                              {message.author === "bot" && message.feedback && (
+                                <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                                  {message.feedback === "up" ? (
+                                    <ThumbsUp aria-hidden className="size-3.5" />
+                                  ) : (
+                                    <ThumbsDown aria-hidden className="size-3.5" />
+                                  )}
+                                  Visitor rated this answer{" "}
+                                  {message.feedback === "up"
+                                    ? "helpful"
+                                    : "not helpful"}
+                                </p>
+                              )}
                             </div>
-                          )}
+                            <p
+                              className={cn(
+                                "mt-1.5 text-xs text-muted-foreground",
+                                !isRequester && "text-right",
+                              )}
+                            >
+                              {message.externalAuthorName ??
+                                (message.author === "requester"
+                                  ? requesterLabel(selectedTicket)
+                                  : message.author === "bot"
+                                    ? assistantName
+                                    : "Support agent")}
+                              {message.createdAt
+                                ? ` · ${new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                : ""}
+                              {seen ? " · Seen" : ""}
+                              {message.delivery?.status === "pending"
+                                ? " · Sending…"
+                                : ""}
+                            </p>
+                            {message.delivery?.status === "failed" && (
+                              <div
+                                role="alert"
+                                className="mt-1 flex flex-wrap items-center justify-end gap-2 text-xs text-destructive"
+                              >
+                                <span>
+                                  Not delivered
+                                  {message.delivery.error
+                                    ? `: ${message.delivery.error}`
+                                    : ""}
+                                </span>
+                                {!replyBlocked && (
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={retrying !== null}
+                                    onClick={() => void retryMessage(message.messageId)}
+                                  >
+                                    {retrying === message.messageId
+                                      ? "Retrying…"
+                                      : "Retry"}
+                                  </Button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
+                      </Fragment>
                     );
                   })}
+                  <TicketToolCalls
+                    ticket={selectedTicket}
+                    calls={toolCallPlaces[selectedTicket.messages.length]}
+                    onChange={setSelectedTicket}
+                  />
                 </div>
-                <TicketToolCalls
-                  key={selectedTicket.ticketId}
-                  ticket={selectedTicket}
-                  onChange={setSelectedTicket}
-                />
               </div>
             </div>
 
