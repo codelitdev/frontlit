@@ -14,7 +14,7 @@ function defaultFavicon() {
   });
 }
 
-/** Serve the current tenant logo from the conventional browser favicon URL.
+/** Redirect to the current tenant logo from the conventional browser favicon URL.
  * The proxy rewrites the external `/favicon.ico` request to this route after
  * it resolves the request host to a tenant. */
 export async function GET(
@@ -25,19 +25,16 @@ export async function GET(
   const settings = await getSettings(teamId);
   const logoUrl = typeof settings?.logo?.url === "string" ? settings.logo.url : null;
 
-  if (!logoUrl) return defaultFavicon();
-
-  try {
-    const logo = await fetch(logoUrl);
-    if (!logo.ok || !logo.body) return defaultFavicon();
-
-    return new Response(logo.body, {
-      headers: {
-        "content-type": logo.headers.get("content-type") || "image/x-icon",
-        "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
-      },
-    });
-  } catch {
+  if (!logoUrl || !/^https?:$/.test(URL.parse(logoUrl)?.protocol ?? ""))
     return defaultFavicon();
-  }
+
+  // The browser fetches the logo. Fetching a URL the team chose from here
+  // would let it read this server's internal network.
+  return new Response(null, {
+    status: 302,
+    headers: {
+      location: new URL(logoUrl).href,
+      "cache-control": "public, max-age=3600, stale-while-revalidate=86400",
+    },
+  });
 }

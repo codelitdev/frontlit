@@ -223,9 +223,55 @@ describe("team website domains", () => {
     expect(dns.resolveCname).toHaveBeenCalledWith(hostname);
   });
 
-  it("rejects a platform host, a second custom domain, and a claimed host or its pair", async () => {
+  it("lets the owner verify a domain another team only claimed", async () => {
     const apex = `${crypto.randomUUID().slice(0, 8)}.com`;
+    const { team: squatter } = await seedTeam(db, { name: uniqueName("Squatter") });
+    const { team: redirecting } = await seedTeam(db, {
+      name: uniqueName("Redirecting"),
+    });
+    expect(await attachCustomDomain(squatter.id, apex)).toEqual({ ok: true });
+    expect(await addRedirectDomain(redirecting.id, apex, "")).toEqual({ ok: true });
+
+    await attachAndPassAllChecks(teamId, apex);
+    expect(await hostStatus(teamId, apex)).toBe("verified");
+    expect(await resolveHost(apex)).toMatchObject({ teamId, redirect: false });
+    expect(await resolveHost(`www.${apex}`)).toMatchObject({ teamId, redirect: true });
+
+    // Even with passing DNS, a verified host stays with its team.
+    await mockDns({
+      txt: [[await txtValue(squatter.id)]],
+      cname: [getCustomDomainCnameTarget()],
+      a: ["203.0.113.10"],
+    });
+    await verifyCustomDomain(squatter.id);
+    expect(await hostStatus(squatter.id, apex)).toBe("failed");
+    expect(await resolveHost(apex)).toMatchObject({ teamId });
+  });
+
+  it("serves a pending half of a pair from the team that verified the other half", async () => {
+    const apex = `${crypto.randomUUID().slice(0, 8)}.com`;
+    const { team: squatter } = await seedTeam(db, { name: uniqueName("Squatter") });
+    await attachCustomDomain(squatter.id, apex);
+    expect(await resolveHost(apex)).toBeNull();
     await attachCustomDomain(teamId, apex);
+    // Only www routes here; the apex stays pending for both teams.
+    await mockDns({ txt: [[await txtValue(teamId)]] });
+    vi.mocked(dns.resolveCname).mockImplementation(async (host) => {
+      if (host === `www.${apex}`) return [getCustomDomainCnameTarget()];
+      throw new Error("ENOTFOUND");
+    });
+    await verifyCustomDomain(teamId);
+    expect(await hostStatus(teamId, apex)).toBe("failed");
+    expect(await resolveHost(apex)).toMatchObject({
+      teamId,
+      canonicalHost: `www.${apex}`,
+      redirect: true,
+    });
+  });
+
+  it("rejects a platform host, a second custom domain, and a verified host or its pair", async () => {
+    const apex = `${crypto.randomUUID().slice(0, 8)}.com`;
+    await attachAndPassAllChecks(teamId, apex);
     expect(await attachCustomDomain(teamId, `foo.${getPlatformSiteDomain()}`)).toEqual({
       ok: false,
       reason: "reserved",
@@ -626,6 +672,12 @@ describe("team website domains", () => {
 
       const hostname = redirectHost();
       await addRedirectDomain(teamId, hostname, "");
+      const { verification } = await redirectSettings(teamId, hostname);
+      await mockDns({
+        txt: [[verification.txtValue]],
+        cname: [getCustomDomainCnameTarget()],
+      });
+      await verifyRedirectDomain(teamId, hostname);
       const { team: other } = await seedTeam(db, { name: uniqueName("Other") });
       expect(await addRedirectDomain(other.id, hostname, "")).toEqual({
         ok: false,

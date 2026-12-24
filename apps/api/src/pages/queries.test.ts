@@ -29,6 +29,7 @@ import {
 } from "./queries";
 import { activateRelease, getActiveRelease, listReleases } from "./releases";
 import { getTeamSettings } from "../settings/queries";
+import { ScriptEmbedForbiddenError } from "./script-embeds";
 import { InvalidPageLayoutError } from "./shared-widgets";
 import { InvalidSlugError, SlugConflictError } from "../utils/slug";
 import { StaleDraftError } from "../utils/draft-version";
@@ -730,6 +731,80 @@ describe("pages draft/publish", () => {
         updatePage(teamId, page.pageId, { slug: "embed" }),
       ).rejects.toBeInstanceOf(InvalidSlugError);
       expect((await getPageByPageId(page.pageId))?.slug).toBe("widget");
+    });
+  });
+
+  describe("script embeds", () => {
+    const embed = (content: string, contentType = "script") => ({
+      widgetId: `embed-${content.length}`,
+      name: "embed",
+      deletable: true,
+      moveable: true,
+      settings: { contentType, content },
+    });
+    const script = "<script>steal()</script>";
+    const owner = { allowScripts: true };
+
+    async function pageWith(...blocks: ReturnType<typeof embed>[]) {
+      const page = await createPage({ teamId, name: "Embeds" });
+      const [header, footer] = page.draftLayout;
+      return { page, layout: [header, ...blocks, footer] as typeof page.draftLayout };
+    }
+
+    it("refuses a new or changed script from someone who may not run site code", async () => {
+      const { page, layout } = await pageWith(embed(script));
+      await expect(updatePage(teamId, page.pageId, { layout })).rejects.toBeInstanceOf(
+        ScriptEmbedForbiddenError,
+      );
+      await expect(
+        replacePageDraftLayout(teamId, page.pageId, {
+          layout: [
+            { name: "embed", settings: { contentType: "script", content: script } },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(ScriptEmbedForbiddenError);
+
+      await updatePage(teamId, page.pageId, { layout }, owner);
+      await expect(
+        editPageDraft(teamId, page.pageId, [{ old_str: "steal()", new_str: "more()" }]),
+      ).rejects.toBeInstanceOf(ScriptEmbedForbiddenError);
+      const [header, , footer] = layout;
+      await expect(
+        updatePage(teamId, page.pageId, {
+          layout: [header, embed("<script>more()</script>"), footer] as typeof layout,
+        }),
+      ).rejects.toBeInstanceOf(ScriptEmbedForbiddenError);
+    });
+
+    it("refuses turning a saved URL embed's content into a script", async () => {
+      const { page, layout } = await pageWith(embed(script, "url"));
+      await updatePage(teamId, page.pageId, { layout });
+      const [header, , footer] = layout;
+      await expect(
+        updatePage(teamId, page.pageId, {
+          layout: [header, embed(script), footer] as typeof layout,
+        }),
+      ).rejects.toBeInstanceOf(ScriptEmbedForbiddenError);
+    });
+
+    it("keeps a page with the owner's script editable by others", async () => {
+      const { page, layout } = await pageWith(embed(script));
+      await updatePage(teamId, page.pageId, { layout }, owner);
+      await publishPage(teamId, page.pageId);
+      const [header, , footer] = layout;
+      // Removed, then put back: it is still in the live version.
+      await updatePage(teamId, page.pageId, { layout: [header, footer] });
+      const restored = await updatePage(teamId, page.pageId, {
+        layout: [
+          header,
+          embed("https://example.com", "url"),
+          embed(script),
+          footer,
+        ] as typeof layout,
+      });
+      expect(
+        restored!.draftLayout.filter((block) => block.name === "embed"),
+      ).toHaveLength(2);
     });
   });
 

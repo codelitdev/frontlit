@@ -2168,6 +2168,13 @@ export function startDocumentationGitSetup(body: GitRequest<"setup">["body"]) {
     client.content.documentationGithub.setup({ body }),
   );
 }
+export function completeDocumentationGitSetup(
+  body: GitRequest<"completeSetup">["body"],
+) {
+  return unwrap<GitResponse<"completeSetup">>(
+    client.content.documentationGithub.completeSetup({ body }),
+  );
+}
 export function listDocumentationGitRepositories(
   setupId: string,
   query: GitRequest<"repositories">["query"] = {},

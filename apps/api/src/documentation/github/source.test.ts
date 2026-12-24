@@ -139,6 +139,7 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
   ) {
     const setup = await startGitHubSetup(teamId, actor, {}, config);
     await completeGitHubSetup(
+      actor,
       new URL(setup.authorizationUrl).searchParams.get("state")!,
       "code",
       config,
@@ -194,6 +195,7 @@ describe("reviewed source connection and generation-fenced inbound sync", () => 
   ) {
     const setup = await startGitHubSetup(teamId, actor, { purpose: "upgrade" }, config);
     await completeGitHubSetup(
+      actor,
       new URL(setup.authorizationUrl).searchParams.get("state")!,
       "code",
       config,

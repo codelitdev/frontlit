@@ -254,6 +254,13 @@ export function evaluatePolicy(
   return null;
 }
 
+/** Whether the caller may put arbitrary code on the team's site: the rule for
+ * code snippets, which script embeds share. */
+export function mayRunSiteCode(context: AuthzContext): boolean {
+  const policy = getRestOperationPolicy("settings.updateCodeInjection");
+  return policy !== null && evaluatePolicy(policy, context) === null;
+}
+
 function sessionMutationGuards(
   context: AuthzContext,
   options: {

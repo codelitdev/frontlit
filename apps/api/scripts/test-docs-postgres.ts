@@ -349,6 +349,7 @@ async function main() {
       };
       const setup = await startGitHubSetup(team.id, actor, {}, config);
       await completeGitHubSetup(
+        actor,
         new URL(setup.authorizationUrl).searchParams.get("state")!,
         "fake-code",
         config,

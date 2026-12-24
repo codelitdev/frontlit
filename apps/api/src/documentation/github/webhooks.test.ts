@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { eq } from "drizzle-orm";
@@ -29,7 +29,6 @@ import {
 import router, { receiveGitHubDelivery } from "./webhooks";
 import { DocsGitHubApp, type GitHubAppConfig } from "./app";
 import { startGitHubSetup } from "./setup";
-import { decryptSecret } from "../../utils/crypto";
 const db = appDb as unknown as TestDb;
 const setupConfig: GitHubAppConfig = {
   appId: "42",
@@ -152,27 +151,24 @@ describe("durable GitHub webhook admission", () => {
     expect(await invalid.json()).toMatchObject({ code: "GITHUB_SETUP_EXPIRED" });
     expect(await db.query.documentationGitSetups.findMany()).toHaveLength(0);
   });
-  it("completes a real setup callback once and redirects only to its bound workspace return path", async () => {
+  it("hands a setup callback to the dashboard without exchanging the code", async () => {
     const { team, account } = await seedTeam(db);
-    const actor = {
-      teamId: team.id,
-      accountId: account.id,
-      authKind: "session" as const,
-      isOwner: true,
-      permissions: [],
-      scopes: [],
-      audiences: [],
-    };
-    const setup = await startGitHubSetup(team.id, actor, {}, setupConfig);
-    const authorization = new URL(setup.authorizationUrl);
-    const state = authorization.searchParams.get("state")!;
-    const challenge = authorization.searchParams.get("code_challenge")!;
-    const exchangeCode = vi
-      .spyOn(DocsGitHubApp.prototype, "exchangeCode")
-      .mockResolvedValue("temporary-github-user-token");
-    const user = vi
-      .spyOn(DocsGitHubApp.prototype, "user")
-      .mockResolvedValue({ id: 123, login: "workspace-admin" });
+    const setup = await startGitHubSetup(
+      team.id,
+      {
+        teamId: team.id,
+        accountId: account.id,
+        authKind: "session" as const,
+        isOwner: true,
+        permissions: [],
+        scopes: [],
+        audiences: [],
+      },
+      {},
+      setupConfig,
+    );
+    const state = new URL(setup.authorizationUrl).searchParams.get("state")!;
+    const exchangeCode = vi.spyOn(DocsGitHubApp.prototype, "exchangeCode");
 
     const app = express();
     app.use(router);
@@ -186,40 +182,22 @@ describe("durable GitHub webhook admission", () => {
         server.close((error) => (error ? reject(error) : resolve())),
       );
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const callbackUrl = `${origin}/integrations/github/docs/callback?${new URLSearchParams({ state, code: "oauth-code" })}`;
-
-    const callback = await fetch(callbackUrl, { redirect: "manual" });
+    const callback = await fetch(
+      `${origin}/integrations/github/docs/callback?${new URLSearchParams({ state, code: "oauth-code" })}`,
+      { redirect: "manual" },
+    );
     expect(callback.status).toBe(303);
     expect(callback.headers.get("cache-control")).toBe("private, no-store");
     expect(callback.headers.get("x-robots-tag")).toBe("noindex");
     expect(callback.headers.get("location")).toBe(
-      `http://localhost:3000/settings/integrations?tab=github&githubSetup=${setup.setupId}`,
+      `http://localhost:3000/settings/integrations/github/callback?state=${state}&code=oauth-code`,
     );
-    expect(exchangeCode).toHaveBeenCalledTimes(1);
-    expect(exchangeCode).toHaveBeenCalledWith("oauth-code", expect.any(String));
-    const verifier = exchangeCode.mock.calls[0][1];
-    expect(createHash("sha256").update(verifier).digest("base64url")).toBe(challenge);
-    expect(user).toHaveBeenCalledWith("temporary-github-user-token");
-
-    const stored = await db.query.documentationGitSetups.findFirst({
-      where: eq(setups.setupId, setup.setupId),
-    });
-    expect(stored).toMatchObject({
-      status: "authorized",
-      encryptedVerifier: null,
-      githubUserId: "123",
-      githubLogin: "workspace-admin",
-    });
-    expect(decryptSecret(stored!.encryptedUserToken!)).toBe(
-      "temporary-github-user-token",
-    );
-    expect(await db.query.documentationGitBindings.findMany()).toHaveLength(0);
-
-    const replay = await fetch(callbackUrl, { redirect: "manual" });
-    expect(replay.status).toBe(400);
-    expect(await replay.json()).toMatchObject({ code: "GITHUB_SETUP_EXPIRED" });
-    expect(exchangeCode).toHaveBeenCalledTimes(1);
-    expect(await db.query.documentationGitBindings.findMany()).toHaveLength(0);
+    expect(exchangeCode).not.toHaveBeenCalled();
+    expect(
+      await db.query.documentationGitSetups.findFirst({
+        where: eq(setups.setupId, setup.setupId),
+      }),
+    ).toMatchObject({ status: "pending", encryptedUserToken: null });
   });
   it("verifies the exact raw bytes before JSON parsing and admits duplicate deliveries only once", async () => {
     const { teamId } = await bind();

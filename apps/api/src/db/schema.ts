@@ -127,7 +127,7 @@ export const customDomains = pgTable(
     teamId: text("team_id")
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
-    hostname: text("hostname").notNull().unique(),
+    hostname: text("hostname").notNull(),
     primary: boolean("primary").notNull().default(false),
     status: text("status", { enum: customDomainStatuses }).notNull().default("pending"),
     routingSatisfied: boolean("routing_satisfied"),
@@ -136,7 +136,13 @@ export const customDomains = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    index("custom_domains_team_idx").on(table.teamId),
+    uniqueIndex("custom_domains_team_hostname_idx").on(table.teamId, table.hostname),
+    // Adding a host proves nothing, so several teams may have it pending.
+    // Only one can verify it.
+    uniqueIndex("custom_domains_verified_hostname_idx")
+      .on(table.hostname)
+      .where(sql`"status" = 'verified'`),
+    index("custom_domains_hostname_idx").on(table.hostname),
     check(
       "custom_domains_verified_at_check",
       sql`("status" <> 'verified' OR "verified_at" IS NOT NULL)`,
@@ -157,7 +163,7 @@ export const redirectDomains = pgTable(
     teamId: text("team_id")
       .notNull()
       .references(() => teams.id, { onDelete: "cascade" }),
-    hostname: text("hostname").notNull().unique(),
+    hostname: text("hostname").notNull(),
     pathPrefix: text("path_prefix").notNull().default(""),
     rules: jsonb("rules").$type<RedirectRule[]>().notNull().default([]),
     verificationToken: text("verification_token").notNull(),
@@ -169,7 +175,12 @@ export const redirectDomains = pgTable(
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
   (table) => [
-    index("redirect_domains_team_idx").on(table.teamId),
+    uniqueIndex("redirect_domains_team_hostname_idx").on(table.teamId, table.hostname),
+    // See `customDomains`: only a verified host is exclusive.
+    uniqueIndex("redirect_domains_verified_hostname_idx")
+      .on(table.hostname)
+      .where(sql`"status" = 'verified'`),
+    index("redirect_domains_hostname_idx").on(table.hostname),
     check(
       "redirect_domains_verified_at_check",
       sql`("status" <> 'verified' OR "verified_at" IS NOT NULL)`,

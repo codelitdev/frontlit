@@ -46,6 +46,17 @@ export const documentationGitSetupSchema = z.object({
   authorizationUrl: z.string().url(),
   expiresAt: z.string(),
 });
+/** What GitHub returned to the callback, sent by the person who started. */
+export const documentationGitSetupCompleteBodySchema = z
+  .object({
+    state: z.string().min(1).max(100),
+    code: z.string().min(1).max(1024),
+  })
+  .strict();
+export const documentationGitSetupCompletionSchema = z.object({
+  setupId: z.string(),
+  returnPath: z.string(),
+});
 export const documentationGitCapabilitiesBodySchema = z
   .object({
     setupId: z.string().min(1).max(100),

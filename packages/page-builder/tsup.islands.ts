@@ -16,6 +16,7 @@ export const islands: Record<string, string> = {
   "components/nav-link": "nav-link",
   "components/theme-mode-switcher": "theme-mode-switcher",
   "components/inline-embed": "inline-embed",
+  "components/sandboxed-embed": "sandboxed-embed",
   "components/video-with-preview": "video-with-preview",
   "primitives/code-snippet": "code-snippet",
   "primitives/tabs": "tabs",

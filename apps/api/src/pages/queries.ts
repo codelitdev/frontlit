@@ -33,6 +33,7 @@ import {
   serializePageFile,
   type PageDocument,
 } from "@frontlit/page-builder/schema";
+import { assertScriptEmbedsAllowed } from "./script-embeds";
 import { applyTextEdits, type TextEdit } from "@frontlit/text-editor/blocks";
 import { normalizeSocialImage } from "./social-image";
 import { getPagesGitBinding, pageGitInfo, PageOwnedByGitError } from "./git-pr";
@@ -356,6 +357,26 @@ export async function getPageByPageId(pageId: string) {
   return { ...view, git: await pageGitInfo(page) };
 }
 
+export interface PageWriteOptions {
+  /** The caller may add script embeds (`mayRunSiteCode`). Off by default. */
+  allowScripts?: boolean;
+}
+
+/** Someone who may not add scripts can still keep, move or restore the ones
+ * already in the page's draft or live version. */
+async function checkScriptEmbeds(
+  page: PageRow,
+  layout: WidgetInstanceRow[],
+  { allowScripts = false }: PageWriteOptions,
+) {
+  if (allowScripts) return;
+  const live = releaseEntry(await getActiveRelease(page.teamId), page);
+  assertScriptEmbedsAllowed(layout, [
+    ...page.draftLayout,
+    ...(live ? revisionDraftLayout(live.revision.content, page.slug) : []),
+  ]);
+}
+
 /** Writes builder/SEO fields to draft columns. The slug is intentionally
  * immediate: renaming a published page publishes a release that moves it,
  * without publishing unrelated draft content. */
@@ -376,9 +397,11 @@ export async function updatePage(
     /** Translation only: drop this language's own header and footer. */
     resetSharedWidgets: boolean;
   }>,
+  options: PageWriteOptions = {},
 ) {
   const existing = await getRawPageByPageId(pageId);
   if (!existing || existing.teamId !== teamId) return null;
+  if (patch.layout) await checkScriptEmbeds(existing, patch.layout, options);
   const { expectedDraftVersion } = patch;
   if (
     existing.translationOf &&
@@ -621,19 +644,22 @@ async function writeDraftPageFile(
   teamId: string,
   pageId: string,
   toFile: (existing: RawPage) => string,
+  options: PageWriteOptions,
   expectedDraftVersion?: number,
 ) {
   const existing = await getRawPageByPageId(pageId);
   if (!existing || existing.teamId !== teamId) return null;
   assertDraftVersion(existing.draftVersion, expectedDraftVersion);
   const edited: PageDocument = parsePageFile(toFile(existing));
+  const draftLayout = repairStoredLayout(
+    revisionDraftLayout(edited as never, existing.slug),
+    existing.slug,
+  );
+  await checkScriptEmbeds(existing, draftLayout, options);
   const [row] = await db
     .update(pages)
     .set({
-      draftLayout: repairStoredLayout(
-        revisionDraftLayout(edited as never, existing.slug),
-        existing.slug,
-      ),
+      draftLayout,
       draftTitle: edited.title ?? null,
       draftDescription: edited.description ?? null,
       draftSocialImage: (edited.socialImage as Record<string, unknown>) ?? null,
@@ -662,19 +688,25 @@ export function editPageDraft(
   teamId: string,
   pageId: string,
   edits: readonly TextEdit[],
+  options: PageWriteOptions = {},
 ) {
   return retryOnStaleDraft(() =>
-    writeDraftPageFile(teamId, pageId, (existing) => {
-      let file: string;
-      try {
-        file = draftPageFile(existing);
-      } catch (error) {
-        if (error instanceof SchemaValidationError)
-          throw new InvalidStoredDraftError(error);
-        throw error;
-      }
-      return applyTextEdits(file, edits);
-    }),
+    writeDraftPageFile(
+      teamId,
+      pageId,
+      (existing) => {
+        let file: string;
+        try {
+          file = draftPageFile(existing);
+        } catch (error) {
+          if (error instanceof SchemaValidationError)
+            throw new InvalidStoredDraftError(error);
+          throw error;
+        }
+        return applyTextEdits(file, edits);
+      },
+      options,
+    ),
   );
 }
 
@@ -698,6 +730,7 @@ export function replacePageDraftLayout(
   pageId: string,
   fields: PageFileFields,
   expectedDraftVersion?: number,
+  options: PageWriteOptions = {},
 ) {
   const given = Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
@@ -711,6 +744,7 @@ export function replacePageDraftLayout(
           ...JSON.parse(serializePageFile({ ...draftDocument(existing), layout: [] })),
           ...given,
         }),
+      options,
       expectedDraftVersion,
     );
   return expectedDraftVersion === undefined ? retryOnStaleDraft(write) : write();

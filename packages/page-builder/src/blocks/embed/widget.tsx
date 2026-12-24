@@ -3,6 +3,7 @@ import { Code2 } from "lucide-react";
 import type { ThemeStyle, WidgetProps } from "../../models";
 import type { EmbedSettings } from "./settings";
 import { InlineEmbed } from "../../components/inline-embed";
+import { SandboxedEmbed } from "../../components/sandboxed-embed";
 import { Section } from "../../primitives";
 import { defaultPageBuilderLabels } from "../../labels";
 
@@ -68,7 +69,11 @@ export function EmbedWidget({
     <Section theme={overriddenTheme} id={cssId} background={background}>
       <div style={containerStyle}>
         {isScript ? (
-          <InlineEmbed content={content} style={ratio ? fillStyle : undefined} />
+          editing ? (
+            <SandboxedEmbed content={content} style={ratio ? fillStyle : undefined} />
+          ) : (
+            <InlineEmbed content={content} style={ratio ? fillStyle : undefined} />
+          )
         ) : (
           <iframe
             src={content}

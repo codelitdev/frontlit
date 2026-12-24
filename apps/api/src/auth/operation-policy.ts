@@ -310,6 +310,11 @@ export const REST_OPERATION_POLICIES = {
     MCP_SCOPES.documentationManage,
     "deny",
   ),
+  "content.documentationGithub.completeSetup": teamPermission(
+    "documentation:manage",
+    "unsupported",
+    "deny",
+  ),
   "content.documentationGithub.capabilities": teamPermission(
     "documentation:manage",
     "unsupported",

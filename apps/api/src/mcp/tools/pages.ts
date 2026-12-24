@@ -30,7 +30,7 @@ import {
 } from "./responses";
 import { textEditErrorResult, textEditsField } from "./documents";
 import { TextEditError } from "@frontlit/text-editor/blocks";
-import { getTeamId } from "./auth";
+import { getTeamId, mayRunSiteCodeInTool } from "./auth";
 import { listPaging, listPagingInput } from "./paging";
 import { omitInternal, serializeDates } from "../../utils/public";
 import {
@@ -42,6 +42,7 @@ import {
   SchemaValidationError,
   toFileSettings,
 } from "@frontlit/page-builder/schema";
+import { ScriptEmbedForbiddenError } from "../../pages/script-embeds";
 import { InvalidPageLayoutError } from "../../pages/shared-widgets";
 import { PageOwnedByGitError } from "../../pages/git-pr";
 
@@ -288,7 +289,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
   server.registerTool(
     "edit_page",
     {
-      description: `Changes part of a page's draft (layout and SEO) with exact-match replacements on the draftFile get_page returns, without resending the layout. Each old_str must match exactly once (JSON escaping included); all edits apply or none do. Blocks can be changed, added, removed or reordered. A failed match returns EDIT_NOT_FOUND or EDIT_AMBIGUOUS with the edit's index (re-read with get_page); an invalid page returns the schema errors. Edits made at the same moment as another save are re-applied to the newer draft. Writes only the draft; call publish_page to make it live. Replies without the page. ${PAGE_TEXT_FORMAT}`,
+      description: `Changes part of a page's draft (layout and SEO) with exact-match replacements on the draftFile get_page returns, without resending the layout. Each old_str must match exactly once (JSON escaping included); all edits apply or none do. Blocks can be changed, added, removed or reordered; only the team owner can add or change script embeds. A failed match returns EDIT_NOT_FOUND or EDIT_AMBIGUOUS with the edit's index (re-read with get_page); an invalid page returns the schema errors. Edits made at the same moment as another save are re-applied to the newer draft. Writes only the draft; call publish_page to make it live. Replies without the page. ${PAGE_TEXT_FORMAT}`,
       inputSchema: { pageId: z.string(), edits: textEditsField },
       outputSchema: pageEditResultSchema,
       annotations: {
@@ -300,7 +301,9 @@ export function registerPageTools(server: McpToolRegistrar): void {
       const teamId = getTeamId(extra);
       if (!teamId) return AUTH_ERROR;
       try {
-        const page = await editPageDraft(teamId, args.pageId, args.edits);
+        const page = await editPageDraft(teamId, args.pageId, args.edits, {
+          allowScripts: mayRunSiteCodeInTool(extra),
+        });
         if (!page) return NOT_FOUND;
         const view = toPublicPage(page) as Record<string, unknown>;
         return jsonResult({
@@ -320,7 +323,11 @@ export function registerPageTools(server: McpToolRegistrar): void {
           };
         if (error instanceof StaleDraftError)
           return { ...jsonResult(staleDraftBody(error)), isError: true };
-        if (error instanceof InvalidPageLayoutError) return errorResult(error.message);
+        if (
+          error instanceof InvalidPageLayoutError ||
+          error instanceof ScriptEmbedForbiddenError
+        )
+          return errorResult(error.message);
         return INTERNAL_ERROR;
       }
     },
@@ -329,7 +336,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
   server.registerTool(
     "update_page",
     {
-      description: `Updates a page's name, SEO fields and/or its whole block layout. Writes only the page's draft state — call publish_page to make changes live. \`layout\` is the layout array of the page file (the same form as draftFile from get_page: https://frontlit.app/schema/page.v1.json, rich text as Markdown, no header or footer) and replaces the whole draft layout; it also repairs a draft get_page reports as INVALID_STORED_DRAFT. To change part of the page (blocks, text or SEO), use edit_page instead. ${PAGE_TEXT_FORMAT}`,
+      description: `Updates a page's name, SEO fields and/or its whole block layout. Writes only the page's draft state — call publish_page to make changes live. \`layout\` is the layout array of the page file (the same form as draftFile from get_page: https://frontlit.app/schema/page.v1.json, rich text as Markdown, no header or footer) and replaces the whole draft layout; only the team owner can add or change script embeds. It also repairs a draft get_page reports as INVALID_STORED_DRAFT. To change part of the page (blocks, text or SEO), use edit_page instead. ${PAGE_TEXT_FORMAT}`,
       inputSchema: {
         pageId: z.string(),
         name: z.string().optional(),
@@ -379,6 +386,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
             pageId,
             { layout, title, description, robotsAllowed },
             expectedDraftVersion,
+            { allowScripts: mayRunSiteCodeInTool(extra) },
           );
           if (page && name !== undefined)
             page = await updatePage(teamId, pageId, { name });
@@ -393,6 +401,7 @@ export function registerPageTools(server: McpToolRegistrar): void {
           };
         if (
           error instanceof InvalidPageLayoutError ||
+          error instanceof ScriptEmbedForbiddenError ||
           error instanceof PageOwnedByGitError
         ) {
           return errorResult(error.message);
