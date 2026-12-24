@@ -25,20 +25,12 @@ import {
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
 import { ToolInputRow } from "@/components/workspace/tool-input-row";
+import { ToolPicker } from "@/components/workspace/tool-picker";
 import { Button } from "@/components/ui/codelit/button";
 import { Checkbox } from "@/components/ui/codelit/checkbox";
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/codelit/radio-group";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/codelit/select";
 import { Textarea } from "@/components/ui/codelit/textarea";
 
 type Scope = { value: McpDataScope; label: string; help: string };
@@ -194,51 +186,34 @@ export function ChannelToolForm({
     >
       {initial ? (
         <h3 className="text-sm font-medium">{tool?.title || toolName}</h3>
+      ) : choices.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          This channel already uses every tool your servers offer.
+        </p>
       ) : (
-        <div className="space-y-1.5">
-          <Label htmlFor="lookup-tool">Tool</Label>
-          {choices.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              This channel already uses every tool your servers offer.
-            </p>
-          ) : (
-            <Select
-              value={tool ? JSON.stringify([mcpConnectionId, toolName]) : ""}
-              onValueChange={(value) => {
-                const [connectionId, name] = JSON.parse(value) as [string, string];
-                const next = connections
-                  .find((item) => item.connectionId === connectionId)
-                  ?.tools.find((item) => item.name === name);
-                setMcpConnectionId(connectionId);
-                setToolName(name);
-                setDrafts(next ? newDrafts(toolFields(next)) : {});
-                setDataScope(defaultScope);
-                setWhenToUse("");
-                setOnlyLooksUp(false);
-                setError(null);
-              }}
-            >
-              <SelectTrigger id="lookup-tool">
-                <SelectValue placeholder="Choose a tool" />
-              </SelectTrigger>
-              <SelectContent>
-                {choices.map(({ connection, tools }) => (
-                  <SelectGroup key={connection.connectionId}>
-                    <SelectLabel>{connection.name}</SelectLabel>
-                    {tools.map((item) => (
-                      <SelectItem
-                        key={item.name}
-                        value={JSON.stringify([connection.connectionId, item.name])}
-                      >
-                        {item.title || item.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-        </div>
+        <ToolPicker
+          id="lookup-tool"
+          label="Tool"
+          servers={choices}
+          value={
+            mcpConnectionId && toolName
+              ? { connectionId: mcpConnectionId, toolName }
+              : null
+          }
+          readOnly={isLookup ? "first" : "last"}
+          onChange={({ connectionId, toolName: name }) => {
+            const next = connections
+              .find((item) => item.connectionId === connectionId)
+              ?.tools.find((item) => item.name === name);
+            setMcpConnectionId(connectionId);
+            setToolName(name);
+            setDrafts(next ? newDrafts(toolFields(next)) : {});
+            setDataScope(defaultScope);
+            setWhenToUse("");
+            setOnlyLooksUp(false);
+            setError(null);
+          }}
+        />
       )}
 
       {tool && (

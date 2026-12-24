@@ -19,6 +19,7 @@ import {
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
 import { ToolInputRow } from "@/components/workspace/tool-input-row";
+import { ToolPicker } from "@/components/workspace/tool-picker";
 import { Button } from "@/components/ui/codelit/button";
 import { Label } from "@/components/ui/codelit/label";
 import {
@@ -142,29 +143,22 @@ export function McpAutomationForm({
             </Select>
           </div>
           {event && (
-            <div className="space-y-1.5">
-              <Label htmlFor="automation-tool">Run this tool</Label>
-              <Select
-                value={toolName ?? ""}
-                onValueChange={(name) => {
-                  const next = connection.tools.find((item) => item.name === name);
-                  setToolName(name);
-                  setDrafts(next ? newDrafts(toolFields(next), "fixed") : {});
-                  setError(null);
-                }}
-              >
-                <SelectTrigger id="automation-tool">
-                  <SelectValue placeholder="Choose a tool" />
-                </SelectTrigger>
-                <SelectContent>
-                  {choices.map((item) => (
-                    <SelectItem key={item.name} value={item.name}>
-                      {item.title || item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <ToolPicker
+              id="automation-tool"
+              label="Run this tool"
+              servers={[{ connection, tools: choices }]}
+              value={
+                toolName ? { connectionId: connection.connectionId, toolName } : null
+              }
+              // Every time without anyone looking, reading rarely does anything.
+              readOnly="last"
+              onChange={({ toolName: name }) => {
+                const next = connection.tools.find((item) => item.name === name);
+                setToolName(name);
+                setDrafts(next ? newDrafts(toolFields(next), "fixed") : {});
+                setError(null);
+              }}
+            />
           )}
         </>
       )}
