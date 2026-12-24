@@ -126,7 +126,11 @@ export function mcpPlaceholderOf(value: unknown): string | null {
 /** Who writes an input: the AI, or the team in advance. A fixed value can be
  * any JSON, and a text in it that is exactly one placeholder is replaced. */
 export const mcpToolInputSchema = z.discriminatedUnion("by", [
-  z.object({ by: z.literal("ai") }),
+  z.object({
+    by: z.literal("ai"),
+    /** What to write. Only automations use it: elsewhere a customer asks. */
+    instructions: z.string().trim().max(500).optional(),
+  }),
   z.object({ by: z.literal("team"), value: z.any() }),
 ]);
 export type McpToolInput = z.infer<typeof mcpToolInputSchema>;
@@ -208,13 +212,39 @@ export const ticketToolCallSchema = z.object({
 export type TicketToolCall = z.infer<typeof ticketToolCallSchema>;
 
 /** What makes an automation run its tool (docs/mcp-connections.md §12). */
-export const mcpEventSchema = z.enum(["lead.captured", "ticket.created"]);
+export const mcpEventSchema = z.enum([
+  "lead.captured",
+  "ticket.created",
+  /** The AI or the customer asked for a person. */
+  "ticket.escalated",
+  /** It became `resolved` or `closed`. */
+  "ticket.closed",
+]);
 export type McpEvent = z.infer<typeof mcpEventSchema>;
+
+/** AI can write an input only from a conversation. */
+export const mcpEventHasConversation = (event: McpEvent) => event !== "lead.captured";
+
+const TICKET_EVENT_PLACEHOLDERS = [
+  ...MCP_PLACEHOLDERS,
+  "ticket.message",
+  "ticket.channel",
+] as const;
 
 /** What an automation's inputs can take from each event. */
 export const MCP_EVENT_PLACEHOLDERS = {
   "lead.captured": ["requester.email", "lead.page"],
-  "ticket.created": [...MCP_PLACEHOLDERS, "ticket.message", "ticket.channel"],
+  "ticket.created": TICKET_EVENT_PLACEHOLDERS,
+  "ticket.escalated": [
+    ...TICKET_EVENT_PLACEHOLDERS,
+    "ticket.transcript",
+    "ticket.reason",
+  ],
+  "ticket.closed": [
+    ...TICKET_EVENT_PLACEHOLDERS,
+    "ticket.transcript",
+    "ticket.assignee",
+  ],
 } as const satisfies Record<McpEvent, readonly string[]>;
 export type McpEventPlaceholder = (typeof MCP_EVENT_PLACEHOLDERS)[McpEvent][number];
 
@@ -232,8 +262,7 @@ export type McpRunStatus = z.infer<typeof mcpRunStatusSchema>;
 export const saveMcpAutomationBodySchema = z.object({
   event: mcpEventSchema,
   toolName: z.string(),
-  /** By input name, all set by the team. An input that isn't listed is never
-   * sent. */
+  /** By input name. An input that isn't listed is never sent. */
   inputs: z.record(z.string(), mcpToolInputSchema),
 });
 export type SaveMcpAutomationBody = z.infer<typeof saveMcpAutomationBodySchema>;
@@ -246,6 +275,13 @@ export const mcpAutomationSchema = saveMcpAutomationBodySchema.extend({
     .nullable(),
 });
 export type McpAutomation = z.infer<typeof mcpAutomationSchema>;
+
+export const mcpAutomationsSchema = z.object({
+  items: z.array(mcpAutomationSchema),
+  /** Whether the team's AI can write inputs. */
+  aiAvailable: z.boolean(),
+});
+export type McpAutomations = z.infer<typeof mcpAutomationsSchema>;
 
 export const mcpAutomationRunSchema = z.object({
   runId: z.string(),

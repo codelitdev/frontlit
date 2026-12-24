@@ -19,6 +19,9 @@ export const PLACEHOLDER_LABELS: Record<Placeholder, string> = {
   "ticket.subject": "Conversation subject",
   "ticket.message": "First message",
   "ticket.channel": "Channel, such as web or email",
+  "ticket.transcript": "Whole conversation",
+  "ticket.reason": "Why it was handed over",
+  "ticket.assignee": "Assigned teammate's email",
   "lead.page": "Page they signed up on",
 };
 export const PLACEHOLDERS: readonly McpPlaceholder[] = MCP_PLACEHOLDERS;
@@ -26,6 +29,7 @@ export const PLACEHOLDERS: readonly McpPlaceholder[] = MCP_PLACEHOLDERS;
 /** What fills an input: the AI, a fixed value, nothing, or a detail of the
  * conversation or event. */
 export type InputSource = "ai" | "fixed" | "none" | Placeholder;
+/** `text` is the fixed value, or what the AI should write. */
 export type InputDraft = { source: InputSource; text: string };
 
 export type ToolField = {
@@ -67,7 +71,7 @@ export function toolFields(tool: Pick<McpTool, "inputSchema">): ToolField[] {
 
 export function draftOf(field: ToolField, input: McpToolInput | undefined): InputDraft {
   if (!input) return { source: "none", text: "" };
-  if (input.by === "ai") return { source: "ai", text: "" };
+  if (input.by === "ai") return { source: "ai", text: input.instructions ?? "" };
   const name = mcpPlaceholderOf(input.value);
   if (name && name in PLACEHOLDER_LABELS)
     return { source: name as Placeholder, text: "" };
@@ -119,7 +123,8 @@ export function inputsOf(
   for (const field of fields) {
     const { source, text } = drafts[field.name] ?? { source: "none", text: "" };
     if (source === "none") continue;
-    if (source === "ai") inputs[field.name] = { by: "ai" };
+    if (source === "ai")
+      inputs[field.name] = { by: "ai", ...(text && { instructions: text }) };
     else if (source === "fixed")
       inputs[field.name] = { by: "team", value: parseValue(field, text) };
     else inputs[field.name] = { by: "team", value: `{{${source}}}` };

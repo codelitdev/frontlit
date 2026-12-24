@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   MCP_EVENT_PLACEHOLDERS,
+  mcpEventHasConversation,
   type McpAutomation,
   type McpConnection,
   type McpEvent,
@@ -37,6 +38,14 @@ export const EVENTS: Record<McpEvent, { label: string; from: string }> = {
     label: "A new conversation starts",
     from: "From the conversation",
   },
+  "ticket.escalated": {
+    label: "A conversation is handed to your team",
+    from: "From the conversation",
+  },
+  "ticket.closed": {
+    label: "A conversation is marked as done",
+    from: "From the conversation",
+  },
 };
 const EVENT_NAMES = Object.keys(EVENTS) as McpEvent[];
 
@@ -44,6 +53,7 @@ const EVENT_NAMES = Object.keys(EVENTS) as McpEvent[];
 export function McpAutomationForm({
   connection,
   automations,
+  aiAvailable,
   initial,
   onSaved,
   onCancel,
@@ -51,6 +61,8 @@ export function McpAutomationForm({
   connection: McpConnection;
   /** The server's automations, which can't be added again. */
   automations: McpAutomation[];
+  /** Whether the team's AI can write inputs. */
+  aiAvailable: boolean;
   initial?: McpAutomation;
   onSaved: () => Promise<void>;
   onCancel: () => void;
@@ -174,6 +186,13 @@ export function McpAutomationForm({
                   draft={drafts[field.name] ?? { source: "none", text: "" }}
                   placeholders={MCP_EVENT_PLACEHOLDERS[event] as readonly Placeholder[]}
                   fromLabel={EVENTS[event].from}
+                  ai={
+                    mcpEventHasConversation(event) &&
+                    // Someone may edit one from before the AI was removed.
+                    (aiAvailable || drafts[field.name]?.source === "ai")
+                      ? "writes"
+                      : undefined
+                  }
                   onChange={(draft) => {
                     setDrafts({ ...drafts, [field.name]: draft });
                     setError(null);
@@ -185,6 +204,8 @@ export function McpAutomationForm({
           <Banner variant="warning">
             This runs every time, without approval. Anyone can type any name or email
             address on your website, so the details may not be true.
+            {fields.some(({ name }) => drafts[name]?.source === "ai") &&
+              " Nobody checks what AI writes, and customers can influence it."}
           </Banner>
         </>
       )}

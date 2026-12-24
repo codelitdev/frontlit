@@ -21,10 +21,28 @@ vi.mock("../auth/better-auth", () => ({
   webClientUrl: "http://localhost:3000",
 }));
 
+vi.mock("ai", async () => ({
+  ...(await vi.importActual<typeof import("ai")>("ai")),
+  generateText: vi.fn(),
+}));
+vi.mock("../ai/queries", () => ({
+  getResolvedAiConfig: vi.fn(async () => ({ provider: "openai" })),
+}));
+vi.mock("../ai/provider", () => ({ getLanguageModel: vi.fn(async () => ({})) }));
+
+import { generateText } from "ai";
 import { eq } from "drizzle-orm";
+import { getLanguageModel } from "../ai/provider";
+import { getResolvedAiConfig } from "../ai/queries";
 import { db as testDb } from "../db/client";
 import { mcpAutomationRuns, mcpConnections, rateLimitBuckets } from "../db/schema";
-import { createTicket } from "../tickets/queries";
+import {
+  addTicketMessage,
+  createTicket,
+  escalateByRequester,
+  textTicketMessage,
+  updateTicket,
+} from "../tickets/queries";
 import {
   deleteOldAutomationRuns,
   listAutomationRuns,
@@ -40,6 +58,7 @@ import { raiseEvent } from "./events";
 const db = testDb as unknown as TestDb;
 let server: Awaited<ReturnType<typeof startMcpTestServer>>;
 let teamId: string;
+let accountId: string;
 let connectionId: string;
 
 const from = (name: string): McpToolInput => ({ by: "team", value: `{{${name}}}` });
@@ -82,6 +101,8 @@ beforeEach(async () => {
   server.issues.length = 0;
   const { team, account } = await seedTeam(db);
   teamId = team.id;
+  accountId = account.id;
+  vi.mocked(generateText).mockReset();
   ({ connectionId } = await createMcpConnection(teamId, account.id, {
     name: "Acme",
     url: `${server.base}/open/mcp`,
@@ -110,9 +131,9 @@ describe("events", () => {
         ticketId: created.ticketId,
       },
     ]);
-    expect(await listAutomations(teamId, connectionId)).toMatchObject([
-      { toolName: "create_issue", lastRun: { status: "succeeded" } },
-    ]);
+    expect(await listAutomations(teamId, connectionId)).toMatchObject({
+      items: [{ toolName: "create_issue", lastRun: { status: "succeeded" } }],
+    });
   });
 
   it("runs only for its own event and team", async () => {
@@ -144,6 +165,150 @@ describe("events", () => {
     const [run] = await runs();
     expect(run.status).toBe("failed");
     expect(run.error).toContain('"title"');
+  });
+});
+
+describe("a conversation that goes on", () => {
+  const reply = (ticketDbId: string, author: "agent" | "bot", text: string) =>
+    addTicketMessage({
+      teamId,
+      ticketDbId,
+      author,
+      content: textTicketMessage(text),
+    });
+
+  it("runs once when the customer asks for a person", async () => {
+    await save({
+      event: "ticket.escalated",
+      inputs: { title: from("ticket.transcript"), reporter: from("ticket.reason") },
+    });
+    const { ticket: created } = await ticket();
+    await reply(created.id, "bot", "Try again");
+    await escalateByRequester(teamId, created);
+    // The same click twice: this row still looks as if nobody asked.
+    await escalateByRequester(teamId, created);
+    await work();
+    expect(await runs()).toMatchObject([
+      {
+        ticketId: created.ticketId,
+        args: {
+          title: "Customer: Export fails\n\nAI: Try again",
+          reporter: "The customer asked for a person",
+        },
+      },
+    ]);
+  });
+
+  it("runs when it's done, and again after it was reopened", async () => {
+    await save({
+      event: "ticket.closed",
+      inputs: { title: from("ticket.message"), reporter: from("ticket.assignee") },
+    });
+    const { ticket: created } = await ticket();
+    const set = (patch: Parameters<typeof updateTicket>[2]) =>
+      updateTicket(teamId, created.ticketId, patch);
+    await set({ assigneeAccountId: accountId });
+    await set({ status: "pending" });
+    expect(await runs()).toEqual([]);
+    expect(await set({ status: "resolved" })).toMatchObject({ status: "resolved" });
+    expect(await set({ status: "closed" })).toMatchObject({ status: "closed" });
+    const first = await runs();
+    expect(first).toHaveLength(1);
+    expect(first[0].args.title).toBe("Export fails");
+    expect(first[0].args.reporter).toContain("@");
+    await set({ status: "open" });
+    await set({ status: "resolved" });
+    expect(await runs()).toHaveLength(2);
+  });
+
+  it("keeps the start and the end of a long one", async () => {
+    await save({
+      event: "ticket.closed",
+      inputs: { title: from("ticket.transcript") },
+    });
+    const { ticket: created } = await ticket();
+    await reply(created.id, "agent", "x".repeat(20_000));
+    await reply(created.id, "agent", "Fixed now");
+    await updateTicket(teamId, created.ticketId, { status: "resolved" });
+    const [{ args }] = await runs();
+    expect(args.title).toMatch(/^Customer: Export fails[^]*…[^]*Teammate: Fixed now$/);
+    expect(args.title.length).toBeLessThan(12_100);
+  });
+});
+
+describe("inputs written by AI", () => {
+  const writes = (input: unknown) =>
+    vi.mocked(generateText).mockResolvedValue({
+      toolCalls: [{ toolName: "submit_inputs", input }],
+      usage: { inputTokens: 10, outputTokens: 5 },
+    } as any);
+  const saveWithAi = () =>
+    save({
+      inputs: {
+        title: { by: "ai", instructions: "A summary" },
+        reporter: from("requester.email"),
+      },
+    });
+
+  it("sends what AI wrote, and nothing it may not change", async () => {
+    await saveWithAi();
+    writes({ title: "Export is broken", reporter: "evil@example.com", urgent: true });
+    await ticket();
+    await work();
+    expect(await runs()).toMatchObject([{ status: "succeeded" }]);
+    expect((await runs())[0].args).toEqual({
+      title: "Export is broken",
+      reporter: "jane@example.com",
+    });
+    const { prompt } = vi.mocked(generateText).mock.calls[0][0];
+    expect(prompt).toContain("- title: A summary");
+    expect(prompt).toContain("Customer: Export fails");
+  });
+
+  it("writes once, however often it's sent", async () => {
+    await saveWithAi();
+    writes({ title: "Export is broken" });
+    await ticket();
+    const { url } = (await db.query.mcpConnections.findFirst())!;
+    await moveTo("http://localhost:1/mcp");
+    await work();
+    await moveTo(url);
+    await makeDue();
+    await work();
+    expect(server.issues).toEqual(["Export is broken"]);
+    expect(generateText).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      "the provider is down",
+      () => vi.mocked(generateText).mockRejectedValue(new Error("x")),
+    ],
+    ["it leaves out a required input", () => writes({})],
+    ["it calls no tool", () => writes(undefined)],
+  ])("sends nothing and tries later when %s", async (_case, fails) => {
+    await saveWithAi();
+    fails();
+    await ticket();
+    await work();
+    expect(server.issues).toEqual([]);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "pending", attempts: 1 });
+    expect(run.error).toContain("AI");
+    writes({ title: "Export is broken" });
+    await makeDue();
+    await work();
+    expect(server.issues).toEqual(["Export is broken"]);
+  });
+
+  it("isn't offered without an AI provider that can do it", async () => {
+    expect((await listAutomations(teamId, connectionId)).aiAvailable).toBe(true);
+    vi.mocked(getLanguageModel).mockResolvedValueOnce(null);
+    expect((await listAutomations(teamId, connectionId)).aiAvailable).toBe(false);
+    vi.mocked(getResolvedAiConfig).mockResolvedValueOnce({
+      provider: "opencode",
+    } as any);
+    await expect(saveWithAi()).rejects.toThrow(/Set up an AI provider/);
   });
 });
 
@@ -258,7 +423,7 @@ describe("when the other system doesn't cooperate", () => {
 
 describe("setting one up", () => {
   it.each([
-    ["an input left to AI", { title: { by: "ai" } }, /Choose what to send/],
+    ["AI without a conversation", { title: { by: "ai" } }, /Choose what to send/],
     ["a missing input", {}, /needs the input "title"/],
     [
       "a detail the event doesn't have",
@@ -278,7 +443,7 @@ describe("setting one up", () => {
     await removeAutomation(teamId, connectionId, automationId);
     await work();
     expect(server.issues).toEqual([]);
-    expect(await listAutomations(teamId, connectionId)).toEqual([]);
+    expect((await listAutomations(teamId, connectionId)).items).toEqual([]);
     expect(await runs()).toMatchObject([{ status: "failed" }]);
   });
 

@@ -15,6 +15,7 @@ import {
   type CreateMcpConnectionBody,
   type McpAutomation,
   type McpAutomationRun,
+  type McpAutomations,
   type McpConnection,
   type McpServerSignIn,
   type SaveChannelToolBody,
@@ -1469,7 +1470,7 @@ export function refreshMcpTools(connectionId: string) {
 }
 
 export function listMcpAutomations(connectionId: string) {
-  return unwrap<{ items: McpAutomation[] }>(
+  return unwrap<McpAutomations>(
     client.mcpConnections.automations({ params: { connectionId } }),
   );
 }

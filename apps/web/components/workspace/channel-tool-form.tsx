@@ -320,7 +320,7 @@ export function ChannelToolForm({
                   draft={drafts[field.name] ?? { source: "none", text: "" }}
                   placeholders={PLACEHOLDERS}
                   fromLabel="From the conversation"
-                  allowAi
+                  ai="decides"
                   onChange={(draft) => {
                     setDrafts({ ...drafts, [field.name]: draft });
                     setError(null);

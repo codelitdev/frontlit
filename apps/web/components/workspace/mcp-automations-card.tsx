@@ -47,6 +47,7 @@ export function McpAutomationsCard({
 }) {
   const { connectionId } = connection;
   const [automations, setAutomations] = useState<McpAutomation[] | null>(null);
+  const [aiAvailable, setAiAvailable] = useState(false);
   const [runs, setRuns] = useState<McpAutomationRun[]>([]);
   const [error, setError] = useState<string | null>(null);
   /** The automation being changed, or "new". */
@@ -59,6 +60,7 @@ export function McpAutomationsCard({
       canWrite ? listMcpAutomationRuns(connectionId) : { items: [] },
     ]);
     setAutomations(saved.items);
+    setAiAvailable(saved.aiAvailable);
     setRuns(latest.items);
   }, [connectionId, canWrite]);
   useEffect(() => {
@@ -79,6 +81,7 @@ export function McpAutomationsCard({
   const form = {
     connection,
     automations: automations ?? [],
+    aiAvailable,
     onSaved: async () => {
       setEditing(null);
       toast.success("Automation saved.");
@@ -94,7 +97,7 @@ export function McpAutomationsCard({
           <h2 className="text-base font-semibold">Automations</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Run one of this server&apos;s tools every time something happens, such as
-            saving each new lead. AI isn&apos;t involved.
+            saving each new lead or logging each finished conversation.
           </p>
         </div>
         {error ? (

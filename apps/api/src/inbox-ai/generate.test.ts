@@ -17,6 +17,12 @@ vi.mock("../ai/queries", () => ({
   getResolvedAiConfig: vi.fn(async () => null),
 }));
 
+vi.mock("../mcp-connections/events", async () => {
+  const actual = await vi.importActual<typeof import("../mcp-connections/events")>(
+    "../mcp-connections/events",
+  );
+  return { ...actual, raiseTicketEvent: vi.fn(actual.raiseTicketEvent) };
+});
 vi.mock("../ai/provider", () => ({
   getLanguageModel: vi.fn(async () => null),
 }));
@@ -42,6 +48,7 @@ import {
   updateChannelConnection,
   type ChannelPatch,
 } from "../channels/connections";
+import { raiseTicketEvent } from "../mcp-connections/events";
 import { runInboxAi } from "./generate";
 import { HANDOFF_COPY } from "../channels/rules";
 import { getLanguageModel } from "../ai/provider";
@@ -375,6 +382,7 @@ describe("runInboxAi", () => {
       requesterEmail: null,
       source: "chatbot",
     });
+    vi.mocked(raiseTicketEvent).mockClear();
     const run = (triggerMessageId: string) =>
       runInboxAi({
         teamId,
@@ -398,6 +406,12 @@ describe("runInboxAi", () => {
       where: eq(tickets.id, created.ticket.id),
     });
     expect(ticket?.aiStopReason).toBe("turn_cap");
+    expect(raiseTicketEvent).toHaveBeenCalledTimes(1);
+    expect(raiseTicketEvent).toHaveBeenCalledWith(
+      "ticket.escalated",
+      expect.objectContaining({ id: ticket!.id, aiStopReason: "turn_cap" }),
+      expect.anything(),
+    );
   });
 
   it("uses the ticket's own channel for settings, style, content and copy", async () => {

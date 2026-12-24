@@ -1,7 +1,9 @@
 import {
   MCP_EVENT_PLACEHOLDERS,
+  mcpEventHasConversation,
   type McpAutomation,
   type McpAutomationRun,
+  type McpAutomations,
   type SaveMcpAutomationBody,
 } from "@frontlit/api-contract";
 import { and, asc, desc, eq, inArray, lt, lte } from "drizzle-orm";
@@ -15,6 +17,7 @@ import {
 import { hit } from "../inbox-ai/rate-limit";
 import { startLoop, stopAll } from "../inbox-ai/worker";
 import { serializeDates } from "../utils/public";
+import { AI_UNAVAILABLE, aiForInputs, writeInputs } from "./ai-inputs";
 import { usableTool } from "./channel-tools";
 import { TEAMMATE_TOOL_TIMEOUT_MS } from "./client";
 import {
@@ -65,9 +68,15 @@ const automationsOf = (mcpConnectionId: string) =>
     orderBy: asc(mcpAutomations.createdAt),
   });
 
-export async function listAutomations(teamId: string, connectionId: string) {
+export async function listAutomations(
+  teamId: string,
+  connectionId: string,
+): Promise<McpAutomations> {
   const connection = await findConnection(teamId, connectionId);
-  return Promise.all((await automationsOf(connection.id)).map(toPublic));
+  return {
+    items: await Promise.all((await automationsOf(connection.id)).map(toPublic)),
+    aiAvailable: Boolean(await aiForInputs(teamId)),
+  };
 }
 
 /** One tool runs at most once per event, so saving it again changes it. */
@@ -79,9 +88,12 @@ export async function saveAutomation(
   const connection = await findConnection(teamId, connectionId);
   const tool = usableTool(connection, toolName);
   const byAi = Object.keys(inputs).find((name) => inputs[name].by === "ai");
-  const problem = byAi
-    ? `Choose what to send as "${byAi}".`
-    : inputsProblem(tool.inputSchema, inputs, MCP_EVENT_PLACEHOLDERS[event]);
+  const problem =
+    byAi && !mcpEventHasConversation(event)
+      ? `Choose what to send as "${byAi}". AI can only write from a conversation.`
+      : byAi && !(await aiForInputs(teamId))
+        ? AI_UNAVAILABLE
+        : inputsProblem(tool.inputSchema, inputs, MCP_EVENT_PLACEHOLDERS[event]);
   if (problem) throw new McpConnectionError("invalid_inputs", problem);
   const existing = await automationsOf(connection.id);
   const isNew = !existing.some(
@@ -211,13 +223,22 @@ async function send(run: RunRow): Promise<ToolOutcome> {
       ok: false,
       error: `This automation ran more than ${max} times in an hour, so FrontLit stopped it.`,
     };
+  let args = run.args;
   try {
-    usableTool(connection, run.toolName);
+    const tool = usableTool(connection, run.toolName);
+    if (run.forAi) {
+      args = { ...(await writeInputs(connection.teamId, tool, run.forAi)), ...args };
+      // Written once, so that trying again sends the same.
+      await db
+        .update(mcpAutomationRuns)
+        .set({ args, forAi: null })
+        .where(eq(mcpAutomationRuns.id, run.id));
+    }
   } catch (error) {
-    // Someone may review the tool or reconnect the server in time.
+    // Someone may review the tool, reconnect the server or fix the AI in time.
     return { ok: false, error: (error as Error).message, canRetry: true };
   }
-  return runMcpTool(connection, run.toolName, run.args, TEAMMATE_TOOL_TIMEOUT_MS);
+  return runMcpTool(connection, run.toolName, args, TEAMMATE_TOOL_TIMEOUT_MS);
 }
 
 /** Runs what's due. It's sent again only if it certainly never ran. */

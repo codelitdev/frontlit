@@ -40,7 +40,9 @@ const MAX_TOOLS_PER_CHANNEL = 15;
 const MAX_NAME_LENGTH = 64;
 
 /** Its SDK runs tools on its own server and can't offer ours. */
-function supportsTools(config: Pick<ResolvedAiConfig, "provider"> | null): boolean {
+export function supportsTools(
+  config: Pick<ResolvedAiConfig, "provider"> | null,
+): boolean {
   return config?.provider !== "opencode";
 }
 

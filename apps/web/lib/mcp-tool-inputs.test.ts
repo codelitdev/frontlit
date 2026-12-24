@@ -90,6 +90,13 @@ describe("an automation's inputs", () => {
     expect(drafts.limit.source).toBe("none");
   });
 
+  it("keep what AI should write", () => {
+    const input = { by: "ai", instructions: "A summary" } as const;
+    expect(inputsOf([fields[0]], { query: draftOf(fields[0], input) })).toEqual({
+      query: input,
+    });
+  });
+
   it("come back as the detail that was saved", () => {
     expect(draftOf(fields[0], { by: "team", value: "{{lead.page}}" }).source).toBe(
       "lead.page",
