@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   MCP_EVENT_PLACEHOLDERS,
+  mcpEventHasConversation,
   type McpAutomation,
   type McpConnection,
   type McpEvent,
@@ -17,7 +18,9 @@ import {
   type Placeholder,
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
+import { ServerText } from "@/components/workspace/server-text";
 import { ToolInputRow } from "@/components/workspace/tool-input-row";
+import { ToolPicker } from "@/components/workspace/tool-picker";
 import { Button } from "@/components/ui/codelit/button";
 import { Label } from "@/components/ui/codelit/label";
 import {
@@ -37,6 +40,14 @@ export const EVENTS: Record<McpEvent, { label: string; from: string }> = {
     label: "A new conversation starts",
     from: "From the conversation",
   },
+  "ticket.escalated": {
+    label: "A conversation is handed to your team",
+    from: "From the conversation",
+  },
+  "ticket.closed": {
+    label: "A conversation is marked as done",
+    from: "From the conversation",
+  },
 };
 const EVENT_NAMES = Object.keys(EVENTS) as McpEvent[];
 
@@ -44,6 +55,7 @@ const EVENT_NAMES = Object.keys(EVENTS) as McpEvent[];
 export function McpAutomationForm({
   connection,
   automations,
+  aiAvailable,
   initial,
   onSaved,
   onCancel,
@@ -51,6 +63,8 @@ export function McpAutomationForm({
   connection: McpConnection;
   /** The server's automations, which can't be added again. */
   automations: McpAutomation[];
+  /** Whether the team's AI can write inputs. */
+  aiAvailable: boolean;
   initial?: McpAutomation;
   onSaved: () => Promise<void>;
   onCancel: () => void;
@@ -130,40 +144,33 @@ export function McpAutomationForm({
             </Select>
           </div>
           {event && (
-            <div className="space-y-1.5">
-              <Label htmlFor="automation-tool">Run this tool</Label>
-              <Select
-                value={toolName ?? ""}
-                onValueChange={(name) => {
-                  const next = connection.tools.find((item) => item.name === name);
-                  setToolName(name);
-                  setDrafts(next ? newDrafts(toolFields(next), "fixed") : {});
-                  setError(null);
-                }}
-              >
-                <SelectTrigger id="automation-tool">
-                  <SelectValue placeholder="Choose a tool" />
-                </SelectTrigger>
-                <SelectContent>
-                  {choices.map((item) => (
-                    <SelectItem key={item.name} value={item.name}>
-                      {item.title || item.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <ToolPicker
+              id="automation-tool"
+              label="Run this tool"
+              servers={[{ connection, tools: choices }]}
+              value={
+                toolName ? { connectionId: connection.connectionId, toolName } : null
+              }
+              // Every time without anyone looking, reading rarely does anything.
+              readOnly="last"
+              onChange={({ toolName: name }) => {
+                const next = connection.tools.find((item) => item.name === name);
+                setToolName(name);
+                setDrafts(next ? newDrafts(toolFields(next), "fixed") : {});
+                setError(null);
+              }}
+            />
           )}
         </>
       )}
 
       {event && tool && (
         <>
-          {tool.description && (
-            <p className="max-h-40 overflow-y-auto text-sm break-words whitespace-pre-line text-muted-foreground">
-              {tool.description}
-            </p>
-          )}
+          <ServerText
+            key={tool.name}
+            about={tool.title || tool.name}
+            text={tool.description}
+          />
           {fields.length > 0 && (
             <fieldset className="space-y-4">
               <legend className="text-sm font-medium">What to send</legend>
@@ -174,6 +181,13 @@ export function McpAutomationForm({
                   draft={drafts[field.name] ?? { source: "none", text: "" }}
                   placeholders={MCP_EVENT_PLACEHOLDERS[event] as readonly Placeholder[]}
                   fromLabel={EVENTS[event].from}
+                  ai={
+                    mcpEventHasConversation(event) &&
+                    // Someone may edit one from before the AI was removed.
+                    (aiAvailable || drafts[field.name]?.source === "ai")
+                      ? "writes"
+                      : undefined
+                  }
                   onChange={(draft) => {
                     setDrafts({ ...drafts, [field.name]: draft });
                     setError(null);
@@ -185,6 +199,8 @@ export function McpAutomationForm({
           <Banner variant="warning">
             This runs every time, without approval. Anyone can type any name or email
             address on your website, so the details may not be true.
+            {fields.some(({ name }) => drafts[name]?.source === "ai") &&
+              " Nobody checks what AI writes, and customers can influence it."}
           </Banner>
         </>
       )}

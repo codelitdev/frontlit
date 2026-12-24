@@ -1,4 +1,15 @@
-import { and, count, desc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import {
+  and,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  or,
+} from "drizzle-orm";
 import { db } from "../db/client";
 import { authUser } from "../db/auth-schema";
 import {
@@ -16,7 +27,8 @@ import { generateTicketToken, hashTicketToken } from "./token";
 import { enqueueOutboxJob } from "../email/outbox";
 import { publishInboxUpdate, publishNeedsReply } from "./live";
 import { withDbTransaction } from "../db/transaction";
-import { raiseTicketCreated } from "../mcp-connections/events";
+import { raiseTicketCreated, raiseTicketEvent } from "../mcp-connections/events";
+import { ticketMessageText } from "./message-text";
 import {
   mintAccessGrant,
   seedLegacyGrant,
@@ -52,17 +64,6 @@ export function markdownTicketMessage(markdown: string): TextEditorContentRow {
     // Not valid Markdown for our parser: keep the answer as written.
   }
   return textTicketMessage(markdown);
-}
-
-export function ticketMessageText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!content || typeof content !== "object") return "";
-  const value = content as Record<string, unknown>;
-  const ownText = typeof value.text === "string" ? value.text : "";
-  const childText = Array.isArray(value.content)
-    ? value.content.map(ticketMessageText).join("")
-    : "";
-  return `${ownText}${childText}`;
 }
 
 /** A message that came from a chat app. */
@@ -502,18 +503,28 @@ export async function escalateByRequester(
   teamId: string,
   ticket: typeof tickets.$inferSelect,
 ) {
-  if (ticket.aiState === "escalated" || ticket.aiState === "taken_over") return;
-  await db
-    .update(tickets)
-    .set({
-      status: "open",
-      aiState: "escalated",
-      aiStopReason: "visitor_request",
-      aiStoppedAt: new Date(),
-      aiGeneration: ticket.aiGeneration + 1,
-      updatedAt: new Date(),
-    })
-    .where(eq(tickets.id, ticket.id));
+  const escalated = await withDbTransaction(async (tx) => {
+    const [updated] = await tx
+      .update(tickets)
+      .set({
+        status: "open",
+        aiState: "escalated",
+        aiStopReason: "visitor_request",
+        aiStoppedAt: new Date(),
+        aiGeneration: ticket.aiGeneration + 1,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(tickets.id, ticket.id),
+          notInArray(tickets.aiState, ["escalated", "taken_over"]),
+        ),
+      )
+      .returning();
+    if (updated) await raiseTicketEvent("ticket.escalated", updated, tx);
+    return updated;
+  });
+  if (!escalated) return;
   await addTicketMessage({
     teamId,
     ticketDbId: ticket.id,
@@ -587,6 +598,8 @@ export class TicketReopenError extends Error {
   }
 }
 
+const DONE: TicketStatus[] = ["resolved", "closed"];
+
 export async function updateTicket(
   teamId: string,
   ticketId: string,
@@ -611,11 +624,26 @@ export async function updateTicket(
     if (newer) throw new TicketReopenError();
   }
 
-  const [ticket] = await db
-    .update(tickets)
-    .set({ ...patch, updatedAt: new Date() })
-    .where(eq(tickets.id, existing.id))
-    .returning();
+  const ticket = await withDbTransaction(async (tx) => {
+    // The inbox marks a conversation as `resolved`, and the API may close it.
+    if (patch.status && DONE.includes(patch.status)) {
+      const [done] = await tx
+        .update(tickets)
+        .set({ ...patch, updatedAt: new Date() })
+        .where(and(eq(tickets.id, existing.id), notInArray(tickets.status, DONE)))
+        .returning();
+      if (done) {
+        await raiseTicketEvent("ticket.closed", done, tx);
+        return done;
+      }
+    }
+    const [updated] = await tx
+      .update(tickets)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(tickets.id, existing.id))
+      .returning();
+    return updated;
+  });
   if (ticket) publishInboxUpdate(teamId, ticket.ticketId);
   return ticket;
 }
@@ -637,7 +665,7 @@ export async function reissueTicketAccessToken(
   return mintAccessGrant(teamId, ticketDbId);
 }
 
-export { hashTicketToken };
+export { hashTicketToken, ticketMessageText };
 
 /** Resolves who to notify for a ticket event: the assignee if set, else the
  * team's owner (architecture.md §11.2 — "assignee or team owner"). */

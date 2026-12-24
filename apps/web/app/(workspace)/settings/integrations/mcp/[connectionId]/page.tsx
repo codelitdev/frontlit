@@ -25,6 +25,7 @@ import { MCP_STATUS_LABELS } from "@/components/workspace/mcp-server-list";
 import { PageHeader } from "@/components/workspace/page-header";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
 import { useWorkspaceAccess } from "@/components/workspace/workspace-access";
+import { ServerText } from "@/components/workspace/server-text";
 import { Badge } from "@/components/ui/codelit/badge";
 import { Button } from "@/components/ui/codelit/button";
 import { Card, CardContent } from "@/components/ui/codelit/card";
@@ -298,10 +299,13 @@ function ToolRow({
         {tool.readOnlyHint && <Badge variant="neutral">Read-only</Badge>}
         {tool.needsReview && <Badge variant="warning">Changed</Badge>}
       </div>
-      {tool.description && (
+      {tool.needsReview ? (
+        // Someone has to read what changed.
         <p className="text-sm whitespace-pre-line break-words text-muted-foreground">
           {tool.description}
         </p>
+      ) : (
+        <ServerText about={tool.title || tool.name} text={tool.description} />
       )}
       <details className="text-sm">
         <summary className="w-fit cursor-pointer text-muted-foreground">

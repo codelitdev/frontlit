@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: phases 1 and 2 are built, and the first half of phase 3 (§13). Decisions are recorded in §14.
+Status: all three phases are built (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -409,6 +409,7 @@ mcpAutomations   // mcpConnectionId, event, toolName (unique), inputs
 
 mcpAutomationRuns // automationId, ticketId?, event, toolName
                  // args, result (truncated), error
+                 // forAi: inputs AI still has to write, and the conversation
                  // status: pending | running | succeeded | failed | unknown
                  // attempts, nextAttemptAt
 
@@ -431,6 +432,7 @@ apps/api/src/mcp-connections/
   inputs.ts        validate and fill inputs, strip the team's from the schema
   channel-tools.ts attach, test, and the tools for one conversation
   calls.ts         what was called for a ticket; run or dismiss a waiting call
+  ai-inputs.ts     have AI write an automation's inputs
   events.ts        something happened → a run for each automation
   automations.ts   set up, run, retry, list
   queries.ts / routes.ts
@@ -475,8 +477,8 @@ A ticket's calls are returned with the ticket for the inbox to show.
 | --- | --- | --- |
 | `lead.captured` | email, page | `captureLead`, beside `contact_sync` |
 | `ticket.created` | subject, first message, link, requester, channel | `createTicket` |
-| `ticket.escalated` (next) | the above, transcript, reason | `persistHandoff` |
-| `ticket.closed` (next) | the above, assignee | ticket status update |
+| `ticket.escalated` | the above, transcript, reason | `persistHandoff`, `escalateByRequester` |
+| `ticket.closed` | as `ticket.created`, transcript, assignee | `updateTicket` |
 
 Automations are set up on the server's **Manage** page, not in channel
 settings, because an event such as a captured lead belongs to no channel.
@@ -490,9 +492,15 @@ other system. That table is both the queue and the log of recent runs. It isn't
 `outbox_jobs`, because a slow server would then hold up mail and push. The
 inputs are filled in when the event happens, so a run sends what was true then.
 
-Later, on ticket events, an input may be **AI decides**, in which case one model
-call writes it, e.g. a summary. If the team has no AI configured, that option
-isn't offered.
+`ticket.closed` means that a ticket became `resolved` (the inbox's **Mark done**)
+or `closed` (the API). It is raised again if the ticket was reopened.
+
+On ticket events, an input may be **Written by AI**, e.g. a summary, with optional
+instructions from the team. The event stores the conversation in `forAi`. The
+worker makes one model call for all such inputs, adds them to `args` and clears
+`forAi`, so a retry sends the same text. If the model fails, nothing is sent and
+the run is retried like an unreachable server. If the team has no AI configured,
+or uses OpenCode, the option isn't offered.
 
 Automations always run without approval: setting one up is the approval.
 A run is repeated only when the request certainly did nothing: a connection

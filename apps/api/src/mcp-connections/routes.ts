@@ -71,9 +71,7 @@ const impl = s.router(
       refreshTools: ({ req, params }) =>
         respond(200, () => refreshMcpTools((req as any).teamId, params.connectionId)),
       automations: ({ req, params }) =>
-        respond(200, async () => ({
-          items: await listAutomations((req as any).teamId, params.connectionId),
-        })),
+        respond(200, () => listAutomations((req as any).teamId, params.connectionId)),
       saveAutomation: ({ req, params, body }) =>
         respond(200, () =>
           saveAutomation((req as any).teamId, params.connectionId, body),

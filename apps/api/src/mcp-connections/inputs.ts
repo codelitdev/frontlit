@@ -9,6 +9,15 @@ import {
 import type { tickets } from "../db/schema";
 import { inboxUrl } from "../tickets/notify";
 
+/** What the AI should write for each input left to it. */
+export function aiInstructions(inputs: ToolInputs): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(inputs).flatMap(([name, input]) =>
+      input.by === "ai" ? [[name, input.instructions ?? ""]] : [],
+    ),
+  );
+}
+
 export type ToolInputs = Record<string, McpToolInput>;
 /** What a conversation has for each placeholder. */
 export type ToolFacts = Partial<
@@ -144,7 +153,7 @@ export function teamArgs(
   }
 }
 
-/** The inputs for an event. One whose detail is missing stays out, since not
+/** The team's inputs for an event. One whose detail is missing stays out, since not
  * every lead or ticket has them all. */
 export function eventArgs(
   inputs: ToolInputs,

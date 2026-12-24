@@ -217,6 +217,7 @@ import {
   inspectMcpServerBodySchema,
   mcpAutomationRunSchema,
   mcpAutomationSchema,
+  mcpAutomationsSchema,
   mcpConnectionSchema,
   mcpServerSignInSchema,
   runToolCallBodySchema,
@@ -1829,7 +1830,7 @@ const mcpConnectionsContract = c.router(
       path: "/mcp-connections/:connectionId/automations",
       pathParams: mcpConnectionParams,
       responses: {
-        200: z.object({ items: z.array(mcpAutomationSchema) }),
+        200: mcpAutomationsSchema,
         404: errorSchema,
       },
       summary: "List what runs a server's tools automatically",

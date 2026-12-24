@@ -821,7 +821,12 @@ export const mcpConnections = pgTable(
   ],
 );
 
-export const mcpEvents = ["lead.captured", "ticket.created"] as const;
+export const mcpEvents = [
+  "lead.captured",
+  "ticket.created",
+  "ticket.escalated",
+  "ticket.closed",
+] as const;
 export const mcpRunStatuses = [
   "pending",
   "running",
@@ -858,6 +863,12 @@ export const mcpAutomations = pgTable(
   ],
 );
 
+export type McpInputsForAi = {
+  /** What to write, by input name. */
+  inputs: Record<string, string>;
+  conversation: string;
+};
+
 /** One automation for one event: both the queue and the log. */
 export const mcpAutomationRuns = pgTable(
   "mcp_automation_runs",
@@ -878,6 +889,9 @@ export const mcpAutomationRuns = pgTable(
     event: text("event", { enum: mcpEvents }).notNull(),
     toolName: text("tool_name").notNull(),
     args: jsonb("args").$type<Record<string, unknown>>().notNull(),
+    /** What the AI still has to write, from the conversation as it was. Null
+     * once `args` has it all. */
+    forAi: jsonb("for_ai").$type<McpInputsForAi>(),
     status: text("status", { enum: mcpRunStatuses }).notNull().default("pending"),
     attempts: integer("attempts").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),

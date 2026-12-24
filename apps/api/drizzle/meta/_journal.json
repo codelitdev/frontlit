@@ -267,6 +267,13 @@
       "when": 1798055986365,
       "tag": "0037_mcp_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798090573770,
+      "tag": "0038_mcp_ai_inputs",
+      "breakpoints": true
     }
   ]
 }

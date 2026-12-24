@@ -1,0 +1,1 @@
+ALTER TABLE "mcp_automation_runs" ADD COLUMN "for_ai" jsonb;

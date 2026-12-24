@@ -49,6 +49,8 @@ import { listAttachmentsForTicket } from "../tickets/attachments";
 import { mentionsFile } from "../channels/discord/incoming";
 import { ownActions, recordToolCall, runActionOnce } from "../mcp-connections/calls";
 import { isOwnAction, toolsForTicket } from "../mcp-connections/channel-tools";
+import { raiseTicketEvent } from "../mcp-connections/events";
+import { withDbTransaction, type DbExecutor } from "../db/transaction";
 import { hit } from "./rate-limit";
 import { chargeReservation, releaseReservation, reserveTokens } from "./usage";
 import {
@@ -222,8 +224,9 @@ async function finalizeTicket(input: {
     aiState: "waiting" | "escalated" | "idle";
     aiStopReason?: TicketRow["aiStopReason"];
   };
-}): Promise<boolean> {
-  const [updated] = await db
+  executor?: DbExecutor;
+}): Promise<TicketRow | undefined> {
+  const [updated] = await (input.executor ?? db)
     .update(tickets)
     .set({
       status: input.next.status,
@@ -243,7 +246,7 @@ async function finalizeTicket(input: {
       ),
     )
     .returning();
-  return Boolean(updated);
+  return updated;
 }
 
 type MessageRow = typeof ticketMessages.$inferSelect;
@@ -273,15 +276,20 @@ async function persistHandoff(
   claim: number,
   triggerMessageId: string,
 ): Promise<boolean> {
-  const committed = await finalizeTicket({
-    ticket,
-    claim,
-    triggerMessageId,
-    next: {
-      status: "open",
-      aiState: "escalated",
-      aiStopReason: reason,
-    },
+  const committed = await withDbTransaction(async (tx) => {
+    const escalated = await finalizeTicket({
+      ticket,
+      claim,
+      triggerMessageId,
+      next: {
+        status: "open",
+        aiState: "escalated",
+        aiStopReason: reason,
+      },
+      executor: tx,
+    });
+    if (escalated) await raiseTicketEvent("ticket.escalated", escalated, tx);
+    return Boolean(escalated);
   });
   if (!committed) return false;
   await addTicketMessage({
