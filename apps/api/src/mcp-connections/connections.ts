@@ -277,8 +277,9 @@ async function loadTools(row: McpConnectionRow): Promise<McpConnectionRow> {
 export type ToolOutcome =
   | { ok: true; text: string }
   /** `error` is for the team. It can be the server's own text.
-   * `mayHaveRun`: the request went out, but no answer came back. */
-  | { ok: false; error: string; mayHaveRun?: boolean };
+   * `mayHaveRun`: the request went out, but no answer came back.
+   * `canRetry`: it certainly didn't run, and may work later. */
+  | { ok: false; error: string; mayHaveRun?: boolean; canRetry?: boolean };
 
 /** Calls a tool. Never throws: what went wrong is part of the outcome. */
 export async function runMcpTool(
@@ -299,8 +300,12 @@ export async function runMcpTool(
     return failed ? { ok: false, error: text } : { ok: true, text };
   } catch (error) {
     const mayHaveRun = sent && !isRefusal(error);
+    const canRetry =
+      !sent ||
+      isRefusedSignIn(error) ||
+      (error instanceof SdkHttpError && error.status === 429);
     if (error instanceof ToolTimeoutError)
-      return { ok: false, error: error.message, mayHaveRun };
+      return { ok: false, error: error.message, mayHaveRun, canRetry };
     const problem = explain(error, row.teamId);
     if (isRefusedSignIn(error))
       await save(row.id, { status: "needs_reconnect", lastError: problem.message });
@@ -310,6 +315,7 @@ export async function runMcpTool(
         ? "The connection was lost before the server answered."
         : problem.message,
       mayHaveRun,
+      canRetry,
     };
   }
 }

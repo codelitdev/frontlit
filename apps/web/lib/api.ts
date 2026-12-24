@@ -13,9 +13,12 @@ import {
   type ChannelTools,
   type ChannelToolTest,
   type CreateMcpConnectionBody,
+  type McpAutomation,
+  type McpAutomationRun,
   type McpConnection,
   type McpServerSignIn,
   type SaveChannelToolBody,
+  type SaveMcpAutomationBody,
   type TestChannelToolBody,
   type TicketToolCall,
   type UpdateMcpConnectionBody,
@@ -1462,6 +1465,36 @@ export function finishMcpSignIn(body: { code: string; state: string; iss?: strin
 export function refreshMcpTools(connectionId: string) {
   return unwrap<McpConnection>(
     client.mcpConnections.refreshTools({ params: { connectionId } }),
+  );
+}
+
+export function listMcpAutomations(connectionId: string) {
+  return unwrap<{ items: McpAutomation[] }>(
+    client.mcpConnections.automations({ params: { connectionId } }),
+  );
+}
+
+export function saveMcpAutomation(connectionId: string, body: SaveMcpAutomationBody) {
+  return unwrap<McpAutomation>(
+    client.mcpConnections.saveAutomation({ params: { connectionId }, body }),
+  );
+}
+
+export function removeMcpAutomation(connectionId: string, automationId: string) {
+  return unwrap<void>(
+    client.mcpConnections.removeAutomation({ params: { connectionId, automationId } }),
+  );
+}
+
+export function listMcpAutomationRuns(connectionId: string) {
+  return unwrap<{ items: McpAutomationRun[] }>(
+    client.mcpConnections.automationRuns({ params: { connectionId } }),
+  );
+}
+
+export function retryMcpAutomationRun(connectionId: string, runId: string) {
+  return unwrap<void>(
+    client.mcpConnections.retryRun({ params: { connectionId, runId } }),
   );
 }
 

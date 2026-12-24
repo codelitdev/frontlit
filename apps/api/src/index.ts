@@ -11,6 +11,7 @@ import { describeChatProvider } from "./ai/provider";
 import { startAuthorizationMaintenance } from "./team/maintenance";
 import { attachInboxLive, startLiveBackplane } from "./tickets/live-server";
 import { startDeliveryWorker, startInboxAiWorker } from "./inbox-ai/worker";
+import { startAutomationWorker } from "./mcp-connections/automations";
 import { startDiscord } from "./channels/discord";
 import { startSearchIndexWorker } from "./search/indexer";
 import { startSiteCacheWorker } from "./services/site-cache";
@@ -34,6 +35,7 @@ checkConfig()
     startOutboxWorker();
     startInboxAiWorker();
     startDeliveryWorker();
+    startAutomationWorker();
     const stopDiscord = startDiscord();
     startSearchIndexWorker();
     startDocumentationPublicationWorker();

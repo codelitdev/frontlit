@@ -20,6 +20,7 @@ import {
   EMPTY_MCP_HEADER,
   McpHeaderFields,
 } from "@/components/workspace/mcp-header-fields";
+import { McpAutomationsCard } from "@/components/workspace/mcp-automations-card";
 import { MCP_STATUS_LABELS } from "@/components/workspace/mcp-server-list";
 import { PageHeader } from "@/components/workspace/page-header";
 import { ScrollablePage } from "@/components/workspace/scrollable-page";
@@ -200,7 +201,7 @@ export default function McpConnectionPage({
                   )}
                   <DeleteConfirm
                     title={`Disconnect ${connection.name}?`}
-                    description="FrontLit deletes its sign-in details and can no longer use this server. Nothing changes on the server itself."
+                    description="FrontLit deletes its sign-in details, its automations and their runs, and can no longer use this server. Nothing changes on the server itself."
                     confirmLabel="Disconnect"
                     onConfirm={async () => {
                       await disconnect();
@@ -218,14 +219,18 @@ export default function McpConnectionPage({
         </Card>
 
         {connection.status !== "pending" && (
+          <McpAutomationsCard connection={connection} canWrite={canWrite} />
+        )}
+
+        {connection.status !== "pending" && (
           <Card>
             <CardContent className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 flex-1">
                   <h2 className="text-base font-semibold">Tools</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    What this server lets FrontLit do. AI uses none of them until you
-                    add them as lookups to a{" "}
+                    What this server lets FrontLit do. Nothing uses them until you add
+                    an automation above, or add them as lookups or actions to a{" "}
                     <Link href="/settings/channels" className="underline">
                       channel
                     </Link>

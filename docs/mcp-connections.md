@@ -14,7 +14,7 @@ look up or do. Both designs say "connection" in code, so in the product MCP
 servers are **Integrations** and the others are **Channels**. Its Phase 0 must
 ship before phase 1 here (§13).
 
-Status: phases 1 and 2 are built (§13). Decisions are recorded in §14.
+Status: phases 1 and 2 are built, and the first half of phase 3 (§13). Decisions are recorded in §14.
 
 ## 1. What teams will do with it
 
@@ -114,7 +114,7 @@ MCP servers                          [Connect an MCP server]
 ```
 
 **Manage** opens the server's page: review and refresh its tools, set up
-automations (§12), see recent calls, change credentials, disconnect. Tools for
+automations (§12), see their recent runs, change credentials, disconnect. Tools for
 the AI are turned on in each channel's settings instead (§5), and the page
 links to the channels that use this server. Presets can later appear as their
 own rows with the URL filled in. They create the same kind of connection.
@@ -367,11 +367,12 @@ size of the tool definitions and results. The daily budget still applies.
 - **Permissions.** New `integrations:read` and `integrations:write`.
   Attaching a tool to a channel needs `integrations:write` plus the channel's write
   permission (`chatbot:write` for Web, `helpdesk:write` for the rest).
-  Approving a call needs `helpdesk:write`. The Integrations
+  Approving a call needs `helpdesk:write`. Automations need
+  `integrations:write`, and so do their runs, which hold customers' details. The Integrations
   page is currently gated by `documentation:manage`, which should then
   apply to the GitHub row only.
 - **REST and MCP parity.** FrontLit's MCP server doesn't list connections or
-  attached tools yet. Connecting, attaching and approving are `"unsupported"`
+  attached tools yet. Connecting, attaching, approving and automations are `"unsupported"`
   there, like `ai.update`: otherwise an agent could approve its own action.
 - **Kill switch.** `MCP_CONNECTIONS_ENABLED=false` stops all outbound calls.
 
@@ -403,18 +404,24 @@ mcpToolCalls     // ticketId, channelToolId?, server and tool names
                  // status: waiting | running | succeeded | failed | unknown |
                  //         dismissed
                  // triggerMessageId, for actions the AI ran itself
-                 // phase 3 adds: eventKey, and calls without a ticket
+
+mcpAutomations   // mcpConnectionId, event, toolName (unique), inputs
+
+mcpAutomationRuns // automationId, ticketId?, event, toolName
+                 // args, result (truncated), error
+                 // status: pending | running | succeeded | failed | unknown
+                 // attempts, nextAttemptAt
 
 tickets          // requesterVerified
 ```
 
-`eventKey` is an ID generated once when the event is raised and carried in
-the job, so retries share it and a ticket closed twice counts as two events.
+Each event adds one run, which its retries reuse.
 
 `connectionId` is the MCP connection, and `channelConnectionId` points to
-`channel_connections`. Automations get their own table in phase 3.
+`channel_connections`.
 Calls are deleted with their ticket, and `args` and `result` are cleared
-after 30 days because they contain personal data.
+after 30 days because they contain personal data. Automation runs are deleted
+after 30 days.
 
 ```text
 apps/api/src/mcp-connections/
@@ -424,7 +431,8 @@ apps/api/src/mcp-connections/
   inputs.ts        validate and fill inputs, strip the team's from the schema
   channel-tools.ts attach, test, and the tools for one conversation
   calls.ts         what was called for a ticket; run or dismiss a waiting call
-  automations.ts   event → outbox job → execute
+  events.ts        something happened → a run for each automation
+  automations.ts   set up, run, retry, list
   queries.ts / routes.ts
 ```
 
@@ -442,8 +450,10 @@ REST endpoints, in `packages/api-contract`:
 | `GET`, `PUT /channels/:connectionId/tools` | List a channel's tools; attach one or change it |
 | `DELETE /channels/:connectionId/tools/:toolId` | Detach a tool |
 | `POST /channels/:connectionId/tools/test` | Run a lookup with a sample requester |
-| `GET`, `PUT /mcp-connections/automations/:event` | Tools attached to an event |
-| `GET /mcp-connections/:id/calls` | Recent calls (phase 3) |
+| `GET`, `PUT /mcp-connections/:id/automations` | List a server's automations; add one or change its inputs |
+| `DELETE /mcp-connections/:id/automations/:automationId` | Remove one, with its waiting runs |
+| `GET /mcp-connections/:id/runs` | Recent runs |
+| `POST /mcp-connections/:id/runs/:runId/retry` | Try a failed or unknown run again |
 | `POST /tickets/:ticketId/tool-calls/:id/run`, `/dismiss` | Decide a waiting call |
 
 The Client ID Metadata Document is public, at
@@ -463,27 +473,36 @@ A ticket's calls are returned with the ticket for the inbox to show.
 
 | Event | Inputs available | Raised from |
 | --- | --- | --- |
-| `lead.captured` | email, name, page | `captureLead`, beside `contact_sync` |
-| `ticket.created` | subject, first message, link, requester, source | `createTicket` |
-| `ticket.escalated` | the above, transcript, reason | `persistHandoff` |
-| `ticket.closed` | the above, assignee | ticket status update |
+| `lead.captured` | email, page | `captureLead`, beside `contact_sync` |
+| `ticket.created` | subject, first message, link, requester, channel | `createTicket` |
+| `ticket.escalated` (next) | the above, transcript, reason | `persistHandoff` |
+| `ticket.closed` (next) | the above, assignee | ticket status update |
 
 Automations are set up on the server's **Manage** page, not in channel
 settings, because an event such as a captured lead belongs to no channel.
-**Add automation** asks for the event, the tool and its inputs (§5). Each one
+**Add an automation** asks for the event, the tool and its inputs (§5). Each one
 can be edited or removed, and shows its last result. This needs
 `integrations:write` only.
 
-Any tool can be attached to any event. The event adds an `mcp_action` job to
-`outbox_jobs`, so visitors never wait for the other system. On ticket events
-an input may be **AI decides**, in which case one model call writes it, e.g.
-a summary. If the team has no AI configured, that option isn't offered.
+Any tool can be attached to any event. The event adds a row to
+`mcp_automation_runs` in the same transaction, so visitors never wait for the
+other system. That table is both the queue and the log of recent runs. It isn't
+`outbox_jobs`, because a slow server would then hold up mail and push. The
+inputs are filled in when the event happens, so a run sends what was true then.
+
+Later, on ticket events, an input may be **AI decides**, in which case one model
+call writes it, e.g. a summary. If the team has no AI configured, that option
+isn't offered.
 
 Automations always run without approval: setting one up is the approval.
-Jobs are retried only when the request certainly never arrived, such as a
-connection refusal or a 429. Anything ambiguous becomes `unknown` and shows
-on the ticket, or on the connection's recent-calls list when there is no
-ticket. SendLit stays the built-in CRM and `contact_sync` doesn't change.
+A run is repeated only when the request certainly did nothing: a connection
+refusal, a refused sign-in, a 429, or a tool that is paused. That goes on for
+about a day, with growing pauses. Anything ambiguous becomes `unknown` and is
+never repeated by itself. A person can try a failed or unknown run again.
+
+One automation runs at most 300 times an hour. This stops loops, such as a
+`create_ticket` tool that runs on `ticket.created`. SendLit stays the built-in
+CRM and `contact_sync` doesn't change.
 
 ## 13. Delivery
 
@@ -509,6 +528,8 @@ Order relative to support-channels.md:
 3. **Automations.** All four events.
    *Done when:* each event runs its tool once, including when the other
    system was down at first.
+   Built as two pull requests: leads and new tickets, then handed-over and
+   closed tickets with inputs written by AI.
 
 The approval card ships in phase 1, for teammate-run lookups; phase 2 adds
 actions to it. Each phase gets local and QA browser tests against our own

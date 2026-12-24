@@ -16,6 +16,7 @@ import { generateTicketToken, hashTicketToken } from "./token";
 import { enqueueOutboxJob } from "../email/outbox";
 import { publishInboxUpdate, publishNeedsReply } from "./live";
 import { withDbTransaction } from "../db/transaction";
+import { raiseTicketCreated } from "../mcp-connections/events";
 import {
   mintAccessGrant,
   seedLegacyGrant,
@@ -154,6 +155,7 @@ export async function createTicket(input: {
       .where(eq(tickets.id, created.id));
 
     await seedLegacyGrant(input.teamId, created.id, tokenHash, tx);
+    await raiseTicketCreated(created, input.message, tx);
     return {
       ticket: {
         ...created,

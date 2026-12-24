@@ -22,6 +22,7 @@ vi.mock("../auth/resolve-auth", async (importOriginal) => {
   };
 });
 vi.mock("../tickets/notify", () => ({
+  inboxUrl: (ticketId: string) => `http://localhost:3000/?ticket=${ticketId}`,
   notifyTeamOfRequesterMessage: vi.fn().mockResolvedValue(undefined),
   notifyRequesterOfReply: vi.fn().mockResolvedValue(undefined),
   notifyRequesterOfTicketCreated: vi.fn().mockResolvedValue(undefined),

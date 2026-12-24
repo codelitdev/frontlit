@@ -4,6 +4,7 @@ import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 vi.mock("../tickets/notify", () => ({
+  inboxUrl: (ticketId: string) => `http://localhost:3000/?ticket=${ticketId}`,
   notifyRequesterOfTicketCreated: vi.fn().mockResolvedValue(undefined),
   notifyTeamOfRequesterMessage: vi.fn().mockResolvedValue(undefined),
 }));

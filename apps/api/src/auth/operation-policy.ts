@@ -502,6 +502,29 @@ export const REST_OPERATION_POLICIES = {
     "deny",
   ),
 
+  "mcpConnections.automations": teamPermission("integrations:read", "unsupported"),
+  "mcpConnections.saveAutomation": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+  "mcpConnections.removeAutomation": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+  // Runs hold customers' details. Whoever can write could send those anywhere.
+  "mcpConnections.automationRuns": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+  "mcpConnections.retryRun": teamPermission(
+    "integrations:write",
+    "unsupported",
+    "deny",
+  ),
+
   "channels.list": teamMember(MCP_SCOPES.chatbotRead),
   "channels.update": teamMember(MCP_SCOPES.chatbotWrite),
   "channels.disconnect": teamPermission("helpdesk:write", MCP_SCOPES.helpdeskWrite),

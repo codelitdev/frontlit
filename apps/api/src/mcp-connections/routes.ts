@@ -14,6 +14,13 @@ import {
   removeMcpConnection,
   updateMcpConnection,
 } from "./connections";
+import {
+  listAutomationRuns,
+  listAutomations,
+  removeAutomation,
+  retryAutomationRun,
+  saveAutomation,
+} from "./automations";
 import { CLIENT_METADATA_PATH, clientMetadataDocument } from "./oauth";
 import { respond } from "./respond";
 
@@ -63,6 +70,30 @@ const impl = s.router(
       },
       refreshTools: ({ req, params }) =>
         respond(200, () => refreshMcpTools((req as any).teamId, params.connectionId)),
+      automations: ({ req, params }) =>
+        respond(200, async () => ({
+          items: await listAutomations((req as any).teamId, params.connectionId),
+        })),
+      saveAutomation: ({ req, params, body }) =>
+        respond(200, () =>
+          saveAutomation((req as any).teamId, params.connectionId, body),
+        ),
+      removeAutomation: ({ req, params }) =>
+        respond(204, () =>
+          removeAutomation(
+            (req as any).teamId,
+            params.connectionId,
+            params.automationId,
+          ),
+        ),
+      automationRuns: ({ req, params }) =>
+        respond(200, async () => ({
+          items: await listAutomationRuns((req as any).teamId, params.connectionId),
+        })),
+      retryRun: ({ req, params }) =>
+        respond(204, () =>
+          retryAutomationRun((req as any).teamId, params.connectionId, params.runId),
+        ),
     },
     {
       list: "mcpConnections.list",
@@ -73,6 +104,11 @@ const impl = s.router(
       authorize: "mcpConnections.authorize",
       finishSignIn: "mcpConnections.finishSignIn",
       refreshTools: "mcpConnections.refreshTools",
+      automations: "mcpConnections.automations",
+      saveAutomation: "mcpConnections.saveAutomation",
+      removeAutomation: "mcpConnections.removeAutomation",
+      automationRuns: "mcpConnections.automationRuns",
+      retryRun: "mcpConnections.retryRun",
     },
   ),
 );
