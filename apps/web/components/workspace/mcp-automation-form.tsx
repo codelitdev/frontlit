@@ -18,6 +18,7 @@ import {
   type Placeholder,
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
+import { ServerText } from "@/components/workspace/server-text";
 import { ToolInputRow } from "@/components/workspace/tool-input-row";
 import { ToolPicker } from "@/components/workspace/tool-picker";
 import { Button } from "@/components/ui/codelit/button";
@@ -165,11 +166,11 @@ export function McpAutomationForm({
 
       {event && tool && (
         <>
-          {tool.description && (
-            <p className="max-h-40 overflow-y-auto text-sm break-words whitespace-pre-line text-muted-foreground">
-              {tool.description}
-            </p>
-          )}
+          <ServerText
+            key={tool.name}
+            about={tool.title || tool.name}
+            text={tool.description}
+          />
           {fields.length > 0 && (
             <fieldset className="space-y-4">
               <legend className="text-sm font-medium">What to send</legend>

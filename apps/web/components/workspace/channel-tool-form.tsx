@@ -24,6 +24,7 @@ import {
   type ToolField,
 } from "@/lib/mcp-tool-inputs";
 import { Banner } from "@/components/workspace/banner";
+import { ServerText } from "@/components/workspace/server-text";
 import { ToolInputRow } from "@/components/workspace/tool-input-row";
 import { ToolPicker } from "@/components/workspace/tool-picker";
 import { Button } from "@/components/ui/codelit/button";
@@ -218,11 +219,11 @@ export function ChannelToolForm({
 
       {tool && (
         <>
-          {tool.description && (
-            <p className="max-h-40 overflow-y-auto text-sm break-words whitespace-pre-line text-muted-foreground">
-              {tool.description}
-            </p>
-          )}
+          <ServerText
+            key={tool.name}
+            about={tool.title || tool.name}
+            text={tool.description}
+          />
 
           <div className="space-y-1.5">
             <Label htmlFor="lookup-when">When should AI use this? (optional)</Label>

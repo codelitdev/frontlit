@@ -7,6 +7,7 @@ import {
   type Placeholder,
   type ToolField,
 } from "@/lib/mcp-tool-inputs";
+import { ServerText } from "@/components/workspace/server-text";
 import { Input } from "@/components/ui/codelit/input";
 import { Label } from "@/components/ui/codelit/label";
 import {
@@ -50,9 +51,7 @@ export function ToolInputRow({
       <Label htmlFor={id} className="font-mono text-xs break-all">
         {field.name}
       </Label>
-      {field.description && (
-        <p className="text-xs break-words text-muted-foreground">{field.description}</p>
-      )}
+      <ServerText about={field.name} text={field.description} className="text-xs" />
       <Select
         value={draft.source}
         onValueChange={(source) =>
