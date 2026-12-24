@@ -1,4 +1,5 @@
 import type { ServerContext } from "@modelcontextprotocol/server";
+import { MCP_SCOPES } from "../policy";
 import { getFrontLitMcpAuthInfo } from "../auth-context";
 
 /** The team this tool call runs in. A key always has its one team; for OAuth
@@ -6,6 +7,17 @@ import { getFrontLitMcpAuthInfo } from "../auth-context";
  * team) against live membership before the handler runs. */
 export function getTeamId(extra: any): string | null {
   return getFrontLitMcpAuthInfo(extra as ServerContext)?.extra.teamId ?? null;
+}
+
+/** `mayRunSiteCode` for a tool call: whether it may add script embeds. */
+export function mayRunSiteCodeInTool(extra: any): boolean {
+  const authInfo = getFrontLitMcpAuthInfo(extra as ServerContext);
+  if (!authInfo) return false;
+  if (authInfo.extra.authKind === "api_key") return true;
+  return (
+    authInfo.extra.isOwner === true &&
+    authInfo.scopes.includes(MCP_SCOPES.settingsWrite)
+  );
 }
 
 /** The logged-in human, when authenticated via OAuth — `null` for

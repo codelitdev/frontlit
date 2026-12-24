@@ -14,7 +14,7 @@ import {
 } from "../../db/schema";
 import { lockSettings } from "../authoring";
 import { schedulePagesPreview } from "../../pages/git-preview";
-import { completeGitHubSetup } from "./setup";
+import { isSetupProof } from "./setup";
 import { getDocsGitHubAppConfig, GitHubDocsError, verifyGitHubSignature } from "./app";
 import { canSync, enqueueGitSync, supersedeGitWork } from "./state";
 import { enqueueGitPrCheck } from "./check-worker";
@@ -525,13 +525,15 @@ router.get(
         res.redirect(303, url.toString());
         return;
       }
-      const result = await completeGitHubSetup(
-        state,
-        typeof req.query.code === "string" ? req.query.code : "",
-        config,
-      );
-      const url = new URL(result.returnPath, config.webOrigin);
-      url.searchParams.set("githubSetup", result.setupId);
+      const code = typeof req.query.code === "string" ? req.query.code : "";
+      if (!isSetupProof(state, code))
+        throw new GitHubDocsError("GITHUB_SETUP_EXPIRED", 400);
+      // This origin can't tell who is signed in. The dashboard finishes the
+      // setup with the visitor's session, so it only works for whoever
+      // started it.
+      const url = new URL("/settings/integrations/github/callback", config.webOrigin);
+      url.searchParams.set("state", state);
+      url.searchParams.set("code", code);
       res.redirect(303, url.toString());
     } catch (error) {
       const result = gitHubErrorResponse(error);

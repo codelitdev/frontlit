@@ -93,6 +93,7 @@ describe("account-bound GitHub setup proof", () => {
   async function authorize(mock = provider()) {
     const pending = await start();
     await completeGitHubSetup(
+      actor,
       pending.state,
       "code",
       config,
@@ -100,6 +101,28 @@ describe("account-bound GitHub setup proof", () => {
     );
     return { pending, mock };
   }
+  it("lets only the account that started a setup finish it", async () => {
+    const pending = await start();
+    const victim = await seedTeam(db);
+    const mock = provider();
+    const finish = (by: Parameters<typeof completeGitHubSetup>[0]) =>
+      completeGitHubSetup(
+        by,
+        pending.state,
+        "code",
+        config,
+        mock as unknown as DocsGitHubApp,
+      );
+    await expect(
+      finish({ ...actor, accountId: victim.account.id }),
+    ).rejects.toMatchObject({ code: "GITHUB_SETUP_EXPIRED" });
+    await expect(finish({ ...actor, authKind: "oauth" })).rejects.toMatchObject({
+      code: "GITHUB_USER_AUTH_REQUIRED",
+    });
+    expect(mock.exchangeCode).not.toHaveBeenCalled();
+    // The attempt doesn't use up the owner's setup.
+    expect(await finish(actor)).toMatchObject({ setupId: pending.setupId });
+  });
   it("serializes setup admission at ten outstanding proofs and permits recovery after expiry", async () => {
     const attempts = await Promise.allSettled(
       Array.from({ length: 11 }, () => start()),
@@ -151,6 +174,7 @@ describe("account-bound GitHub setup proof", () => {
     expect(await db.query.documentationGitBindings.findMany()).toEqual([]);
     await expect(
       completeGitHubSetup(
+        actor,
         pending.state,
         "code",
         config,
@@ -199,6 +223,7 @@ describe("account-bound GitHub setup proof", () => {
     const pending = await start();
     await expect(
       completeGitHubSetup(
+        actor,
         pending.state,
         "code",
         config,

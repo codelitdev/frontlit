@@ -28,6 +28,14 @@ function baseUrl(): string {
   return url.replace(/\/$/, "");
 }
 
+/** One path segment from a caller-supplied value. Encoding alone leaves `..`
+ * as is, and `fetch` would resolve it to another SendLit endpoint. */
+function pathSegment(value: string): string {
+  if (!value || value === "." || value === "..")
+    throw new SendlitApiError("Invalid identifier", 400);
+  return encodeURIComponent(value);
+}
+
 async function request<T>(
   path: string,
   options: {
@@ -95,7 +103,7 @@ export async function createSendlitTeamKey(teamId: string): Promise<string> {
     throw new SendlitApiError("SENDLIT_ORGANIZATION_API_KEY is not configured");
 
   const result = await request<{ key: string }>(
-    `/provisioning/teams/${encodeURIComponent(teamId)}/keys`,
+    `/provisioning/teams/${pathSegment(teamId)}/keys`,
     {
       method: "POST",
       body: { name: "FrontLit integration" },
@@ -139,14 +147,14 @@ export async function upsertContact(
 
 export async function addContactTag(apiKey: string, contactId: string, tag: string) {
   return request<SendlitContact>(
-    `/contacts/${contactId}/tags/${encodeURIComponent(tag)}`,
+    `/contacts/${pathSegment(contactId)}/tags/${pathSegment(tag)}`,
     { method: "POST", apiKey },
   );
 }
 
 export async function removeContactTag(apiKey: string, contactId: string, tag: string) {
   return request<SendlitContact>(
-    `/contacts/${contactId}/tags/${encodeURIComponent(tag)}`,
+    `/contacts/${pathSegment(contactId)}/tags/${pathSegment(tag)}`,
     { method: "DELETE", apiKey },
   );
 }
@@ -169,7 +177,7 @@ export async function listContacts(
 }
 
 export async function getContact(apiKey: string, contactId: string) {
-  return request<SendlitContact>(`/contacts/${contactId}`, { apiKey });
+  return request<SendlitContact>(`/contacts/${pathSegment(contactId)}`, { apiKey });
 }
 
 export async function updateContact(
@@ -181,7 +189,7 @@ export async function updateContact(
     customFields?: Record<string, unknown>;
   },
 ) {
-  return request<SendlitContact>(`/contacts/${contactId}`, {
+  return request<SendlitContact>(`/contacts/${pathSegment(contactId)}`, {
     method: "PATCH",
     apiKey,
     body: patch,
@@ -189,7 +197,7 @@ export async function updateContact(
 }
 
 export async function deleteContact(apiKey: string, contactId: string) {
-  return request<void>(`/contacts/${contactId}`, {
+  return request<void>(`/contacts/${pathSegment(contactId)}`, {
     method: "DELETE",
     apiKey,
   });
@@ -263,16 +271,19 @@ export async function updateSegment(
   patch: Partial<{ name: string; filter: SendlitContactFilter }>,
 ) {
   return toSendlitSegment(
-    await request<Parameters<typeof toSendlitSegment>[0]>(`/segments/${segmentId}`, {
-      method: "PATCH",
-      apiKey,
-      body: patch,
-    }),
+    await request<Parameters<typeof toSendlitSegment>[0]>(
+      `/segments/${pathSegment(segmentId)}`,
+      {
+        method: "PATCH",
+        apiKey,
+        body: patch,
+      },
+    ),
   );
 }
 
 export async function deleteSegment(apiKey: string, segmentId: string) {
-  return request<void>(`/segments/${segmentId}`, {
+  return request<void>(`/segments/${pathSegment(segmentId)}`, {
     method: "DELETE",
     apiKey,
   });
@@ -370,7 +381,7 @@ export async function upsertEspConfig(apiKey: string, input: SendlitEspInput) {
   const existing = await getEspConfig(apiKey);
   if (existing) {
     const updated = await request<SendlitEspRecord>(
-      `/settings/esps/${encodeURIComponent(existing.espId)}`,
+      `/settings/esps/${pathSegment(existing.espId)}`,
       { method: "PATCH", apiKey, body: input },
     );
     return { ...updated, isDefault: existing.isDefault };
@@ -387,7 +398,7 @@ export async function upsertEspConfig(apiKey: string, input: SendlitEspInput) {
 export async function deleteEspConfig(apiKey: string) {
   const config = await getEspConfig(apiKey);
   if (!config) return;
-  const path = `/settings/esps/${encodeURIComponent(config.espId)}`;
+  const path = `/settings/esps/${pathSegment(config.espId)}`;
   if (
     config.status === "active" ||
     config.status === "suspended" ||
@@ -406,7 +417,7 @@ export async function deleteEspConfig(apiKey: string) {
 export async function testEspConfig(apiKey: string, to: string) {
   const config = await getEspConfig(apiKey);
   if (!config) throw new SendlitApiError("SendLit ESP is not configured");
-  const path = `/settings/esps/${encodeURIComponent(config.espId)}`;
+  const path = `/settings/esps/${pathSegment(config.espId)}`;
   const result = await request<{ success: boolean; error?: string }>(path + "/test", {
     method: "POST",
     apiKey,
@@ -555,17 +566,14 @@ export async function updateEmailTemplate(
   patch: Partial<{ title: string; body: Record<string, unknown> }>,
 ) {
   return toEmailTemplate(
-    await request<SendlitEmailTemplate>(
-      `/templates/${encodeURIComponent(templateId)}`,
-      {
-        method: "PATCH",
-        apiKey,
-        body: {
-          ...(patch.title === undefined ? {} : { title: patch.title }),
-          ...(patch.body === undefined ? {} : { content: patch.body }),
-        },
+    await request<SendlitEmailTemplate>(`/templates/${pathSegment(templateId)}`, {
+      method: "PATCH",
+      apiKey,
+      body: {
+        ...(patch.title === undefined ? {} : { title: patch.title }),
+        ...(patch.body === undefined ? {} : { content: patch.body }),
       },
-    ),
+    }),
   );
 }
 
@@ -623,18 +631,21 @@ export async function createBroadcast(
       templateId: input.templateId ?? DEFAULT_BROADCAST_TEMPLATE_ID,
     },
   });
-  sequence = await request<SendlitSequence>(`/sequences/${sequence.sequenceId}`, {
-    method: "PATCH",
-    apiKey,
-    body: {
-      title: input.name,
-      ...(input.filter === undefined ? {} : { filter: input.filter }),
+  sequence = await request<SendlitSequence>(
+    `/sequences/${pathSegment(sequence.sequenceId)}`,
+    {
+      method: "PATCH",
+      apiKey,
+      body: {
+        title: input.name,
+        ...(input.filter === undefined ? {} : { filter: input.filter }),
+      },
     },
-  });
+  );
 
   const email = firstEmail(sequence);
   return request<SendlitSequence>(
-    `/sequences/${sequence.sequenceId}/emails/${email.emailId}`,
+    `/sequences/${pathSegment(sequence.sequenceId)}/emails/${pathSegment(email.emailId)}`,
     {
       method: "PATCH",
       apiKey,
@@ -662,12 +673,15 @@ export async function updateBroadcast(
   // Title/audience live on the sequence; subject/content live on its
   // sole email. Apply sequence fields first, then the email — SendLit's
   // sequence PATCH can return or persist a stale first-email subject.
-  let sequence = await request<SendlitSequence>(`/sequences/${sequenceId}`, {
-    apiKey,
-  });
+  let sequence = await request<SendlitSequence>(
+    `/sequences/${pathSegment(sequenceId)}`,
+    {
+      apiKey,
+    },
+  );
 
   if (patch.name !== undefined || patch.filter !== undefined) {
-    sequence = await request<SendlitSequence>(`/sequences/${sequenceId}`, {
+    sequence = await request<SendlitSequence>(`/sequences/${pathSegment(sequenceId)}`, {
       method: "PATCH",
       apiKey,
       body: {
@@ -680,7 +694,7 @@ export async function updateBroadcast(
   if (patch.subject !== undefined || patch.body !== undefined) {
     const email = firstEmail(sequence);
     sequence = await request<SendlitSequence>(
-      `/sequences/${sequenceId}/emails/${email.emailId}`,
+      `/sequences/${pathSegment(sequenceId)}/emails/${pathSegment(email.emailId)}`,
       {
         method: "PATCH",
         apiKey,
@@ -692,27 +706,30 @@ export async function updateBroadcast(
     );
   }
 
-  return request<SendlitSequence>(`/sequences/${sequenceId}`, { apiKey });
+  return request<SendlitSequence>(`/sequences/${pathSegment(sequenceId)}`, { apiKey });
 }
 
 export async function sendBroadcast(apiKey: string, sequenceId: string) {
-  return request<{ status: string }>(`/sequences/${sequenceId}/start`, {
+  return request<{ status: string }>(`/sequences/${pathSegment(sequenceId)}/start`, {
     method: "POST",
     apiKey,
   });
 }
 
 export async function deleteBroadcast(apiKey: string, sequenceId: string) {
-  return request<void>(`/sequences/${sequenceId}`, {
+  return request<void>(`/sequences/${pathSegment(sequenceId)}`, {
     method: "DELETE",
     apiKey,
   });
 }
 
 export async function getBroadcastStats(apiKey: string, sequenceId: string) {
-  return request<Record<string, unknown>>(`/sequences/${sequenceId}/stats`, {
-    apiKey,
-  });
+  return request<Record<string, unknown>>(
+    `/sequences/${pathSegment(sequenceId)}/stats`,
+    {
+      apiKey,
+    },
+  );
 }
 
 // ---- Transactional email (help-desk ticket notifications, §11.2) -----------

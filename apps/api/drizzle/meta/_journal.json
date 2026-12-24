@@ -274,6 +274,13 @@
       "when": 1798090573770,
       "tag": "0038_mcp_ai_inputs",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798108417832,
+      "tag": "0039_domain_claims",
+      "breakpoints": true
     }
   ]
 }

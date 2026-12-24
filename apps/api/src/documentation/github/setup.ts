@@ -85,14 +85,26 @@ export async function startGitHubSetup(
   };
 }
 
-/** Callback cannot bind a workspace. Claim single-use state before token exchange. */
+/** Whether GitHub's callback parameters have the shape of a setup's proof. */
+export function isSetupProof(state: string, code: string) {
+  return /^[A-Za-z0-9_-]{43}$/.test(state) && code.length > 0 && code.length <= 1024;
+}
+
+/**
+ * Claims the single-use state, then exchanges the code. Only the account that
+ * started the setup can finish it: otherwise someone could send another person
+ * their authorization link and get that person's GitHub access.
+ */
 export async function completeGitHubSetup(
+  actor: Pick<AuthzContext, "authKind" | "accountId">,
   state: string,
   code: string,
   config = getDocsGitHubAppConfig(),
   app = new DocsGitHubApp(config),
 ) {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(state) || !code || code.length > 1024)
+  if (actor.authKind !== "session" || !actor.accountId)
+    throw new GitHubDocsError("GITHUB_USER_AUTH_REQUIRED", 403);
+  if (!isSetupProof(state, code))
     throw new GitHubDocsError("GITHUB_SETUP_EXPIRED", 400);
   const stateHash = createHash("sha256").update(state).digest("hex");
   const now = new Date();
@@ -101,6 +113,7 @@ export async function completeGitHubSetup(
   });
   if (
     !existing ||
+    existing.actorAccountId !== actor.accountId ||
     existing.status !== "pending" ||
     existing.expiresAt <= now ||
     !existing.encryptedVerifier

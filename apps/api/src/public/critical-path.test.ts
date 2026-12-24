@@ -34,6 +34,7 @@ const originalEnv = { ...process.env };
 
 async function withServer(run: (origin: string) => Promise<void>): Promise<void> {
   const app = express();
+  app.set("trust proxy", 1);
   app.use(express.json());
   app.use(publicRoutes);
   const server = app.listen(0, "127.0.0.1");
@@ -312,7 +313,8 @@ describe("public critical paths", () => {
           headers: {
             "content-type": "application/json",
             "user-agent": "Mozilla/5.0 Smoke",
-            "x-forwarded-for": `${ip}, 10.0.0.1`,
+            // The proxy appends the real address after whatever the visitor sent.
+            "x-forwarded-for": `10.0.0.1, ${ip}`,
           },
           body: JSON.stringify(body),
         });

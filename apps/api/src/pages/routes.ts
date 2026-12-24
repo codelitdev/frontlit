@@ -4,7 +4,7 @@ import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { contract } from "@frontlit/api-contract";
 import { requireAuth } from "../auth/middleware";
 import { requireTeam } from "../auth/require-team";
-import { authorizeHandlers } from "../auth/authorize";
+import { authorizeHandlers, mayRunSiteCode } from "../auth/authorize";
 import {
   countPages,
   createPage,
@@ -22,6 +22,7 @@ import { db } from "../db/client";
 import { activateRelease, getReleaseByReleaseId, listReleases } from "./releases";
 import { createPagePullRequest, PageOwnedByGitError } from "./git-pr";
 import { gitHubErrorResponse } from "../documentation/github/errors";
+import { ScriptEmbedForbiddenError } from "./script-embeds";
 import { InvalidPageLayoutError } from "./shared-widgets";
 import { InvalidSlugError, SlugConflictError } from "../utils/slug";
 
@@ -100,7 +101,9 @@ const impl = s.router(
       },
       update: async ({ params, body, req }) => {
         try {
-          const page = await updatePage((req as any).teamId, params.pageId, body);
+          const page = await updatePage((req as any).teamId, params.pageId, body, {
+            allowScripts: mayRunSiteCode((req as any).authz),
+          });
           if (!page)
             return {
               status: 404,
@@ -108,6 +111,8 @@ const impl = s.router(
             };
           return { status: 200, body: toPublicPage(page) };
         } catch (error) {
+          if (error instanceof ScriptEmbedForbiddenError)
+            return { status: 403, body: { error: error.message } };
           if (
             error instanceof InvalidPageLayoutError ||
             error instanceof InvalidSlugError

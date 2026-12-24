@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  addContactTag,
   createSendlitTeamKey,
   createBroadcast,
   deleteBroadcast,
+  deleteContact,
+  getContact,
   listSystemEmailTemplates,
   provisionSendlitTeam,
   testEspConfig,
@@ -419,5 +422,25 @@ describe("SendLit ESP adapter", () => {
         }),
       }),
     );
+  });
+});
+
+describe("caller-supplied identifiers", () => {
+  it("can't reach another SendLit endpoint", async () => {
+    vi.stubEnv("SENDLIT_API_URL", apiUrl);
+    const fetchMock = vi.fn().mockImplementation(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await addContactTag("key", "../sequences/seq-1/start?x=", "vip");
+    await getContact("key", "../settings/esps");
+    for (const [url] of fetchMock.mock.calls)
+      expect(new URL(url).pathname).toMatch(/^\/contacts\/[^/]+(\/tags\/vip)?$/);
+
+    fetchMock.mockClear();
+    await expect(deleteContact("key", "..")).rejects.toMatchObject({ status: 400 });
+    await expect(addContactTag("key", "contact-1", "..")).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

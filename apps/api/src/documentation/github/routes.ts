@@ -8,7 +8,12 @@ import { authorizeHandlers } from "../../auth/authorize";
 import { serializeDates } from "../../utils/public";
 import { documentationRequestError } from "../content-validation";
 import { gitHubErrorResponse } from "./errors";
-import { startGitHubSetup, listSetupRepositories, requireGitManager } from "./setup";
+import {
+  completeGitHubSetup,
+  listSetupRepositories,
+  requireGitManager,
+  startGitHubSetup,
+} from "./setup";
 import {
   preflightGitHubSource,
   connectGitHubSource,
@@ -137,6 +142,8 @@ const implementation = s.router(
         run(() => cancelGitMigration(req.teamId, req.authz, params.planId)),
       setup: async ({ req, body }: any) =>
         run(() => startGitHubSetup(req.teamId, req.authz, body), 201),
+      completeSetup: async ({ req, body }: any) =>
+        run(() => completeGitHubSetup(req.authz, body.state, body.code)),
       repositories: async ({ req, params, query }: any) =>
         run(() => listSetupRepositories(req.teamId, params.setupId, req.authz, query)),
       preflight: async ({ req, body }: any) =>
@@ -183,6 +190,7 @@ const implementation = s.router(
       activateMigration: "content.documentationGithub.activateMigration",
       cancelMigration: "content.documentationGithub.cancelMigration",
       setup: "content.documentationGithub.setup",
+      completeSetup: "content.documentationGithub.completeSetup",
       repositories: "content.documentationGithub.repositories",
       preflight: "content.documentationGithub.preflight",
       connect: "content.documentationGithub.connect",

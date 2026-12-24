@@ -3,6 +3,8 @@ import { z } from "zod";
 import {
   documentationGitErrorSchema,
   documentationGitSetupBodySchema,
+  documentationGitSetupCompleteBodySchema,
+  documentationGitSetupCompletionSchema,
   documentationGitSetupSchema,
   documentationGitRepositoriesQuerySchema,
   documentationGitRepositoriesSchema,
@@ -199,6 +201,12 @@ export const documentationGithubContract = c.router(
       path: `${prefix}/setup`,
       body: documentationGitSetupBodySchema,
       responses: { 201: documentationGitSetupSchema, ...errors },
+    },
+    completeSetup: {
+      method: "POST",
+      path: `${prefix}/setup/complete`,
+      body: documentationGitSetupCompleteBodySchema,
+      responses: { 200: documentationGitSetupCompletionSchema, ...errors },
     },
     repositories: {
       method: "GET",

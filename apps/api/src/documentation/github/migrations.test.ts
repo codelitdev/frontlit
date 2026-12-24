@@ -125,6 +125,7 @@ describe("reviewed CMS adoption after a platform-created setup PR", () => {
     const setup = await startGitHubSetup(teamId, actor, {}, config);
     setupId = setup.setupId;
     await completeGitHubSetup(
+      actor,
       new URL(setup.authorizationUrl).searchParams.get("state")!,
       "code",
       config,
@@ -700,6 +701,7 @@ describe("reviewed CMS adoption after a platform-created setup PR", () => {
     ).rejects.toMatchObject({ code: "GITHUB_SETUP_EXPIRED" });
     const fresh = await startGitHubSetup(teamId, actor, {}, config);
     await completeGitHubSetup(
+      actor,
       new URL(fresh.authorizationUrl).searchParams.get("state")!,
       "code",
       config,

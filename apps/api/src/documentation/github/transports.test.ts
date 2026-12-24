@@ -450,6 +450,7 @@ describe("Git source and adoption REST/MCP domain parity", () => {
     const { response, data } = await request("/setup", {});
     expect(response.status).toBe(201);
     await completeGitHubSetup(
+      actor,
       new URL(data.authorizationUrl).searchParams.get("state")!,
       "code",
     );

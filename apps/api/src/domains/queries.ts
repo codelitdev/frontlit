@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { promises as dns } from "node:dns";
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { supportsRowLocks, withDbTransaction } from "../db/transaction";
 import {
@@ -348,6 +348,30 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
+/** Whether another team has proven it owns one of `hostnames`. A host another
+ * team only added is not taken, or anyone could block a domain's owner. */
+async function isVerifiedElsewhere(
+  executor: Pick<typeof db, "select">,
+  teamId: string,
+  hostnames: string[],
+): Promise<boolean> {
+  for (const table of [customDomains, redirectDomains]) {
+    const [row] = await executor
+      .select({ id: table.id })
+      .from(table)
+      .where(
+        and(
+          inArray(table.hostname, hostnames),
+          eq(table.status, "verified"),
+          ne(table.teamId, teamId),
+        ),
+      )
+      .limit(1);
+    if (row) return true;
+  }
+  return false;
+}
+
 export type AttachCustomDomainResult =
   | { ok: true }
   | {
@@ -376,23 +400,24 @@ export async function attachCustomDomain(
       if (!team) return { ok: false, reason: "already_attached" };
       if (!team.subdomain) return { ok: false, reason: "subdomain_required" };
 
-      const existing = await tx
-        .select({ hostname: customDomains.hostname, teamId: customDomains.teamId })
+      const [attached] = await tx
+        .select({ id: customDomains.id })
         .from(customDomains)
-        .where(
-          or(
-            eq(customDomains.teamId, teamId),
-            inArray(customDomains.hostname, hostnames),
-          ),
-        );
-      if (existing.some((row) => row.teamId === teamId))
-        return { ok: false, reason: "already_attached" };
-      if (existing.length > 0) return { ok: false, reason: "taken" };
-      const redirecting = await tx
-        .select({ hostname: redirectDomains.hostname })
+        .where(eq(customDomains.teamId, teamId))
+        .limit(1);
+      if (attached) return { ok: false, reason: "already_attached" };
+      const [redirecting] = await tx
+        .select({ id: redirectDomains.id })
         .from(redirectDomains)
-        .where(inArray(redirectDomains.hostname, hostnames));
-      if (redirecting.length > 0) return { ok: false, reason: "taken" };
+        .where(
+          and(
+            eq(redirectDomains.teamId, teamId),
+            inArray(redirectDomains.hostname, hostnames),
+          ),
+        )
+        .limit(1);
+      if (redirecting || (await isVerifiedElsewhere(tx, teamId, hostnames)))
+        return { ok: false, reason: "taken" };
 
       await tx.insert(customDomains).values(
         hostnames.map((host) => ({
@@ -412,7 +437,7 @@ export async function attachCustomDomain(
       return { ok: true };
     });
   } catch (error) {
-    // Another team claimed the host between the check and the insert.
+    // The team attached the host between the check and the insert.
     if (isUniqueViolation(error)) return { ok: false, reason: "taken" };
     throw error;
   }
@@ -546,6 +571,24 @@ export async function verifyDnsRouting(
   );
 }
 
+/** Saves a host's DNS result. It only verifies while no other team holds it
+ * verified; the unique index settles two teams verifying at once. */
+async function saveVerification(
+  teamId: string,
+  hostname: string,
+  input: { passed: boolean; save: (passed: boolean) => PromiseLike<unknown> },
+): Promise<boolean> {
+  const passed = input.passed && !(await isVerifiedElsewhere(db, teamId, [hostname]));
+  try {
+    await input.save(passed);
+    return passed;
+  } catch (error) {
+    if (!passed || !isUniqueViolation(error)) throw error;
+    await input.save(false);
+    return false;
+  }
+}
+
 /** Checks the shared ownership TXT once and each host's routing record
  * independently. A host is verified when both pass, so one half of a pair
  * can be live while the other is still pending. Returns false when no
@@ -568,17 +611,20 @@ export async function verifyCustomDomain(teamId: string): Promise<boolean> {
   let isLive = false;
   for (const host of hosts) {
     const routingSatisfied = await verifyDnsRouting(host.hostname, target);
-    const verified = txtSatisfied && routingSatisfied;
+    const verified = await saveVerification(teamId, host.hostname, {
+      passed: txtSatisfied && routingSatisfied,
+      save: (passed) =>
+        db
+          .update(customDomains)
+          .set({
+            status: passed ? "verified" : "failed",
+            verifiedAt: passed ? now : host.verifiedAt,
+            routingSatisfied,
+            updatedAt: now,
+          })
+          .where(eq(customDomains.id, host.id)),
+    });
     isLive ||= verified;
-    await db
-      .update(customDomains)
-      .set({
-        status: verified ? "verified" : "failed",
-        verifiedAt: verified ? now : host.verifiedAt,
-        routingSatisfied,
-        updatedAt: now,
-      })
-      .where(eq(customDomains.id, host.id));
   }
   await db
     .update(teams)
@@ -608,9 +654,10 @@ export async function addRedirectDomain(
   const team = await db.query.teams.findFirst({ where: eq(teams.id, teamId) });
   if (!team?.subdomain) return { ok: false, reason: "subdomain_required" };
   const used = await db.query.customDomains.findFirst({
-    where: eq(customDomains.hostname, hostname),
+    where: and(eq(customDomains.teamId, teamId), eq(customDomains.hostname, hostname)),
   });
-  if (used) return { ok: false, reason: "taken" };
+  if (used || (await isVerifiedElsewhere(db, teamId, [hostname])))
+    return { ok: false, reason: "taken" };
   try {
     await db.insert(redirectDomains).values({
       teamId,
@@ -682,18 +729,21 @@ export async function verifyRedirectDomain(
     host.hostname,
     getCustomDomainCnameTarget(team),
   );
-  const verified = txtSatisfied && routingSatisfied;
   const now = new Date();
-  await db
-    .update(redirectDomains)
-    .set({
-      status: verified ? "verified" : "failed",
-      verifiedAt: verified ? now : host.verifiedAt,
-      txtSatisfied,
-      routingSatisfied,
-      updatedAt: now,
-    })
-    .where(eq(redirectDomains.id, host.id));
+  await saveVerification(teamId, host.hostname, {
+    passed: txtSatisfied && routingSatisfied,
+    save: (passed) =>
+      db
+        .update(redirectDomains)
+        .set({
+          status: passed ? "verified" : "failed",
+          verifiedAt: passed ? now : host.verifiedAt,
+          txtSatisfied,
+          routingSatisfied,
+          updatedAt: now,
+        })
+        .where(eq(redirectDomains.id, host.id)),
+  });
   return true;
 }
 
@@ -707,6 +757,26 @@ export type ResolvedHost = {
   /** Set for a redirect domain: where its paths go on `canonicalHost`. */
   redirectTo?: { pathPrefix: string; rules: RedirectRule[] };
 };
+
+/** The custom domain row that serves `hostname`: the verified one, else a
+ * pending half whose team verified the other half of the pair. */
+async function findServingCustomDomain(
+  hostname: string,
+): Promise<CustomDomainRow | undefined> {
+  const rows = await db.query.customDomains.findMany({
+    where: eq(customDomains.hostname, hostname),
+  });
+  const verified = rows.find((row) => row.status === "verified");
+  const paired = pairedHostname(hostname);
+  if (verified || !paired || rows.length === 0) return verified;
+  const other = await db.query.customDomains.findFirst({
+    where: and(
+      eq(customDomains.hostname, paired),
+      eq(customDomains.status, "verified"),
+    ),
+  });
+  return rows.find((row) => row.teamId === other?.teamId);
+}
 
 /** Resolves an incoming host to exactly one team website.
  *
@@ -723,16 +793,16 @@ export async function resolveHost(requestHost: string): Promise<ResolvedHost | n
 
   // Custom hosts win so the platform team's `www.<platform>` resolves as its
   // custom domain rather than as the `www` subdomain.
-  const host = await db.query.customDomains.findFirst({
-    where: eq(customDomains.hostname, hostname),
-  });
+  const host = await findServingCustomDomain(hostname);
   if (!host) {
     // A redirect domain only answers once its own DNS is verified.
     const redirect = await db.query.redirectDomains.findFirst({
-      where: eq(redirectDomains.hostname, hostname),
+      where: and(
+        eq(redirectDomains.hostname, hostname),
+        eq(redirectDomains.status, "verified"),
+      ),
     });
     if (redirect) {
-      if (redirect.status !== "verified") return null;
       const owner = await db.query.teams.findFirst({
         where: eq(teams.id, redirect.teamId),
       });
