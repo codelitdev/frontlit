@@ -2,11 +2,11 @@
 # docker buildx build --platform linux/amd64,linux/arm64 \
 #   -f apps/api/Dockerfile -t codelit/frontlit:k3s --push .
 # Install and build run on the build machine's own platform ($BUILDPLATFORM):
-# the output is JavaScript, and emulating arm64 on an x86 builder (or the
-# reverse) is several times slower. Production dependencies, which may carry
-# native binaries, are installed for the target platform (prod-deps).
+# the output is JavaScript, the same for every target, and emulating arm64 on
+# an x86 builder (or the reverse) is several times slower. The API is bundled
+# with its dependencies (apps/api/scripts/bundle.mjs), so the image has no
+# node_modules. A dependency with native binaries would need them added here.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.1-alpine AS base
-FROM oven/bun:1.4.1-alpine AS target-base
 
 FROM base AS deps
 RUN apk add --no-cache libc6-compat
@@ -30,37 +30,38 @@ RUN bun run --filter @frontlit/text-editor build
 # serializer (zod and jsonc-parser are bundled into it), and the consent core.
 RUN bun run --filter @frontlit/page-builder build:schema
 RUN bun run --filter @frontlit/api build
+# Only drizzle-kit reads the schema snapshots; the migrator needs the SQL files
+# and the journal.
+RUN rm apps/api/drizzle/meta/*_snapshot.json
 
-FROM target-base AS prod-deps
+# The runtime: a shell, Node.js and the libraries it needs, as a root file system
+# of its own. Leaves out what node:24-alpine adds (npm, yarn, headers, OpenSSL)
+# and the debug symbols of the node binary. Keep this stage identical in the
+# three app Dockerfiles, so the images share the layer.
+FROM node:24-alpine AS runtime
+RUN apk add --no-cache binutils \
+    && mkdir -p /rootfs/etc/apk /rootfs/usr/local/bin /rootfs/app \
+    && install -d -m 1777 /rootfs/tmp \
+    && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
+    && apk add --root /rootfs --initdb --no-cache \
+        alpine-release busybox ca-certificates-bundle libstdc++ \
+    && strip --strip-unneeded -o /rootfs/usr/local/bin/node /usr/local/bin/node \
+    && echo 'app:x:1001:' >> /rootfs/etc/group \
+    && echo 'app:x:1001:1001:app:/app:/sbin/nologin' >> /rootfs/etc/passwd \
+    && chroot /rootfs /usr/local/bin/node --version
+
+FROM scratch AS runner
+COPY --from=runtime /rootfs /
 WORKDIR /app
 
-COPY package.json bun.lock ./
-COPY patches ./patches
-COPY --from=builder /app/packages/api-contract/package.json ./packages/api-contract/package.json
-COPY --from=builder /app/packages/api-contract/dist ./packages/api-contract/dist
-COPY --from=builder /app/packages/text-editor/package.json ./packages/text-editor/package.json
-COPY --from=builder /app/packages/text-editor/dist ./packages/text-editor/dist
-COPY --from=builder /app/packages/page-builder/package.json ./packages/page-builder/package.json
-COPY --from=builder /app/packages/page-builder/dist/server/schema.js ./packages/page-builder/dist/server/schema.js
-COPY --from=builder /app/packages/page-builder/dist/consent/core.js ./packages/page-builder/dist/consent/core.js
-COPY --from=builder /app/packages/media-uploader/package.json ./packages/media-uploader/package.json
-COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
-COPY --from=builder /app/apps/api/dist ./apps/api/dist
-COPY --from=builder /app/apps/api/drizzle ./apps/api/drizzle
-
-RUN bun install --production --frozen-lockfile --filter=@frontlit/api --filter=@frontlit/api-contract --filter=@frontlit/text-editor
-
-FROM node:24-alpine AS runner
-WORKDIR /app
-
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV NODE_ENV=production
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nodeuser
+COPY --from=builder --chown=1001:1001 /app/apps/api/package.json ./apps/api/package.json
+COPY --from=builder --chown=1001:1001 /app/apps/api/drizzle ./apps/api/drizzle
+COPY --from=builder --chown=1001:1001 /app/apps/api/dist ./apps/api/dist
 
-COPY --from=prod-deps --chown=nodeuser:nodejs /app ./
-
-USER nodeuser
+USER 1001:1001
 
 EXPOSE 4000
 

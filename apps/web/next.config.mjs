@@ -16,9 +16,9 @@ const nextConfig = {
     "@sendlit/email-blocks",
     "@sendlit/email-editor",
   ],
-  images: {
-    remotePatterns: [{ protocol: "https", hostname: "**" }],
-  },
+  // The admin app has no next/image, so it needs no optimizer endpoint. The
+  // Dockerfile relies on this to leave out sharp.
+  images: { unoptimized: true },
   // Per the Next.js PWA guide: the service worker must never be served
   // from a cache, so agents get updates to it on their next visit.
   async headers() {

@@ -84,6 +84,7 @@
         "@types/web-push": "^3.6.4",
         "@types/ws": "^8.18.1",
         "drizzle-kit": "^0.28.1",
+        "esbuild": "0.28.2",
         "tsx": "^4.20.6",
         "typescript": "^5.9.3",
         "vitest": "^4.1.11",

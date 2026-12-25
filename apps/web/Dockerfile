@@ -4,7 +4,7 @@
 # Install and build run on the build machine's own platform ($BUILDPLATFORM):
 # the output is JavaScript, the same for every target, and emulating arm64 on
 # an x86 builder (or the reverse) is several times slower. Only the runtime
-# stage below is the target platform, with sharp's native binaries for it.
+# stage below is the target platform.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.1-alpine AS base
 
 FROM base AS deps
@@ -32,44 +32,45 @@ RUN bun run --filter @frontlit/media-uploader build
 RUN bun run --filter @frontlit/page-builder build
 RUN bun run --filter @frontlit/web build
 
-# sharp (Next.js image optimization) is the one native module traced into the
-# standalone output. Fetch its binaries for the target platform, at the
-# version the lockfile resolved, without running anything for that platform.
-ARG TARGETARCH
-RUN version=$(ls node_modules/.bun | sed -n 's/^sharp@\([0-9.]*\).*/\1/p' | head -n 1) \
-    && test -n "$version" \
-    && mkdir -p /target-sharp && cd /target-sharp \
-    && printf '{"dependencies":{"sharp":"%s"}}' "$version" > package.json \
-    && bun install --production --os=linux \
-        --cpu=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH")
+# What the image runs: the standalone server with its static files. The .nft.json
+# traces are only read during the build. sharp (with libvips) is traced into
+# every standalone output, but only the image optimizer loads it, and the admin
+# app turns that off (next.config.mjs).
+RUN cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static \
+    && cp -r apps/web/public apps/web/.next/standalone/apps/web/public \
+    && find apps/web/.next/standalone -name '*.nft.json' -delete \
+    && rm -rf apps/web/.next/standalone/node_modules/.bun/sharp@* \
+        apps/web/.next/standalone/node_modules/.bun/@img+*
 
-FROM node:24-alpine AS runner
+# The runtime: a shell, Node.js and the libraries it needs, as a root file system
+# of its own. Leaves out what node:24-alpine adds (npm, yarn, headers, OpenSSL)
+# and the debug symbols of the node binary. Keep this stage identical in the
+# three app Dockerfiles, so the images share the layer.
+FROM node:24-alpine AS runtime
+RUN apk add --no-cache binutils \
+    && mkdir -p /rootfs/etc/apk /rootfs/usr/local/bin /rootfs/app \
+    && install -d -m 1777 /rootfs/tmp \
+    && cp -r /etc/apk/keys /etc/apk/repositories /rootfs/etc/apk/ \
+    && apk add --root /rootfs --initdb --no-cache \
+        alpine-release busybox ca-certificates-bundle libstdc++ \
+    && strip --strip-unneeded -o /rootfs/usr/local/bin/node /usr/local/bin/node \
+    && echo 'app:x:1001:' >> /rootfs/etc/group \
+    && echo 'app:x:1001:1001:app:/app:/sbin/nologin' >> /rootfs/etc/passwd \
+    && chroot /rootfs /usr/local/bin/node --version
+
+FROM scratch AS runner
+COPY --from=runtime /rootfs /
 WORKDIR /app
 
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
-RUN addgroup --system --gid 1001 nodejs
-RUN adduser --system --uid 1001 nextjs
+COPY --from=builder --chown=1001:1001 /app/apps/web/.next/standalone ./
 
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
-# Put the target platform's sharp binaries (@img/sharp-*, which include
-# libvips) beside each traced copy of sharp. Packages already there (the
-# build platform's, or JavaScript ones such as @img/colour) are left as is.
-COPY --from=builder /target-sharp/node_modules/@img /tmp/target-img
-RUN for dir in $(find node_modules -type d -path '*/node_modules/sharp'); do \
-        mkdir -p "$dir/../@img"; \
-        for pkg in /tmp/target-img/sharp-*; do \
-            [ -e "$dir/../@img/${pkg##*/}" ] || cp -R "$pkg" "$dir/../@img/"; \
-        done; \
-    done \
-    && rm -rf /tmp/target-img
-
-USER nextjs
+USER 1001:1001
 
 EXPOSE 3000
 
