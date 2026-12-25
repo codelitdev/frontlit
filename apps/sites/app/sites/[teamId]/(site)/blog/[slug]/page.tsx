@@ -52,7 +52,7 @@ export async function generateMetadata(
       type: "article",
       title: seo.title,
       description: seo.description ?? undefined,
-      images: seo.imageUrl ? [{ url: seo.imageUrl }] : undefined,
+      images: [{ url: seo.imageUrl }],
       publishedTime: post.publishedAt ?? undefined,
       modifiedTime: post.updatedAt ?? undefined,
     },

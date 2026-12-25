@@ -6,8 +6,7 @@ export const contentType = "image/png";
 
 /** Default OG image (architecture.md §12.3) — used whenever a route has no
  * more specific social/featured image or team logo, so shares never render
- * bare. Routes that set their own `openGraph.images` in `generateMetadata`
- * take precedence over this file-convention fallback. */
+ * bare. Pages link to it through `siteImageUrl` (lib/seo.ts). */
 export default async function Image({
   params,
 }: {

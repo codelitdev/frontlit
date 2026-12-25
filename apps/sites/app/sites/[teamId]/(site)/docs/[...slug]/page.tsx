@@ -16,7 +16,7 @@ import {
   getDocumentationBySlug,
   getSettings,
 } from "@/lib/api";
-import { resolveSeo } from "@/lib/seo";
+import { resolveSeo, siteImageUrl } from "@/lib/seo";
 import { serializeJsonLd, techArticleJsonLd } from "@frontlit/site-seo";
 import { API_PUBLIC_URL } from "@/lib/config";
 import { SiteChrome } from "@/components/site-chrome";
@@ -60,7 +60,13 @@ async function apiMetadata(
     title,
     description,
     alternates: { canonical: url },
-    openGraph: { url, type: "article", title, description },
+    openGraph: {
+      url,
+      type: "article",
+      title,
+      description,
+      images: [{ url: siteImageUrl(settings) }],
+    },
     robots: { index, follow: index },
   };
 }
@@ -137,7 +143,7 @@ export async function generateMetadata(
       type: "article",
       title: seo.title,
       description: seo.description ?? undefined,
-      images: seo.imageUrl ? [{ url: seo.imageUrl }] : undefined,
+      images: [{ url: seo.imageUrl }],
     },
     robots: { index, follow: index },
   };

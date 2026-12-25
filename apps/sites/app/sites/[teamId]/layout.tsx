@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { BUILD_TEAM_ID, getSettings } from "@/lib/api";
 import { themeFontPreloads } from "@/lib/font-css";
 import { loadSiteTheme } from "@/lib/load-site-theme";
+import { siteImageUrl } from "@/lib/seo";
 import { resolveSiteTheme } from "@/lib/site-theme";
 
 /**
@@ -35,7 +36,7 @@ export async function generateMetadata({
     openGraph: {
       type: "website",
       siteName: siteTitle,
-      images: logoUrl ? [{ url: logoUrl }] : undefined,
+      images: [{ url: siteImageUrl(settings) }],
     },
   };
 }

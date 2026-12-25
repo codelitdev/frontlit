@@ -7,7 +7,7 @@ describe("resolveSeo", () => {
     expect(resolved).toEqual({
       title: "FrontLit",
       description: null,
-      imageUrl: null,
+      imageUrl: "https://localhost/opengraph-image",
       robotsIndex: true,
     });
   });
@@ -48,7 +48,13 @@ describe("resolveSeo", () => {
       resolveSeo({ image: { src: "https://cdn/src.png" } }, site, "FrontLit").imageUrl,
     ).toBe("https://cdn/src.png");
     expect(resolveSeo({}, site, "FrontLit").imageUrl).toBe("https://cdn/logo.png");
-    expect(resolveSeo({}, null, "FrontLit").imageUrl).toBeNull();
+  });
+
+  it("falls the image back to the generated one when the site has no logo", () => {
+    const site = { logo: null, canonicalHost: "acme.example" } as any;
+    expect(resolveSeo({}, site, "FrontLit").imageUrl).toBe(
+      "https://acme.example/opengraph-image",
+    );
   });
 
   it("only disallows robots when explicitly false — null/undefined default to indexable", () => {
@@ -114,6 +120,18 @@ describe("pageMetadata", () => {
       url,
     });
     expect(metadata.robots).toEqual({ index: false, follow: false });
+  });
+
+  it("always sets a share image", () => {
+    const metadata = pageMetadata({
+      page: blogPage,
+      settings: { logo: null, canonicalHost: "acme.example" } as any,
+      siteName: "Acme",
+      url,
+    });
+    expect(metadata.openGraph?.images).toEqual([
+      { url: "https://acme.example/opengraph-image" },
+    ]);
   });
 
   it("gives the homepage an absolute title", () => {
