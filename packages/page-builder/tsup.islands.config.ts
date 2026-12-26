@@ -8,8 +8,7 @@ const externalDeps = [
   ...Object.keys(pkg.peerDependencies ?? {}),
 ];
 
-// Client islands for the server entry (see tsup.islands.ts). Built after the
-// main bundle, which owns cleaning `dist/`.
+// Client islands for the server entry (see tsup.islands.ts).
 export default defineConfig({
   entry: Object.fromEntries(
     Object.entries(islands).map(([source, name]) => [

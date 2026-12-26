@@ -68,6 +68,7 @@
     "dev:docs": "bun --filter @frontlit/docs dev",
     "dev:sites": "bun --filter @frontlit/sites dev",
     "build": "bun run --workspaces --if-present build",
+    "build:packages": "bun run --filter @frontlit/api-contract --filter @frontlit/text-editor --filter @frontlit/media-uploader --filter @frontlit/page-builder --filter @frontlit/site-seo build",
     "typecheck": "bun run --workspaces --if-present check-types",
     "lint": "bun run --workspaces --if-present lint",
     "format": "biome format --write .",

@@ -17,9 +17,9 @@ export default defineConfig({
   format: ["esm"],
   dts: true,
   sourcemap: true,
-  // Don't wipe dist/ on watch: the CSS is emitted by a later tailwind
-  // step, and apps that import `./styles.css` crash if it's missing.
-  clean: !process.argv.includes("--watch"),
+  // The build script empties dist/ first. Cleaning here would delete what the
+  // other bundles write at the same time.
+  clean: false,
   // Independent entries keep the server profile out of client-marked chunks.
   splitting: false,
   treeshake: true,

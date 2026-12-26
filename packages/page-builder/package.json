@@ -164,12 +164,17 @@
     "frontlit"
   ],
   "scripts": {
-    "build": "tsup && tsup --config tsup.islands.config.ts && tsup --config tsup.server.config.ts && tsup --config tsup.schema.config.ts && tsup --config tsup.consent-core.config.ts && node scripts/add-use-client.mjs && tailwindcss -i src/styles.css -o dist/styles.css && cp src/theme.css dist/theme.css && rm -rf dist/fonts && cp -a fonts dist/fonts && node scripts/rewrite-font-urls.mjs",
+    "build": "rm -rf dist && bun run --parallel 'bundle:*' && node scripts/add-use-client.mjs && tailwindcss -i src/styles.css -o dist/styles.css && cp src/theme.css dist/theme.css && rm -rf dist/fonts && cp -a fonts dist/fonts && node scripts/rewrite-font-urls.mjs",
+    "bundle:main": "tsup",
+    "bundle:islands": "tsup --config tsup.islands.config.ts",
+    "bundle:server": "tsup --config tsup.server.config.ts",
+    "bundle:schema": "tsup --config tsup.schema.config.ts",
+    "bundle:consent-core": "tsup --config tsup.consent-core.config.ts",
     "dev": "tsup --watch & tsup --watch --config tsup.islands.config.ts & tsup --watch --config tsup.server.config.ts & wait",
     "clean": "rimraf dist",
     "check-types": "tsc --noEmit",
     "schema:generate": "bun scripts/generate-json-schemas.ts",
-    "build:schema": "tsup --config tsup.schema.config.ts && tsup --config tsup.consent-core.config.ts",
+    "build:schema": "bun run --parallel bundle:schema bundle:consent-core",
     "test": "vitest run"
   },
   "peerDependencies": {
