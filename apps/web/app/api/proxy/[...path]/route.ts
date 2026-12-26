@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { API_URL } from "@/lib/config";
-import { hasServerSession } from "@/lib/server-session";
+import { hasSessionCookie } from "@/lib/server-session";
 import { TEAM_ID_COOKIE, TEAM_ID_HEADER } from "@/lib/tokens";
 
 async function forward(
@@ -8,7 +8,9 @@ async function forward(
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   const cookieHeader = req.headers.get("cookie") ?? "";
-  if (!(await hasServerSession(cookieHeader))) {
+  // Only a shortcut for callers with no session. The API's protected routes
+  // check the session themselves, so asking first would check it twice.
+  if (!hasSessionCookie(cookieHeader)) {
     return NextResponse.json(
       { error: "unauthorized" },
       {
@@ -19,7 +21,15 @@ async function forward(
   }
 
   const { path } = await params;
-  const targetUrl = `${API_URL}/${path.join("/")}${req.nextUrl.search}`;
+  const targetUrl = new URL(`${API_URL}/${path.join("/")}${req.nextUrl.search}`);
+  // The API leaves /metrics to network access control. Compared after parsing,
+  // the way Express matches it: any case, optional trailing slash.
+  const metricsPath = new URL(`${API_URL}/metrics`).pathname;
+  if (
+    targetUrl.pathname.replace(/\/$/, "").toLowerCase() === metricsPath.toLowerCase()
+  ) {
+    return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
   const method = req.method;
   const hasBody = method !== "GET" && method !== "HEAD" && method !== "DELETE";
   const body = hasBody ? await req.text() : undefined;
@@ -49,6 +59,8 @@ async function forward(
     },
     body,
     cache: "no-store",
+    // No dashboard call needs one, and this server only talks to the API.
+    redirect: "manual",
   });
 
   const responseText = await upstream.text();
