@@ -1,7 +1,13 @@
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { db } from "../db/client";
 import { ticketAttachments } from "../db/schema";
-import { getMedia, getMediaUploadSignature, sealMedia } from "../media/service";
+import {
+  getMedia,
+  getMediaUploadSignature,
+  sealMedia,
+  type MediaLitMedia,
+} from "../media/service";
+import { attachmentUploadGroup, withFreshLinks } from "./attachment-links";
 import { generateTicketToken } from "./token";
 import { seedLegacyGrant } from "../inbox-ai/grants";
 import { tickets } from "../db/schema";
@@ -10,10 +16,6 @@ import { enqueueTicketContactSync } from "./queries";
 
 export const ATTACHMENT_MAX_BYTES = 15 * 1024 * 1024;
 export const ATTACHMENT_MAX_PER_MESSAGE = 5;
-
-export function attachmentUploadGroup(teamId: string) {
-  return `ticket-attachments:${teamId}`;
-}
 
 export async function signatureForTicketAttachments(teamId: string) {
   return getMediaUploadSignature(attachmentUploadGroup(teamId));
@@ -65,6 +67,24 @@ export async function listAttachmentsForTicket(ticketDbId: string) {
   });
 }
 
+/** Whether a file was uploaded for this team's chats and isn't already on
+ * another ticket. A file's ID is part of its link, so without this an expired
+ * link could be turned into a working one by adding its file to a new chat. */
+async function canAttach(
+  file: MediaLitMedia,
+  { teamId, ticketDbId }: { teamId: string; ticketDbId: string },
+) {
+  if (file.group !== attachmentUploadGroup(teamId)) return false;
+  const elsewhere = await db.query.ticketAttachments.findFirst({
+    where: and(
+      eq(ticketAttachments.mediaLitId, file.mediaId),
+      ne(ticketAttachments.ticketId, ticketDbId),
+    ),
+    columns: { id: true },
+  });
+  return !elsewhere;
+}
+
 export async function registerTicketAttachment(input: {
   teamId: string;
   ticketDbId: string;
@@ -79,16 +99,16 @@ export async function registerTicketAttachment(input: {
   let size = input.size ?? 0;
   let url = "";
   let thumbnailUrl: string | null = null;
-  try {
-    const media = await getMedia(input.mediaLitId);
+  // Draft metadata from the browser is enough until send seals the file.
+  const media = await getMedia(input.mediaLitId).catch(() => null);
+  if (media) {
+    if (!(await canAttach(media, input))) throw new Error("attachment_not_allowed");
     mediaLitId = media.mediaId || mediaLitId;
     fileName = media.originalFileName || fileName;
     mimeType = media.mimeType || mimeType;
     size = media.size || size;
     url = media.file || "";
     thumbnailUrl = media.thumbnail || null;
-  } catch {
-    // Draft metadata from the browser is enough until send seals the file.
   }
   if (size > ATTACHMENT_MAX_BYTES) {
     throw new Error("attachment_too_large");
@@ -131,6 +151,7 @@ export async function attachFilesToMessage(input: {
   for (const draft of drafts) {
     const sealed = await sealMedia(draft.mediaLitId);
     if (sealed.size > ATTACHMENT_MAX_BYTES) continue;
+    if (!(await canAttach(sealed, input))) continue;
     await db
       .update(ticketAttachments)
       .set({
@@ -152,8 +173,12 @@ export async function attachFilesToMessage(input: {
   });
 }
 
+/** The files on a ticket's messages, with links that open. */
 export async function attachmentsByMessage(ticketDbId: string) {
-  const rows = await listAttachmentsForTicket(ticketDbId);
+  const sent = (await listAttachmentsForTicket(ticketDbId)).filter(
+    (row) => row.messageId,
+  );
+  const rows = await withFreshLinks(sent);
   const map = new Map<string, typeof rows>();
   for (const row of rows) {
     if (!row.messageId) continue;
