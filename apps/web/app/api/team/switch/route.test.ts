@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/server-session", () => ({
-  hasServerSession: vi.fn().mockResolvedValue(true),
+  getServerSession: vi.fn().mockResolvedValue("signed-in"),
 }));
 
 function request(fields: Record<string, string>, url?: string) {
@@ -21,7 +21,7 @@ describe("POST /api/team/switch", () => {
     vi.unstubAllEnvs();
     vi.resetModules();
     vi.doMock("@/lib/server-session", () => ({
-      hasServerSession: vi.fn().mockResolvedValue(true),
+      getServerSession: vi.fn().mockResolvedValue("signed-in"),
     }));
   });
 
@@ -38,7 +38,7 @@ describe("POST /api/team/switch", () => {
     vi.stubEnv("WEB_CLIENT", "https://app.frontlit.cluster.clqa.site");
     vi.resetModules();
     vi.doMock("@/lib/server-session", () => ({
-      hasServerSession: vi.fn().mockResolvedValue(true),
+      getServerSession: vi.fn().mockResolvedValue("signed-in"),
     }));
     const { POST } = await import("./route");
     const response = await POST(
@@ -51,6 +51,20 @@ describe("POST /api/team/switch", () => {
     expect(response.headers.get("location")).toBe(
       "https://app.frontlit.cluster.clqa.site/teams",
     );
+  });
+
+  it.each([
+    ["signed-out", "http://localhost:3000/login", undefined],
+    ["unavailable", "http://localhost:3000/teams", "team_new"],
+  ])("when the session is %s, goes to %s", async (session, location, team) => {
+    vi.doMock("@/lib/server-session", () => ({
+      getServerSession: vi.fn().mockResolvedValue(session),
+    }));
+    const { POST } = await import("./route");
+    const response = await POST(request({ teamId: "team_new", redirectTo: "/teams" }));
+
+    expect(response.headers.get("location")).toBe(location);
+    expect(response.cookies.get("frontlit_team_id")?.value).toBe(team);
   });
 
   it.each(["https://attacker.example/steal", "//attacker.example/steal"])(

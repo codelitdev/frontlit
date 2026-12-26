@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasServerSession } from "@/lib/server-session";
+import { getServerSession } from "@/lib/server-session";
 import { safeAppRedirect } from "@/lib/safe-app-redirect";
 import { TEAM_ID_COOKIE } from "@/lib/tokens";
 
@@ -15,7 +15,7 @@ import { TEAM_ID_COOKIE } from "@/lib/tokens";
  */
 export async function POST(req: NextRequest) {
   const cookieHeader = req.headers.get("cookie") ?? "";
-  if (!(await hasServerSession(cookieHeader))) {
+  if ((await getServerSession(cookieHeader)) === "signed-out") {
     return NextResponse.redirect(safeAppRedirect("/login"), 303);
   }
 
