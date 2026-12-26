@@ -1,5 +1,5 @@
 import { Router, raw } from "express";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { db } from "../../db/client";
@@ -380,14 +380,33 @@ export async function receiveGitHubDelivery(
         }
       } else if (event === "push") {
         if (current.status !== "connected") continue;
-        const known = await tx
-          .selectDistinct({ number: checks.pullRequestNumber })
+        // A PR whose latest check says it is closed stays skipped until a
+        // reopen webhook or the periodic reconcile queues a newer check.
+        const latest = tx
+          .selectDistinctOn([checks.pullRequestNumber], {
+            number: checks.pullRequestNumber,
+            status: checks.status,
+            result: checks.result,
+          })
           .from(checks)
           .where(
             and(
               eq(checks.teamId, current.teamId),
               eq(checks.connectionGeneration, current.generation),
+              isNotNull(checks.pullRequestNumber),
             ),
+          )
+          .orderBy(
+            checks.pullRequestNumber,
+            desc(checks.createdAt),
+            desc(checks.checkId),
+          )
+          .as("latest");
+        const known = await tx
+          .select({ number: latest.number })
+          .from(latest)
+          .where(
+            sql`(${latest.status} = 'delivered' and ${latest.result} -> 'diagnostics' @> '[{"code":"GITHUB_PR_CLOSED"}]') is not true`,
           )
           .limit(1001);
         const open = await tx.query.documentationGitProposals.findMany({
