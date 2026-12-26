@@ -571,10 +571,9 @@ export async function runInboxAi(input: {
   if (!reserved) return finishSkip("budget_exhausted");
 
   let usedTokens = estimated;
-  let callStarted = false;
+  let unbilled = false;
   let retrieval: InboxAiRetrievalHit[] = [];
   try {
-    callStarted = true;
     const generated = await typingDuring(ticket, () =>
       generateInboxAnswer({
         teamId: input.teamId,
@@ -679,6 +678,7 @@ export async function runInboxAi(input: {
   } catch (error) {
     const kind =
       error instanceof InboxAiProviderError ? error.kind : "provider_transient";
+    unbilled = error instanceof InboxAiProviderError && error.unbilled;
     incrementCounter("inbox_ai_failed_total", {
       channel: ticket.channel,
       reason: kind,
@@ -714,10 +714,10 @@ export async function runInboxAi(input: {
       );
     return { ...empty, skipReason: kind };
   } finally {
-    if (callStarted) {
-      await chargeReservation(input.teamId, estimated, usedTokens);
-    } else {
+    if (unbilled) {
       await releaseReservation(input.teamId, estimated);
+    } else {
+      await chargeReservation(input.teamId, estimated, usedTokens);
     }
   }
 }

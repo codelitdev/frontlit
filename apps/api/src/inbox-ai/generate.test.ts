@@ -34,9 +34,10 @@ vi.mock("./completion", async () => {
   };
 });
 
+import { createOpenAI } from "@ai-sdk/openai";
 import { eq } from "drizzle-orm";
 import { db as testDb } from "../db/client";
-import { tickets } from "../db/schema";
+import { aiUsageDaily, tickets } from "../db/schema";
 import {
   addTicketMessage,
   createTicket,
@@ -561,6 +562,134 @@ describe("runInboxAi", () => {
       });
       expect(result.outcome).toBe("answered");
       expect(result.answer).toBe("Images can be at most 5 MB [1].");
+    });
+  });
+
+  describe("budget after a failed provider call", () => {
+    const status = (code: number, message: string) => async () =>
+      Response.json({ error: { message } }, { status: code });
+    const searchStep = async () =>
+      Response.json({
+        id: "resp_1",
+        created_at: 0,
+        model: "gpt-4o-mini",
+        output: [
+          {
+            type: "function_call",
+            id: "fc_1",
+            call_id: "call_1",
+            name: "search_docs",
+            arguments: JSON.stringify({ query: "refunds" }),
+          },
+        ],
+        usage: { input_tokens: 100, output_tokens: 10 },
+      });
+    const timeout = async () => {
+      throw new DOMException("The operation timed out", "TimeoutError");
+    };
+
+    /** Runs the real completion against these provider responses, in order. */
+    async function usageAfter(...responses: (() => Promise<Response>)[]) {
+      const actual =
+        await vi.importActual<typeof import("./completion")>("./completion");
+      vi.mocked(generateInboxAnswer).mockImplementation(actual.generateInboxAnswer);
+      vi.mocked(getResolvedAiConfig).mockResolvedValue({
+        provider: "openai",
+        models: { chatbot: "gpt-4o-mini", grammar: null, builder: null },
+        region: null,
+        endpoint: null,
+        apiKey: "sk-test",
+      });
+      const fetch = (async () =>
+        responses.shift()!()) as unknown as typeof globalThis.fetch;
+      const model = createOpenAI({ apiKey: "sk-test", fetch })("gpt-4o-mini");
+      vi.mocked(getLanguageModel).mockResolvedValue(model);
+      await updateWeb({ autoReply: true });
+      const created = await createTicket({
+        teamId,
+        subject: "Help",
+        message: "How do refunds work?",
+        requesterEmail: null,
+        source: "chatbot",
+        scheduleAi: false,
+      });
+      const result = await runInboxAi({
+        teamId,
+        ticketDbId: created.ticket.id,
+        triggerMessageId: created.firstMessage.id,
+        mode: "sync",
+      });
+      expect(responses).toEqual([]);
+      const usage = await db.query.aiUsageDaily.findFirst({
+        where: eq(aiUsageDaily.teamId, teamId),
+      });
+      expect(usage?.reservedTokens).toBe(0);
+      return { skipReason: result.skipReason, used: usage?.usedTokens };
+    }
+
+    it.each([401, 403])("charges nothing when the first call gets %i", async (code) => {
+      expect(await usageAfter(status(code, "Incorrect key"))).toEqual({
+        skipReason: "provider_auth",
+        used: 0,
+      });
+    });
+
+    it("charges a 401 that follows a completed step", async () => {
+      const { skipReason, used } = await usageAfter(
+        searchStep,
+        status(401, "Incorrect key"),
+      );
+      expect(skipReason).toBe("provider_auth");
+      expect(used).toBeGreaterThan(31_000);
+    });
+
+    it("charges a timeout", async () => {
+      expect((await usageAfter(timeout)).used).toBeGreaterThan(31_000);
+    });
+
+    it("charges an error that only mentions 401", async () => {
+      const { skipReason, used } = await usageAfter(
+        status(400, "Invalid value at position 401"),
+      );
+      expect(skipReason).toBe("provider_auth");
+      expect(used).toBeGreaterThan(31_000);
+    });
+
+    it("charges nothing when no model is configured by the time it runs", async () => {
+      vi.mocked(generateInboxAnswer).mockReset();
+      const actual =
+        await vi.importActual<typeof import("./completion")>("./completion");
+      vi.mocked(getResolvedAiConfig).mockResolvedValue({
+        provider: "openai",
+        models: { chatbot: "gpt-4o-mini", grammar: null, builder: null },
+        region: null,
+        endpoint: null,
+        apiKey: "sk-test",
+      });
+      vi.mocked(getLanguageModel).mockResolvedValue({} as never);
+      vi.mocked(generateInboxAnswer).mockImplementation(async (input) => {
+        vi.mocked(getLanguageModel).mockResolvedValue(null);
+        return actual.generateInboxAnswer(input);
+      });
+      await updateWeb({ autoReply: true });
+      const created = await createTicket({
+        teamId,
+        subject: "Help",
+        message: "How do refunds work?",
+        requesterEmail: null,
+        source: "chatbot",
+        scheduleAi: false,
+      });
+      await runInboxAi({
+        teamId,
+        ticketDbId: created.ticket.id,
+        triggerMessageId: created.firstMessage.id,
+        mode: "sync",
+      });
+      const usage = await db.query.aiUsageDaily.findFirst({
+        where: eq(aiUsageDaily.teamId, teamId),
+      });
+      expect(usage).toMatchObject({ reservedTokens: 0, usedTokens: 0 });
     });
   });
 });

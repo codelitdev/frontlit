@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 import { searchContent, type SearchResult } from "../search/search";
 import { rerankCandidates } from "../search/rerank";
+import { isRejectedKey } from "../ai/errors";
 import { getLanguageModel } from "../ai/provider";
 import type { ResolvedAiConfig } from "../ai/queries";
 import {
@@ -101,6 +102,8 @@ export class InboxAiProviderError extends Error {
       | "provider_transient"
       | "invalid_output",
     message: string,
+    /** The provider did no work, so the team's budget isn't charged. */
+    public readonly unbilled = false,
   ) {
     super(message);
     this.name = "InboxAiProviderError";
@@ -111,19 +114,18 @@ function clip(text: string): string {
   return text.length <= MAX_MESSAGE_CHARS ? text : text.slice(0, MAX_MESSAGE_CHARS);
 }
 
-function classifyProviderError(error: unknown): InboxAiProviderError {
+function classifyProviderError(
+  error: unknown,
+  stepCompleted: boolean,
+): InboxAiProviderError {
   const message = error instanceof Error ? error.message : String(error);
   const lower = message.toLowerCase();
-  const statusCode =
-    typeof error === "object" && error !== null && "statusCode" in error
-      ? error.statusCode
-      : undefined;
+  const rejectedKey = isRejectedKey(error);
   if (lower.includes("timeout")) {
     return new InboxAiProviderError("timeout", message);
   }
   if (
-    statusCode === 401 ||
-    statusCode === 403 ||
+    rejectedKey ||
     lower.includes("401") ||
     lower.includes("403") ||
     lower.includes("invalid api") ||
@@ -131,7 +133,11 @@ function classifyProviderError(error: unknown): InboxAiProviderError {
     lower.includes("authentication") ||
     /api[ _-]?key.*\b(expired|revoked)\b/.test(lower)
   ) {
-    return new InboxAiProviderError("provider_auth", message);
+    return new InboxAiProviderError(
+      "provider_auth",
+      message,
+      rejectedKey && !stepCompleted,
+    );
   }
   return new InboxAiProviderError("provider_transient", message);
 }
@@ -376,7 +382,7 @@ export async function generateInboxAnswer(input: {
 }> {
   const model = await getLanguageModel(input.aiConfig, "chatbot");
   if (!model) {
-    throw new InboxAiProviderError("provider_auth", "language_model_unavailable");
+    throw new InboxAiProviderError("provider_auth", "language_model_unavailable", true);
   }
 
   const done = input.done ?? [];
@@ -511,6 +517,7 @@ export async function generateInboxAnswer(input: {
     ...(input.allowVisitorHandoff ? ["visitor_request" as const] : []),
     ...(input.escalateTopics.length ? ["topic" as const] : []),
   ];
+  let stepCompleted = false;
   const generate = (turns: ModelMessage[], steps: number) =>
     generateText({
       model,
@@ -525,6 +532,9 @@ export async function generateInboxAnswer(input: {
       stopWhen: [isStepCount(steps), actionNotDone],
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       timeout: input.timeoutMs,
+      onStepEnd: () => {
+        stepCompleted = true;
+      },
     });
 
   /** What a finished turn means. `answer` is only set when it can be sent. */
@@ -573,7 +583,7 @@ export async function generateInboxAnswer(input: {
     );
   } catch (error) {
     if (error instanceof InboxAiProviderError) throw error;
-    throw classifyProviderError(error);
+    throw classifyProviderError(error, stepCompleted);
   }
   let reply = read(raced);
   let modelTokens = turnTokens(raced);

@@ -33,6 +33,7 @@ vi.mock("../ai/embeddings", async () => {
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db as testDb } from "../db/client";
 import {
+  aiUsageDaily,
   documentationApiOperations,
   documentationApiSpecs,
   documentationSettings,
@@ -97,6 +98,23 @@ describe("hybrid search", () => {
       .from(searchChunks)
       .where(and(eq(searchChunks.teamId, teamId), isNotNull(searchChunks.embedding)));
     expect(rows).toEqual([]);
+  });
+
+  it.each([
+    ["nothing when the key is rejected", { statusCode: 401 }, false],
+    ["the estimate for another error that mentions 401", {}, true],
+  ])("charges %s", async (_, fields, charged) => {
+    await publishDoc(teamId, "Refunds", "Refund requests are approved in 30 days.");
+    await syncSearchChunks(teamId);
+    vi.mocked(getEmbeddings).mockRejectedValueOnce(
+      Object.assign(new Error("Failed with 401"), fields),
+    );
+    await expect(embedSearchChunks(teamId)).rejects.toThrow("Failed with 401");
+    const usage = await db.query.aiUsageDaily.findFirst({
+      where: eq(aiUsageDaily.teamId, teamId),
+    });
+    expect(usage?.reservedTokens).toBe(0);
+    expect(usage!.usedTokens > 0).toBe(charged);
   });
 });
 
