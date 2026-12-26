@@ -177,6 +177,29 @@ describe("missed-event PR check reconciliation", () => {
       }),
     ).toHaveLength(2);
   });
+  it("recovers a missed reopen: an open PR whose latest delivered check says closed", async () => {
+    const f = await fixture();
+    await db.insert(checks).values({
+      teamId: f.teamId,
+      connectionGeneration: 1,
+      pullRequestNumber: 12,
+      status: "delivered",
+      result: {
+        ...f.result,
+        outcome: "incomplete",
+        diagnostics: [
+          {
+            code: "GITHUB_PR_CLOSED",
+            message: "Closed",
+            severity: "error",
+            blocksSave: true,
+            blocksPublish: true,
+          },
+        ],
+      },
+    });
+    expect(await f.process()).toEqual({ sources: 1, queued: 1, failures: 0 });
+  });
   it("preserves an active report lease and rate-limit backoff rather than resetting it", async () => {
     const f = await fixture(),
       nextAttemptAt = new Date(Date.now() + 600_000);

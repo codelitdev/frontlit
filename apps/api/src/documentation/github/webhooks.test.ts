@@ -490,6 +490,154 @@ describe("durable GitHub webhook admission", () => {
     });
     expect(await db.query.documentationGitChecks.findMany()).toHaveLength(3);
   });
+  function closedCheck(teamId: string, number: number, minutesAgo = 10) {
+    return {
+      teamId,
+      connectionGeneration: 1,
+      pullRequestNumber: number,
+      status: "delivered" as const,
+      createdAt: new Date(Date.now() - minutesAgo * 60_000),
+      result: {
+        docsDraftVersion: 1,
+        policyEpoch: 1,
+        purgeGeneration: 1,
+        number,
+        headSha: "a".repeat(40),
+        baseSha: "b".repeat(40),
+        mergeSha: null,
+        outcome: "incomplete" as const,
+        fileCount: 0,
+        publishedCount: 0,
+        diagnostics: [
+          {
+            code: "GITHUB_PR_CLOSED",
+            message: "Closed",
+            severity: "error" as const,
+            blocksSave: true,
+            blocksPublish: true,
+          },
+        ],
+      },
+    };
+  }
+  /** PR numbers whose check was queued by this push. */
+  async function pushAndListQueued(teamId: string) {
+    const before = new Set(
+      (await db.query.documentationGitChecks.findMany()).map((row) => row.checkId),
+    );
+    await receiveGitHubDelivery(randomUUID(), "push", push);
+    const rows = await db.query.documentationGitChecks.findMany({
+      where: eq(checks.teamId, teamId),
+    });
+    return rows
+      .filter((row) => !before.has(row.checkId))
+      .map((row) => row.pullRequestNumber)
+      .sort((a, b) => a! - b!);
+  }
+  it("skips PRs whose latest check says closed until a reopen webhook queues a newer one", async () => {
+    const { teamId } = await bind();
+    const closed = closedCheck(teamId, 50);
+    const valid = { ...closed.result, outcome: "valid" as const, diagnostics: [] };
+    await db.insert(checks).values([
+      // Closed now, although an older check was valid.
+      { ...closed, createdAt: new Date(Date.now() - 20 * 60_000), result: valid },
+      closed,
+      // Open: its latest delivered check has no closed diagnostic.
+      { ...closedCheck(teamId, 51, 20) },
+      { ...closedCheck(teamId, 51), result: valid },
+      // Publication checks have no PR.
+      { teamId, connectionGeneration: 1, syncRunId: "gsync_done", status: "delivered" },
+    ]);
+    expect(await pushAndListQueued(teamId)).toEqual([51]);
+    await receiveGitHubDelivery(randomUUID(), "pull_request", {
+      installation: { id: 7 },
+      repository: { id: 9 },
+      action: "reopened",
+      pull_request: {
+        number: 50,
+        merged: false,
+        base: { ref: "trunk", repo: { id: 9 } },
+        head: { ref: "external", repo: { id: 9 } },
+      },
+    });
+    expect(
+      (await db.query.documentationGitChecks.findMany()).filter(
+        (row) => row.pullRequestNumber === 50 && row.status === "queued",
+      ),
+    ).toHaveLength(1);
+    expect(await pushAndListQueued(teamId)).toEqual([50, 51]);
+  });
+  it("rechecks a PR when a newer superseded, queued or resultless check follows a closed one", async () => {
+    const { teamId } = await bind();
+    const newer = { teamId, connectionGeneration: 1 };
+    await db.insert(checks).values([
+      closedCheck(teamId, 60),
+      { ...newer, pullRequestNumber: 60, status: "superseded" },
+      closedCheck(teamId, 61),
+      { ...newer, pullRequestNumber: 61, status: "queued" },
+      closedCheck(teamId, 62),
+      { ...newer, pullRequestNumber: 62, status: "delivered" },
+      // A closed result that was never delivered is not proof either.
+      { ...closedCheck(teamId, 63), status: "superseded" },
+    ]);
+    expect(await pushAndListQueued(teamId)).toEqual([60, 61, 62, 63]);
+  });
+  it("ignores other generations and still checks open proposals on a closed PR", async () => {
+    const { teamId } = await bind();
+    const old = { teamId, connectionGeneration: 0, status: "superseded" as const };
+    await db.insert(checks).values([
+      // An old connection's newer row must not hide the closed result.
+      closedCheck(teamId, 70),
+      { ...old, pullRequestNumber: 70 },
+      // An old connection's closed result must not hide a known PR.
+      { ...closedCheck(teamId, 71, 0), connectionGeneration: 0 },
+      {
+        ...old,
+        connectionGeneration: 1,
+        pullRequestNumber: 71,
+        createdAt: new Date(0),
+      },
+      { ...old, pullRequestNumber: 72 },
+      closedCheck(teamId, 73),
+    ]);
+    await db.insert(proposals).values({
+      teamId,
+      idempotencyKey: randomUUID(),
+      inputHash: "fixture",
+      actorCredential: { kind: "apikey", keyId: "fixture" },
+      connectionGeneration: 1,
+      grantVersion: 1,
+      mode: "pull_request",
+      title: "Open proposal",
+      changes: [],
+      status: "open",
+      pullRequestNumber: 73,
+    });
+    expect(await pushAndListQueued(teamId)).toEqual([71, 73]);
+  });
+  it("accepts a push with more than 1,000 closed PRs and still limits the rest", async () => {
+    const { teamId } = await bind();
+    // Open PRs have the highest numbers, so a limit applied before the closed
+    // ones are removed would miss them.
+    await db
+      .insert(checks)
+      .values(Array.from({ length: 1100 }, (_, i) => closedCheck(teamId, i + 1)));
+    await db.insert(checks).values({
+      teamId,
+      connectionGeneration: 1,
+      pullRequestNumber: 2000,
+      status: "superseded",
+    });
+    const post = await http();
+    expect((await post(JSON.stringify(push))).status).toBe(202);
+    expect(
+      await db.query.documentationGitChecks.findMany({
+        where: eq(checks.status, "queued"),
+      }),
+    ).toMatchObject([{ pullRequestNumber: 2000 }]);
+    await db.update(checks).set({ status: "superseded" });
+    expect((await post(JSON.stringify(push))).status).toBe(503);
+  });
   it("retries only the exact publication report without enqueueing another import", async () => {
     const { teamId } = await bind();
     const [prior] = await db
