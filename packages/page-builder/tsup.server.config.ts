@@ -19,7 +19,7 @@ export default defineConfig({
   },
   outDir: "dist/server",
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   clean: false,
   splitting: false,

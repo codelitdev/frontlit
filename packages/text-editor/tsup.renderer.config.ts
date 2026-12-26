@@ -36,7 +36,7 @@ export default defineConfig([
   {
     ...shared,
     entry: { index: "src/renderer.ts" },
-    dts: true,
+    dts: !process.env.SKIP_TYPES,
     esbuildPlugins: [
       {
         name: "client-islands",

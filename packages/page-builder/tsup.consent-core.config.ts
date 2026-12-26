@@ -7,7 +7,7 @@ export default defineConfig({
   entry: { "consent/core": "src/consent/core/index.ts" },
   outDir: "dist",
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   clean: false,
   splitting: false,

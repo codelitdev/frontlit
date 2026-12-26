@@ -19,7 +19,7 @@ export default defineConfig({
     "consent/index": "src/consent/index.ts",
   },
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   // The build script empties dist/ first. Cleaning here would delete what the
   // other bundles write at the same time.
