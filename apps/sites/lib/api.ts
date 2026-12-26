@@ -1,5 +1,5 @@
 import { cacheLife, cacheTag } from "next/cache";
-import { initClient } from "@ts-rest/core";
+import { initClient, tsRestFetchApi } from "@ts-rest/core";
 import {
   contract,
   type ApiOperationSlice,
@@ -11,6 +11,16 @@ import type { TextEditorContent } from "@frontlit/text-editor";
 import type { WidgetInstance } from "@frontlit/page-builder/models";
 import { API_URL } from "./config";
 
+/** No read here streams or uploads, so a slower API counts as down. */
+const API_TIMEOUT_MS = 10_000;
+
+/** A fresh signal per call: a shared one would fail every read after it
+ * fired once. It covers the response body too. */
+function timeoutSignal(signal?: AbortSignal | null): AbortSignal {
+  const timeout = AbortSignal.timeout(API_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 /**
  * Server-only client over the API's unauthenticated `/public/*` surface
  * (architecture.md §5.4/§12). Unlike apps/web's browser-facing BFF proxy,
@@ -20,6 +30,14 @@ import { API_URL } from "./config";
 const client = initClient(contract.public, {
   baseUrl: API_URL,
   baseHeaders: {},
+  api: (args) =>
+    tsRestFetchApi({
+      ...args,
+      fetchOptions: {
+        ...args.fetchOptions,
+        signal: timeoutSignal(args.fetchOptions?.signal),
+      },
+    }),
 });
 
 /**
@@ -455,6 +473,7 @@ export async function getApiSpec(
   if (isPlaceholderTeam(teamId)) return null;
   const response = await fetch(
     `${API_URL}/public/${encodeURIComponent(teamId)}/content/api-reference/openapi.json`,
+    { signal: timeoutSignal() },
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Public API request failed (${response.status})`);
