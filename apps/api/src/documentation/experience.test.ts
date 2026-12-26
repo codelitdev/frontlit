@@ -6,10 +6,11 @@ vi.mock("../media/service", () => ({
   mediaLitBindsSignedGroups: vi.fn(async () => true),
 }));
 import { db as appDb } from "../db/client";
-import { eq } from "drizzle-orm";
+import { eq, NoopLogger } from "drizzle-orm";
 import {
   documentationMemberships,
   documentationPublications,
+  documentationRevisions,
   teamSettings,
 } from "../db/schema";
 import { getDocsSettings, saveDocumentation } from "./authoring";
@@ -17,6 +18,8 @@ import {
   queuePublication,
   processPublication,
   readDocumentation,
+  preflightPurge,
+  commitPurge,
 } from "./publications";
 import { createDocSection } from "./queries";
 import {
@@ -31,8 +34,11 @@ import {
 const db = appDb as unknown as TestDb;
 describe("D4 private editor lifecycle (DM-EDITOR/DELIVERY, V01,V06,V40)", () => {
   let teamId: string;
+  let ownerId: string;
   beforeEach(async () => {
-    teamId = (await seedTeam(db)).team.id;
+    const seed = await seedTeam(db);
+    teamId = seed.team.id;
+    ownerId = seed.account.id;
   });
   async function doc(
     title = "Guide",
@@ -245,5 +251,166 @@ describe("D4 private editor lifecycle (DM-EDITOR/DELIVERY, V01,V06,V40)", () => 
     const capture = await queue(changed);
     await processPublication(teamId, capture.publicationId);
     expect((await getDocsUiSettings(teamId)).navigationPending).toBe(false);
+  });
+
+  describe("revision list", () => {
+    /** Copies the page's first revision, `age` seconds older than the last one. */
+    async function addRevision(source: any, age: number, title: string) {
+      const { revisionId: _, ...copy } = source;
+      const [row] = await db
+        .insert(documentationRevisions)
+        .values({
+          ...copy,
+          snapshot: { ...source.snapshot, draftTitle: title },
+          createdAt: new Date(source.createdAt.getTime() - age * 1000),
+        })
+        .returning();
+      return row;
+    }
+    /** A publication holding one revision, `age` seconds older than its source. */
+    async function addPublication(source: any, status: any, revision: any, age = 0) {
+      const { publicationId: _, ...copy } = source;
+      const [row] = await db
+        .insert(documentationPublications)
+        .values({
+          ...copy,
+          idempotencyKey: crypto.randomUUID(),
+          status,
+          createdAt: new Date(source.createdAt.getTime() - age * 1000),
+        })
+        .returning();
+      await db.insert(documentationMemberships).values({
+        publicationId: row.publicationId,
+        documentId: revision.documentId,
+        revisionId: revision.revisionId,
+        route: "guide",
+      });
+      return row;
+    }
+    /** One published page with its active publication and revision. */
+    async function published() {
+      const row = await doc();
+      const { publicationId } = await queue(row);
+      await processPublication(teamId, publicationId);
+      const publication = (await db.query.documentationPublications.findFirst({
+        where: eq(documentationPublications.publicationId, publicationId),
+      }))!;
+      const revision = (await db.query.documentationRevisions.findFirst({
+        where: eq(documentationRevisions.documentId, row.documentId),
+      }))!;
+      return { documentId: row.documentId, publication, revision };
+    }
+    const list = async (documentId: string) =>
+      (await listDocumentRevisions(teamId, documentId)).items;
+
+    it("lists a revision once, under its active publication or else the newest archived one", async () => {
+      const { documentId, publication, revision } = await published();
+      const older = await addRevision(revision, 60, "Older");
+      // Archived publications newer than the active one must not win.
+      for (let i = 1; i <= 5; i++)
+        await addPublication(publication, "archived", revision, -i);
+      await addPublication(publication, "archived", older, 30);
+      const newest = await addPublication(publication, "archived", older, 10);
+      await addPublication(publication, "archived", older, 20);
+
+      const items = await list(documentId);
+      expect(items.map((x) => [x.revisionId, x.publicationId])).toEqual([
+        [revision.revisionId, publication.publicationId],
+        [older.revisionId, newest.publicationId],
+      ]);
+    });
+
+    it("returns what opening each revision returns, without its body, in one statement", async () => {
+      const { documentId, publication, revision } = await published();
+      const older = await addRevision(revision, 60, "Older");
+      await addPublication(publication, "archived", older, 60);
+      await db
+        .update(documentationRevisions)
+        .set({
+          snapshot: {
+            ...revision.snapshot,
+            draftExcerpt: "Summary",
+            draftFeaturedImage: { url: "https://example.com/a.png", alt: "A", junk: 1 },
+          },
+        })
+        .where(eq(documentationRevisions.revisionId, revision.revisionId));
+
+      const log = vi.spyOn(NoopLogger.prototype, "logQuery");
+      const items = await list(documentId);
+      const statements = log.mock.calls.length;
+      log.mockRestore();
+      expect(statements).toBe(1);
+      expect(items).toHaveLength(2);
+      for (const item of items) {
+        const { content, markdown, ...receipt } = (await getRetainedRevision(
+          teamId,
+          documentId,
+          item.revisionId,
+        ))!;
+        expect(item).toStrictEqual(receipt);
+      }
+    });
+
+    it("keeps history visible behind more than 100 failed candidates", async () => {
+      const { documentId, publication, revision } = await published();
+      const older = await addRevision(revision, 60, "Older");
+      await addPublication(publication, "archived", older, 60);
+      for (let i = 1; i <= 101; i++)
+        await addPublication(
+          publication,
+          "failed",
+          await addRevision(revision, -i, `Failed ${i}`),
+        );
+      expect((await list(documentId)).map((x) => x.revisionId)).toEqual([
+        revision.revisionId,
+        older.revisionId,
+      ]);
+    });
+
+    it("leaves out revisions that never went live and other teams", async () => {
+      const { documentId, publication, revision } = await published();
+      for (const status of ["queued", "preparing", "prepared", "failed", "superseded"])
+        await addPublication(
+          publication,
+          status,
+          await addRevision(revision, -1, status),
+        );
+      const other = (await seedTeam(db)).team.id;
+      // Another team's publication of this page, and its own copy of the page.
+      const foreign = await addRevision({ ...revision, teamId: other }, -1, "Foreign");
+      await addPublication({ ...publication, teamId: other }, "archived", foreign);
+      const borrowed = await addRevision(revision, -1, "Borrowed");
+      await addPublication({ ...publication, teamId: other }, "archived", borrowed);
+      await addPublication(publication, "archived", foreign);
+
+      expect((await list(documentId)).map((x) => x.revisionId)).toEqual([
+        revision.revisionId,
+      ]);
+      expect(
+        (await listDocumentRevisions((await seedTeam(db)).team.id, documentId)).items,
+      ).toEqual([]);
+    });
+
+    it("lists nothing after the page is purged", async () => {
+      const { documentId } = await published();
+      expect(await list(documentId)).toHaveLength(1);
+      const plan = await preflightPurge(teamId, [documentId], ownerId);
+      await commitPurge(
+        teamId,
+        {
+          planId: plan.purgeId,
+          planHash: plan.planHash,
+          acknowledgment: "irreversible-deletion",
+          idempotencyKey: "purge",
+        },
+        {
+          accountId: ownerId,
+          isOwner: true,
+          authKind: "session",
+          sessionAuthenticatedAt: new Date(),
+        },
+      );
+      expect(await list(documentId)).toEqual([]);
+    });
   });
 });
