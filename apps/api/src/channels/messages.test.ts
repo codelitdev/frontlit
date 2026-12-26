@@ -30,7 +30,7 @@ import {
   processOneChannelMessage,
 } from "../inbox-ai/worker";
 import { enqueueNeedsReplyPush } from "../push/send";
-import { toPublicTicket } from "../tickets/public";
+import { toPublicTicket, toPublicTickets } from "../tickets/public";
 import {
   TicketReopenError,
   addTicketMessage,
@@ -275,6 +275,45 @@ describe("AI replies", () => {
     await runAi();
     expect((await thread()).at(-1)).toEqual(["bot", "Like this."]);
     expect(await unanswered()).toBe(false);
+  });
+
+  it("marks only the unanswered tickets in a mixed list", async () => {
+    await connectionPatch({ autoReply: false });
+    for (const conversationId of ["skipped", "answered later"])
+      await say("Hello?", { conversationId, mentionsBot: true });
+    await runAi();
+    await connectionPatch({ autoReply: true });
+    await say("Anyone?", { conversationId: "answered later" });
+    await say("Hi", { conversationId: "answered", mentionsBot: true });
+    await runAi();
+    vi.mocked(generateInboxAnswer).mockRejectedValue(
+      new InboxAiProviderError("timeout", "timeout"),
+    );
+    await say("Hi", { conversationId: "failed", mentionsBot: true });
+    for (let index = 0; index < 5; index++) await runAi();
+
+    const rows = await allTickets();
+    const listed = await toPublicTickets(rows);
+    expect(
+      Object.fromEntries(
+        rows.map((row, index) => [
+          row.externalConversationId,
+          listed[index].aiUnanswered,
+        ]),
+      ),
+    ).toEqual({
+      skipped: true,
+      "answered later": false,
+      answered: false,
+      failed: true,
+    });
+    expect((await allRuns()).map(({ status }) => status).sort()).toEqual([
+      "failed",
+      "skipped",
+      "skipped",
+      "succeeded",
+      "succeeded",
+    ]);
   });
 
   it("stops at 10 replies per person, but keeps the messages", async () => {
