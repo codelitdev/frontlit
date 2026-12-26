@@ -1,4 +1,4 @@
-import { and, count, eq, ilike, inArray, isNull } from "drizzle-orm";
+import { and, count, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import {
   canonicalDocsLocale,
   isReservedPageSlug,
@@ -142,16 +142,21 @@ interface ViewContext {
   release: LoadedRelease | null;
   settings: typeof teamSettings.$inferSelect;
   languages: SiteLanguages;
-  /** Every page of the team, for translation summaries. */
+  /** The viewed pages' sources and translations, for translation summaries. */
   all: PageRow[];
 }
 
-async function viewContext(teamId: string): Promise<ViewContext> {
+/** Covers every page of the team, or only `related` when it's given. */
+async function viewContext(teamId: string, related?: PageRow[]): Promise<ViewContext> {
   const [settings, release, languages, all] = await Promise.all([
     getTeamSettings(teamId),
-    getActiveRelease(teamId),
+    getActiveRelease(
+      teamId,
+      db,
+      related?.map((row) => row.id),
+    ),
     getSiteLanguages(teamId),
-    db.query.pages.findMany({ where: eq(pages.teamId, teamId) }),
+    related ?? db.query.pages.findMany({ where: eq(pages.teamId, teamId) }),
   ]);
   return { settings, release, languages, all };
 }
@@ -353,7 +358,16 @@ export async function countPages(input: { teamId: string; q?: string }) {
 export async function getPageByPageId(pageId: string) {
   const page = await getRawPageByPageId(pageId);
   if (!page) return undefined;
-  const [view] = await viewPages(page.teamId, [page]);
+  // The builder reads this after every autosave: load only the page, its
+  // source and the source's translations, not the whole site.
+  const sourceId = page.translationOf ?? page.id;
+  const related = await db.query.pages.findMany({
+    where: and(
+      eq(pages.teamId, page.teamId),
+      or(eq(pages.id, sourceId), eq(pages.translationOf, sourceId)),
+    ),
+  });
+  const view = toPageView(page, await viewContext(page.teamId, related));
   return { ...view, git: await pageGitInfo(page) };
 }
 
@@ -370,7 +384,7 @@ async function checkScriptEmbeds(
   { allowScripts = false }: PageWriteOptions,
 ) {
   if (allowScripts) return;
-  const live = releaseEntry(await getActiveRelease(page.teamId), page);
+  const live = releaseEntry(await getActiveRelease(page.teamId, db, [page.id]), page);
   assertScriptEmbedsAllowed(layout, [
     ...page.draftLayout,
     ...(live ? revisionDraftLayout(live.revision.content, page.slug) : []),
