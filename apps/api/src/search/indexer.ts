@@ -242,33 +242,47 @@ export async function syncSearchChunks(teamId: string) {
     if (!hashes && !item.chunks.some((chunk) => chunk.content.trim())) continue;
     changed++;
     await db.transaction(async (tx) => {
-      await tx
-        .delete(searchChunks)
-        .where(
-          and(
-            eq(searchChunks.teamId, teamId),
-            eq(searchChunks.kind, item.kind),
-            eq(searchChunks.sourceId, item.sourceId),
-          ),
-        );
+      const stored = and(
+        eq(searchChunks.teamId, teamId),
+        eq(searchChunks.kind, item.kind),
+        eq(searchChunks.sourceId, item.sourceId),
+      );
+      // Text that didn't change keeps its vector instead of being paid for again.
+      const embedded = await tx
+        .select({
+          context: searchChunks.context,
+          heading: searchChunks.heading,
+          content: searchChunks.content,
+          embedding: searchChunks.embedding,
+          embeddingModel: searchChunks.embeddingModel,
+        })
+        .from(searchChunks)
+        .where(and(stored, isNotNull(searchChunks.embedding)));
+      const vectors = new Map(embedded.map((row) => [embeddingInput(row), row]));
+      await tx.delete(searchChunks).where(stored);
       const rows = item.chunks.filter((chunk) => chunk.content.trim());
       if (!rows.length) return;
       await tx.insert(searchChunks).values(
-        rows.map((chunk, position) => ({
-          teamId,
-          kind: item.kind,
-          sourceId: item.sourceId,
-          revisionId: item.revisionId,
-          sourceHash: item.hash,
-          position,
-          slug: item.slug,
-          title: item.title,
-          heading: chunk.heading,
-          anchor: chunk.anchor,
-          context: item.context,
-          content: chunk.content,
-          locale: item.locale ?? null,
-        })),
+        rows.map((chunk, position) => {
+          const same = vectors.get(embeddingInput({ ...chunk, context: item.context }));
+          return {
+            teamId,
+            kind: item.kind,
+            sourceId: item.sourceId,
+            revisionId: item.revisionId,
+            sourceHash: item.hash,
+            position,
+            slug: item.slug,
+            title: item.title,
+            heading: chunk.heading,
+            anchor: chunk.anchor,
+            context: item.context,
+            content: chunk.content,
+            locale: item.locale ?? null,
+            embedding: same?.embedding ?? null,
+            embeddingModel: same?.embeddingModel ?? null,
+          };
+        }),
       );
     });
   }
@@ -290,12 +304,16 @@ export async function syncSearchChunks(teamId: string) {
   return changed;
 }
 
+/** Exactly the text sent to the embedding model for a chunk. */
 export function embeddingInput(row: {
   context: string;
   heading: string | null;
   content: string;
 }) {
-  return [row.context, row.heading, row.content].filter(Boolean).join("\n\n");
+  return [row.context, row.heading, row.content]
+    .filter(Boolean)
+    .join("\n\n")
+    .slice(0, 8000);
 }
 
 /** Embeds chunks that lack a vector for the team's current embedding
@@ -333,7 +351,7 @@ export async function embedSearchChunks(teamId: string): Promise<boolean> {
       )
       .limit(EMBED_BATCH);
     if (!rows.length) return false;
-    const texts = rows.map((row) => embeddingInput(row).slice(0, 8000));
+    const texts = rows.map((row) => embeddingInput(row));
     const estimated = Math.max(
       1,
       texts.reduce((n, text) => n + Math.ceil(text.length / 4), 0),
