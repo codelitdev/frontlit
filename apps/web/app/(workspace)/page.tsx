@@ -59,7 +59,7 @@ import {
   ticketQueue,
   type InboxFilter,
 } from "@/lib/inbox-queue";
-import { useInboxLive } from "@/lib/use-inbox-live";
+import { useInboxLiveBatch } from "@/lib/use-inbox-live";
 import { Button } from "@/components/ui/codelit/button";
 import {
   Tooltip,
@@ -458,20 +458,25 @@ export default function InboxPage() {
     }
   }, [aiQueues, filter]);
 
-  const onLiveUpdate = useCallback(
-    (ticketId: string) => {
-      void loadInbox();
-      if (ticketId === selectedTicketId && !sending) {
-        getTicket(ticketId)
-          .then(setSelectedTicket)
-          .catch(() => {
-            // List refresh still ran; thread can be opened again.
-          });
-      }
-    },
-    [loadInbox, selectedTicketId, sending],
-  );
-  useInboxLive(onLiveUpdate, currentTeamId);
+  const openTicketIdRef = useRef(selectedTicketId);
+  useEffect(() => {
+    openTicketIdRef.current = selectedTicketId;
+  }, [selectedTicketId]);
+
+  useInboxLiveBatch((ticketIds) => {
+    void loadInbox();
+    if (selectedTicketId && ticketIds.has(selectedTicketId) && !sending) {
+      getTicket(selectedTicketId)
+        .then((ticket) => {
+          // Another conversation may have been opened meanwhile, and replies
+          // go to the one in `selectedTicket`.
+          if (openTicketIdRef.current === ticket.ticketId) setSelectedTicket(ticket);
+        })
+        .catch(() => {
+          // List refresh still ran; thread can be opened again.
+        });
+    }
+  }, currentTeamId);
 
   const lastMessageId =
     selectedTicket?.messages[selectedTicket.messages.length - 1]?.messageId ?? null;
