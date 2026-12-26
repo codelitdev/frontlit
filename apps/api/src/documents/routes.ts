@@ -200,6 +200,14 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
       },
       remove: async ({ params, query, req }: any) => {
         try {
+          if (kind === "doc") {
+            const current = await getDocumentByDocumentId(
+              kind,
+              params.documentId,
+              req.teamId,
+            );
+            if (!current) return { status: 404, body: { error: "Not found" } };
+          }
           const result = await deleteDocument(
             kind,
             req.teamId,
