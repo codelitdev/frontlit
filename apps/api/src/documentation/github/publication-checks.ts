@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, sql } from "drizzle-orm";
 import type { DocsDiagnostic } from "@frontlit/text-editor/docs";
 import { db } from "../../db/client";
 import {
@@ -149,6 +149,9 @@ export async function reconcileGitPublicationChecks(teamId?: string) {
         eq(settingsTable.source, "git"),
         sql`${bindings.capabilities}->>'read' = 'true'`,
         inArray(jobs.status, ["active", "failed", "superseded"]),
+        // Keeps this frequent poll off the full 30-day history; a week leaves
+        // room to recover reports missed during an outage.
+        gt(jobs.nextAttemptAt, new Date(Date.now() - 7 * 24 * 60 * 60_000)),
         sql`${jobs.observedSha} ~ '^[a-f0-9]{40}$'`,
         sql`(${jobs.status} <> 'active' or exists (select 1 from documentation_publications where publication_id = ${jobs.publicationId} and team_id = ${jobs.teamId} and status in ('active', 'archived') and purge_generation = ${settingsTable.purgeGeneration}))`,
         sql`not exists (select 1 from documentation_git_checks where team_id = ${jobs.teamId} and sync_run_id = ${jobs.runId})`,
@@ -158,6 +161,7 @@ export async function reconcileGitPublicationChecks(teamId?: string) {
         sql`(${jobs.trigger} <> 'reconcile' or ${jobs.status} <> 'active' or not exists (
           select 1 from documentation_git_checks where team_id = ${jobs.teamId}
           and connection_generation = ${jobs.connectionGeneration}
+          and sync_run_id is not null
           and status in ('queued', 'validating', 'reporting', 'delivered')
           and publication_result->>'outcome' = 'published'
           and publication_result->>'commitSha' = ${jobs.observedSha}
