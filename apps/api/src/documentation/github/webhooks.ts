@@ -96,6 +96,10 @@ export async function receiveGitHubDelivery(
         data.pull_request.base.repo.id !== data.repository.id))
   )
     throw new GitHubDocsError("GITHUB_INVALID_DELIVERY", 400);
+  // GitHub echoes every check FrontLit creates or completes. Only a rerequest can
+  // cause work, so the rest get no receipt.
+  if (event === "check_run" && data.action !== "rerequested")
+    return { duplicate: false, relevant: false };
   const result: {
     duplicate: boolean;
     relevant: boolean;

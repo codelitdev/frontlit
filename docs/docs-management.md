@@ -716,9 +716,9 @@ Use the same team lock/version contract for planning, writes, activation, save, 
 
 Mount the GitHub webhook handler before the global JSON parser in `apps/api/src/app.ts` so it can verify the exact raw bytes. Verify `X-Hub-Signature-256` using the configured secret and a constant-time comparison, then decode the payload. [GitHub webhook signature reference](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
 
-Persist the delivery ID, event/action, installation/repository IDs, receipt time, and minimum required payload in a durable receipt/job transaction before returning `202`. A duplicate `X-GitHub-Delivery` returns success without enqueueing duplicate work. Invalid signatures return `401`; malformed authenticated payloads return `400`; unavailable durable storage returns `503` so operators can redeliver. Do not fetch GitHub content, parse docs, or generate embeddings in the request handler.
+Except for the `check_run` echoes described below, persist the delivery ID, event/action, installation/repository IDs, receipt time, and minimum required payload in a durable receipt/job transaction before returning `202`. A duplicate `X-GitHub-Delivery` returns success without enqueueing duplicate work. Invalid signatures return `401`; malformed authenticated payloads return `400`; unavailable durable storage returns `503` so operators can redeliver. Do not fetch GitHub content, parse docs, or generate embeddings in the request handler.
 
-Ingress target: acknowledge within two seconds after durable enqueue. Bound payload size and store no authorization headers. For valid irrelevant events return `204`. Retain receipt outcome so operators can distinguish received, ignored, queued, and failed.
+Ingress target: acknowledge within two seconds after durable enqueue. Bound payload size and store no authorization headers. For valid irrelevant events return `204`. A valid `check_run` event with any action other than `rerequested` returns `204` without a receipt: GitHub sends these for the checks FrontLit itself creates and updates, and they never cause work. For every other event, retain receipt outcome so operators can distinguish received, ignored, queued, and failed.
 
 | Event | Worker action |
 | --- | --- |
