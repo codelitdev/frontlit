@@ -17,11 +17,9 @@ import pagesRoutes from "./pages/routes";
 import themesRoutes from "./themes/routes";
 import mediaRoutes from "./media/routes";
 import blogsRoutes from "./documents/blogs-routes";
-import docsRoutes from "./documents/docs-routes";
 import changelogsRoutes from "./documents/changelogs-routes";
 import emailRoutes from "./email/routes";
-import docSectionsRoutes from "./documentation/routes";
-import docsGitHubRoutes from "./documentation/github/routes";
+import documentationRoutes from "./documentation/router";
 import docsGitHubWebhooks from "./documentation/github/webhooks";
 import chatbotRoutes from "./chatbot/routes";
 import supportSessionRoutes from "./support/routes";
@@ -138,11 +136,7 @@ export function createApp() {
   app.use(themesRoutes);
   app.use(mediaRoutes);
   app.use(blogsRoutes);
-  // Literal documentation section/search paths precede the document-id
-  // wildcard because Express matches routes in registration order.
-  app.use(docSectionsRoutes);
-  app.use(docsGitHubRoutes);
-  app.use(docsRoutes);
+  app.use(documentationRoutes);
   app.use(changelogsRoutes);
   app.use(emailRoutes);
   app.use(chatbotRoutes);

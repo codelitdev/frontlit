@@ -2,8 +2,6 @@ import { Router } from "express";
 import { changeGitHubCapabilities } from "./grants";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { contract } from "@frontlit/api-contract";
-import { requireAuth } from "../../auth/middleware";
-import { requireTeam } from "../../auth/require-team";
 import { authorizeHandlers } from "../../auth/authorize";
 import { serializeDates } from "../../utils/public";
 import { documentationRequestError } from "../content-validation";
@@ -43,17 +41,8 @@ import {
   activateGitMigration,
   cancelGitMigration,
 } from "./migrations";
+/** `../router` signs the caller in. */
 const router = Router();
-router.use(
-  "/content/documentation/github",
-  requireAuth,
-  requireTeam,
-  (_req, res, next) => {
-    res.set("Cache-Control", "private, no-store");
-    res.set("X-Robots-Tag", "noindex");
-    next();
-  },
-);
 async function run(action: () => Promise<any>, status = 200): Promise<any> {
   try {
     return { status, body: serializeDates(await action()) };

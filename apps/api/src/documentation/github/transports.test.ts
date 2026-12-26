@@ -32,7 +32,7 @@ vi.mock("../../auth/authorize", () => ({
 }));
 import type { AuthzContext } from "../../auth/authorize";
 import { db as appDb } from "../../db/client";
-import router from "./routes";
+import router from "../router";
 import { registerDocumentationGitHubTools } from "../../mcp/tools/documentation-github";
 import * as gitApp from "./app";
 import { completeGitHubSetup } from "./setup";
