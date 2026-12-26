@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { cacheLife, cacheTag } from "next/cache";
 import { initClient, tsRestFetchApi } from "@ts-rest/core";
 import {
@@ -21,6 +22,19 @@ function timeoutSignal(signal?: AbortSignal | null): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
+/** Tells the API that this app is calling, so it limits reads per team and not
+ * by this server's address, which all teams share. A digest, never the
+ * secret itself. Server to server only: don't log it or pass it to a page. */
+function callerHeaders(): Record<string, string> {
+  const secret = process.env.REVALIDATE_WEBHOOK_SECRET;
+  if (!secret) return {};
+  return {
+    "x-frontlit-sites-read": createHmac("sha256", secret)
+      .update("sites-read")
+      .digest("hex"),
+  };
+}
+
 /**
  * Server-only client over the API's unauthenticated `/public/*` surface
  * (architecture.md §5.4/§12). Unlike apps/web's browser-facing BFF proxy,
@@ -33,6 +47,7 @@ const client = initClient(contract.public, {
   api: (args) =>
     tsRestFetchApi({
       ...args,
+      headers: { ...args.headers, ...callerHeaders() },
       fetchOptions: {
         ...args.fetchOptions,
         signal: timeoutSignal(args.fetchOptions?.signal),
@@ -473,7 +488,7 @@ export async function getApiSpec(
   if (isPlaceholderTeam(teamId)) return null;
   const response = await fetch(
     `${API_URL}/public/${encodeURIComponent(teamId)}/content/api-reference/openapi.json`,
-    { signal: timeoutSignal() },
+    { headers: callerHeaders(), signal: timeoutSignal() },
   );
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Public API request failed (${response.status})`);
