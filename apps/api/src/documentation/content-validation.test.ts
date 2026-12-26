@@ -25,7 +25,9 @@ vi.mock("../auth/authorize", () => ({
   authorizeHandlers: (handlers: unknown) => handlers,
 }));
 
-import { getDocsSettings } from "./authoring";
+import { eq } from "drizzle-orm";
+import { documents, media } from "../db/schema";
+import { getDocsSettings, saveDocumentation, updateDocsSettings } from "./authoring";
 import { processPublication } from "./publications";
 import { db as testDb } from "../db/client";
 import router from "../documents/docs-routes";
@@ -320,6 +322,142 @@ describe("DM-VALIDATE docs authoring transport parity", () => {
         mcpContext(foreignTeam),
       ),
     ).toMatchObject({ isError: true, content: [{ text: "Not found." }] });
+  });
+
+  it("returns 404 for another team's document on every write route", async () => {
+    const foreignTeam = (await seedTeam(db)).team.id;
+    const url = `${origin}/content/documentation/${documentId}`;
+    const before = await db.query.documents.findFirst({
+      where: eq(documents.documentId, documentId),
+    });
+    const requests: [string, string, unknown?][] = [
+      ["PATCH", url, { expectedDraftVersion: 1, title: "Taken" }],
+      [
+        "POST",
+        `${url}/publish`,
+        {
+          expectedDraftVersion: 1,
+          expectedDocsDraftVersion: 1,
+          expectedPublicationId: null,
+        },
+      ],
+      ["POST", `${url}/discard-draft`, { expectedDraftVersion: 1 }],
+      ["DELETE", `${url}?expectedDraftVersion=1`],
+    ];
+    for (const [method, target, body] of requests) {
+      const response = await fetch(target, {
+        method,
+        headers: { "Content-Type": "application/json", "x-test-team": foreignTeam },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      expect(response.status, `${method} ${target}`).toBe(404);
+      expect(await response.json()).toEqual({ error: "Not found" });
+    }
+    expect(
+      await db.query.documents.findFirst({
+        where: eq(documents.documentId, documentId),
+      }),
+    ).toEqual(before);
+  });
+
+  const codesOnSave = async (markdown: string, version = 1) => {
+    const response = await patch({ markdown, expectedDraftVersion: version });
+    expect(response.status).toBe(200);
+    const saved: any = await response.json();
+    return saved.diagnostics.map((d: any) => d.code);
+  };
+
+  it("checks anchors on other pages when saving", async () => {
+    await createDocument("doc", {
+      teamId,
+      title: "Inbox",
+      slug: "inbox",
+      markdown: "## Set up email\n\nText.",
+    } as any);
+    expect(await codesOnSave("[Email](/docs/inbox#set-up-email)")).toEqual([]);
+    expect(await codesOnSave("[Email](/docs/inbox#gone)", 2)).toEqual([
+      "BROKEN_ANCHOR",
+    ]);
+  });
+
+  it("checks a translation's anchors on the published translation it links to", async () => {
+    await updateDocsSettings(teamId, {
+      expectedDocsDraftVersion: (await getDocsSettings(teamId)).draftVersion,
+      locales: ["fr"],
+    });
+    const inbox = (await saveDocumentation(teamId, null, {
+      title: "Inbox",
+      slug: "inbox",
+      markdown: "## Set up email\n\nText.",
+    }))!;
+    const frInbox = (await saveDocumentation(teamId, null, {
+      title: "Boite",
+      translationOf: inbox.documentId,
+      locale: "fr",
+      markdown: "## Configurer\n\nTexte.",
+    }))!;
+    const link = async (hash: string) =>
+      (await saveDocumentation(teamId, frInbox.documentId, {
+        expectedDraftVersion: frInbox.draftVersion,
+        markdown: `## Configurer\n\n[Lien](/docs/inbox#${hash})`,
+      }))!;
+    // A link to its own source lands on the translation being edited.
+    await publishDocument("doc", teamId, inbox.documentId, 1);
+    await publishDocument("doc", teamId, frInbox.documentId, 1);
+    expect((await link("configurer")).diagnostics).toEqual([]);
+
+    const from = (await saveDocumentation(teamId, null, {
+      title: "Exemple",
+      translationOf: documentId,
+      locale: "fr",
+      markdown: "[Lien](/docs/inbox#configurer)",
+    }))!;
+    expect(from.diagnostics).toEqual([]);
+    const broken = (await saveDocumentation(teamId, from.documentId, {
+      expectedDraftVersion: from.draftVersion,
+      markdown: "[Lien](/docs/inbox#set-up-email)",
+    }))!;
+    expect(broken.diagnostics.map((d: any) => d.code)).toEqual(["BROKEN_ANCHOR"]);
+  });
+
+  it("warns about images that are not in this team's library", async () => {
+    const foreignTeam = (await seedTeam(db)).team.id;
+    await db.insert(media).values([
+      { teamId, mediaLitId: crypto.randomUUID(), url: "https://cdn.test/own.png" },
+      {
+        teamId: foreignTeam,
+        mediaLitId: crypto.randomUUID(),
+        url: "https://cdn.test/foreign.png",
+      },
+    ]);
+    expect(await codesOnSave("![Own](https://cdn.test/own.png)")).toEqual([]);
+    expect(await codesOnSave("![Other](https://example.com/a.png)", 2)).toEqual([
+      "EXTERNAL_MEDIA",
+    ]);
+    expect(await codesOnSave("![Foreign](https://cdn.test/foreign.png)", 3)).toEqual([
+      "EXTERNAL_MEDIA",
+    ]);
+  });
+
+  it("saves without loading page bodies or media the page does not use", async () => {
+    const loadedDocs = vi.spyOn(db.query.documents, "findMany");
+    const loadedMedia = vi.spyOn(db.query.media, "findMany");
+    try {
+      await saveDocumentation(teamId, documentId, {
+        expectedDraftVersion: 1,
+        title: "Edited",
+      });
+      expect(loadedDocs).toHaveBeenCalled();
+      for (const [config] of loadedDocs.mock.calls) {
+        expect(config?.columns).toBeDefined();
+        expect(config?.columns).not.toHaveProperty("content");
+        expect(config?.columns).not.toHaveProperty("draftContent");
+      }
+      expect(loadedMedia).not.toHaveBeenCalled();
+    } finally {
+      loadedDocs.mockRestore();
+      loadedMedia.mockRestore();
+    }
   });
 
   it("DM-AUTH/DM-EDITOR: direct deletion cannot remove a published document", async () => {

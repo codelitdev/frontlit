@@ -12,7 +12,7 @@ import {
 } from "./translations";
 import { reserveDocumentationValidation } from "./admission";
 import { gitDraftSource } from "./github/drafts";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import { withDbTransaction } from "../db/transaction";
 import {
@@ -251,10 +251,23 @@ export async function draftReport(
         fieldPath: "meta.sectionId",
       }),
     ]);
-  const rows =
+  // Bodies are left out: this runs on every autosave, and only the targets of
+  // links with an anchor need theirs (loaded below).
+  const rows: any[] =
     options.candidates ??
     (await (options.executor ?? db).query.documents.findMany({
       where: and(eq(documents.teamId, teamId), eq(documents.kind, "doc")),
+      columns: {
+        documentId: true,
+        slug: true,
+        draftSlug: true,
+        publishedAt: true,
+        locale: true,
+        translationOf: true,
+        meta: true,
+        draftMeta: true,
+        draftGitSource: true,
+      },
     }));
   const route = draft.draftSlug;
   // Routes are unique per locale. A translation without its own slug uses its
@@ -295,9 +308,6 @@ export async function draftReport(
       `/docs/${apiMount} is used by the API reference. Move this page or change its slug.`,
       "slug",
     );
-  const assets = await (options.executor ?? db).query.media.findMany({
-    where: eq(media.teamId, teamId),
-  });
   const imageUrls: { url: string; path: string }[] = [];
   const links: { href: string; path: string }[] = [];
   let text = "";
@@ -320,6 +330,15 @@ export async function draftReport(
     add("EMPTY_ARTICLE", "This article is empty.", "content", true);
   if (draft.draftFeaturedImage?.url)
     imageUrls.push({ url: draft.draftFeaturedImage.url, path: "featuredImage.url" });
+  const assets = imageUrls.length
+    ? await (options.executor ?? db).query.media.findMany({
+        where: and(
+          eq(media.teamId, teamId),
+          inArray(media.url, [...new Set(imageUrls.map((x) => x.url))]),
+        ),
+        columns: { url: true },
+      })
+    : [];
   for (const { url, path } of imageUrls)
     if (!assets.some((x) => x.url === url))
       add(
@@ -329,6 +348,7 @@ export async function draftReport(
         true,
       );
   const fromPath = docSourcePath(draft);
+  const anchors: { doc: any; hash: string; path: string }[] = [];
   for (const { href, path } of links) {
     if (/^https?:|^mailto:/i.test(href)) continue;
     const file = resolveFileLink(href, fromPath ?? "");
@@ -388,14 +408,32 @@ export async function draftReport(
       if (localized)
         doc = localized.documentId === options.documentId ? draft : localized;
     }
+    if (target.hash) anchors.push({ doc, hash: target.hash, path });
+  }
+  const unloaded = options.candidates
+    ? []
+    : anchors.filter((x) => x.doc !== draft).map((x) => x.doc.documentId);
+  const bodies = new Map(
+    unloaded.length
+      ? (
+          await (options.executor ?? db).query.documents.findMany({
+            where: and(
+              eq(documents.teamId, teamId),
+              eq(documents.kind, "doc"),
+              inArray(documents.documentId, [...new Set(unloaded)]),
+            ),
+            columns: { documentId: true, draftContent: true },
+          })
+        ).map((x) => [x.documentId, x.draftContent])
+      : [],
+  );
+  for (const { doc, hash, path } of anchors)
     if (
-      target.hash &&
-      !extractDocsHeadings(doc.draftContent ?? doc.content).some(
-        (h: any) => h.id === decodeURIComponent(target.hash.slice(1)),
-      )
+      !extractDocsHeadings(
+        doc.draftContent ?? doc.content ?? bodies.get(doc.documentId),
+      ).some((h: any) => h.id === decodeURIComponent(hash.slice(1)))
     )
       add("BROKEN_ANCHOR", "The target heading does not exist.", path);
-  }
   return {
     saved: false,
     publishable: !diagnostics.some((x) => x.blocksPublish),
