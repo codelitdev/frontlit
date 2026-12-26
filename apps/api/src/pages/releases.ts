@@ -198,6 +198,7 @@ function pagesIn(releaseId: string) {
 async function loadRelease(
   executor: Executor,
   where: ReturnType<typeof eq>,
+  pageIds?: string[],
 ): Promise<LoadedRelease | null> {
   const [release] = await executor.select().from(siteReleases).where(where);
   if (!release) return null;
@@ -205,7 +206,12 @@ async function loadRelease(
     .select({ entry: siteReleasePages, revision: pageRevisions })
     .from(siteReleasePages)
     .innerJoin(pageRevisions, eq(pageRevisions.id, siteReleasePages.revisionId))
-    .where(pagesIn(release.id));
+    .where(
+      and(
+        pagesIn(release.id),
+        pageIds ? inArray(siteReleasePages.pageId, pageIds) : undefined,
+      ),
+    );
   return {
     ...release,
     pages: rows.map(({ entry, revision }) => ({
@@ -232,12 +238,15 @@ async function activeReleaseId(executor: Executor, teamId: string) {
   return settings?.activeReleaseId ?? null;
 }
 
+/** With `pageIds`, `pages` holds only those pages' entries. Never build a new
+ * release from such a partial read: it would drop every other page. */
 export async function getActiveRelease(
   teamId: string,
   executor: Executor = db,
+  pageIds?: string[],
 ): Promise<LoadedRelease | null> {
   const id = await activeReleaseId(executor, teamId);
-  return id ? loadRelease(executor, eq(siteReleases.id, id)) : null;
+  return id ? loadRelease(executor, eq(siteReleases.id, id), pageIds) : null;
 }
 
 /** The live pages' revision ids and robots visibility, without their

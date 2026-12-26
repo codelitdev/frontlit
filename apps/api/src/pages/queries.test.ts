@@ -331,6 +331,21 @@ describe("pages draft/publish", () => {
     expect(await sharedWidgetsHaveChanges(teamId)).toBe(false);
   });
 
+  it("reports header/footer changes on a draft page of a live site", async () => {
+    const live = await createPage({ teamId, name: "First" });
+    await publishPage(teamId, live.pageId);
+    const draft = await createPage({ teamId, name: "Second" });
+    expect(await getPageByPageId(draft.pageId)).toMatchObject({
+      status: "draft",
+      sharedWidgetsHaveChanges: false,
+    });
+
+    const saved = await updatePage(teamId, draft.pageId, {
+      layout: pageLayout([], {}, { copyrightText: "New footer" }),
+    });
+    expect(saved).toMatchObject({ status: "draft", sharedWidgetsHaveChanges: true });
+  });
+
   it("discard-draft resets a header/footer-only edit", async () => {
     const created = await createPage({ teamId, name: "Home" });
     await publishPage(teamId, created.pageId);
@@ -669,6 +684,27 @@ describe("pages draft/publish", () => {
       expect(await listReleases(teamId)).toHaveLength(2);
     });
 
+    it("reads only the requested pages of a release, with its site intact", async () => {
+      const first = await createPage({ teamId, name: "First" });
+      const second = await createPage({ teamId, name: "Second" });
+      const draft = await createPage({ teamId, name: "Draft" });
+      await publishPage(teamId, first.pageId);
+      await publishPage(teamId, second.pageId);
+      const full = (await getActiveRelease(teamId))!;
+      expect(full.pages).toHaveLength(2);
+
+      expect(await getActiveRelease(teamId, db as never, [first.id])).toEqual({
+        ...full,
+        pages: full.pages.filter((entry) => entry.pageId === first.id),
+      });
+      // No match is still a live site, not "nothing published".
+      for (const ids of [[draft.id], []])
+        expect(await getActiveRelease(teamId, db as never, ids)).toEqual({
+          ...full,
+          pages: [],
+        });
+    });
+
     it("activating an older release rolls the public page back", async () => {
       const page = await createPage({ teamId, name: "Pricing" });
       await updatePage(teamId, page.pageId, { title: "V1" });
@@ -805,6 +841,33 @@ describe("pages draft/publish", () => {
       expect(
         restored!.draftLayout.filter((block) => block.name === "embed"),
       ).toHaveLength(2);
+    });
+
+    it("lets others keep a script that is only live, but not add one", async () => {
+      const { page, layout } = await pageWith(embed(script));
+      const { page: other, layout: otherLayout } = await pageWith(
+        embed("<script>other()</script>"),
+      );
+      for (const [row, blocks] of [
+        [page, layout],
+        [other, otherLayout],
+      ] as const) {
+        await updatePage(teamId, row.pageId, { layout: blocks }, owner);
+        await publishPage(teamId, row.pageId);
+      }
+      const [header, , footer] = layout;
+      await updatePage(teamId, page.pageId, { layout: [header, footer] });
+
+      const kept = await updatePage(teamId, page.pageId, { layout });
+      expect(kept!.draftLayout.map((block) => block.name)).toContain("embed");
+      await updatePage(teamId, page.pageId, { layout: [header, footer] });
+      // Neither a new script nor one that is live on another page.
+      for (const content of ["<script>more()</script>", "<script>other()</script>"])
+        await expect(
+          updatePage(teamId, page.pageId, {
+            layout: [header, embed(content), footer] as typeof layout,
+          }),
+        ).rejects.toBeInstanceOf(ScriptEmbedForbiddenError);
     });
   });
 

@@ -17,7 +17,8 @@ import {
   publishPage,
   updatePage,
 } from "./queries";
-import { getActiveRelease } from "./releases";
+import * as releases from "./releases";
+import { getActiveRelease, type LoadedRelease } from "./releases";
 import { getSiteLanguages, updateSiteLanguages } from "../site/languages";
 import { getDocsSettings } from "../documentation/authoring";
 
@@ -217,6 +218,132 @@ describe("page translations (pages i18n PRD P1–P4)", () => {
     );
     await updatePage(teamId, fr.pageId, { markCurrent: true });
     expect((await getPageByPageId(fr.pageId))?.outdated).toBe(false);
+  });
+
+  describe("single page view", () => {
+    /** Two pages with French and German versions, and an unrelated draft. */
+    async function site() {
+      await updateSiteLanguages(teamId, { locales: ["fr", "de"] });
+      const translated = async (name: string) => {
+        const source = await createPage({ teamId, name });
+        await updatePage(teamId, source.pageId, { layout: layout(name) });
+        const translations = [];
+        for (const locale of ["fr", "de"])
+          translations.push(
+            (await createPageTranslation({
+              teamId,
+              sourcePageId: source.pageId,
+              locale,
+            }))!,
+          );
+        return { source, fr: translations[0], de: translations[1] };
+      };
+      const about = await translated("About");
+      const pricing = await translated("Pricing");
+      await createPage({ teamId, name: "Unrelated draft" });
+      return { about, pricing };
+    }
+
+    async function expectSameAsList(pageId: string) {
+      const { git: _git, ...view } = (await getPageByPageId(pageId))!;
+      const listed = (await listPages({ teamId })).find(
+        (row) => row.pageId === pageId,
+      )!;
+      // The live header and footer get a new random widget id on every read.
+      const comparable = <T extends { layout: { widgetId: string }[] }>(page: T) => ({
+        ...page,
+        layout: page.layout.map(({ widgetId: _id, ...block }) => block),
+      });
+      expect(comparable(view)).toEqual(comparable(listed));
+      return view;
+    }
+
+    it("equals the page's list entry as a draft, published and changed", async () => {
+      const { about, pricing } = await site();
+      const draft = await expectSameAsList(pricing.source.pageId);
+      expect(draft.status).toBe("draft");
+      expect(draft.translations).toHaveLength(2);
+
+      // Another page is live, this one isn't: the release holds none of its
+      // pages, and the site's header and footer are still compared with it.
+      await publishPage(teamId, about.source.pageId);
+      expect((await expectSameAsList(pricing.source.pageId)).status).toBe("draft");
+
+      await publishPage(teamId, pricing.source.pageId);
+      await publishPage(teamId, pricing.fr.pageId);
+      const live = await expectSameAsList(pricing.source.pageId);
+      expect(live.status).toBe("published");
+      expect(live.translations.map((row) => [row.locale, row.status]).sort()).toEqual([
+        ["de", "draft"],
+        ["fr", "published"],
+      ]);
+
+      await updatePage(teamId, pricing.source.pageId, { layout: layout("New plans") });
+      const changed = await expectSameAsList(pricing.source.pageId);
+      expect(changed.status).toBe("published_with_changes");
+      expect(bodyText(changed)).toBe("Pricing");
+    });
+
+    it("shows a translation its source, siblings and outdated flag", async () => {
+      const { about, pricing } = await site();
+      for (const page of [about.source, pricing.source, pricing.fr, pricing.de])
+        await publishPage(teamId, page.pageId);
+      await updatePage(teamId, pricing.source.pageId, { layout: layout("New plans") });
+      await publishPage(teamId, pricing.source.pageId);
+      await updatePage(teamId, pricing.de.pageId, { markCurrent: true });
+
+      const view = (await getPageByPageId(pricing.fr.pageId))!;
+      expect(view).toMatchObject({
+        translationOf: pricing.source.pageId,
+        status: "published",
+        outdated: true,
+      });
+      expect(view.translations).toHaveLength(2);
+      expect(view.translations).toEqual(
+        expect.arrayContaining([
+          {
+            locale: "fr",
+            pageId: pricing.fr.pageId,
+            status: "published",
+            outdated: true,
+          },
+          {
+            locale: "de",
+            pageId: pricing.de.pageId,
+            status: "published",
+            outdated: false,
+          },
+        ]),
+      );
+    });
+
+    it("reads only the page's own family, never the other pages", async () => {
+      const { about, pricing } = await site();
+      for (const page of [about.source, pricing.source, pricing.fr])
+        await publishPage(teamId, page.pageId);
+      const release = vi.spyOn(releases, "getActiveRelease");
+      const drafts = vi.spyOn(db.query.pages, "findMany");
+      try {
+        for (const page of [pricing.source, pricing.fr]) {
+          release.mockClear();
+          drafts.mockClear();
+          await getPageByPageId(page.pageId);
+          const rows = (await Promise.all(
+            drafts.mock.results.map((call) => call.value),
+          )) as { id: string }[][];
+          expect(rows.map((found) => found.map((row) => row.id).sort())).toEqual([
+            [pricing.source.id, pricing.fr.id, pricing.de.id].sort(),
+          ]);
+          const loaded = (await release.mock.results[0].value) as LoadedRelease;
+          expect(loaded.pages.map((entry) => entry.pageId).sort()).toEqual(
+            [pricing.source.id, pricing.fr.id].sort(),
+          );
+        }
+      } finally {
+        release.mockRestore();
+        drafts.mockRestore();
+      }
+    });
   });
 
   it("moves and deletes translations with their source", async () => {
