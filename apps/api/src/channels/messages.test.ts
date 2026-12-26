@@ -346,6 +346,24 @@ describe("AI replies", () => {
     expect((await toPublicTicket((await allTickets())[0])).aiUnanswered).toBe(true);
   });
 
+  it.each([
+    ["failed", 6, true],
+    ["failed", 8, false],
+    ["queued", 8, true],
+    ["generating", 8, true],
+  ] as const)("claims a %s run due %i days ago: %s", async (status, days, claimed) => {
+    await say("Hi", { mentionsBot: true });
+    const due = new Date(Date.now() - days * 24 * 60 * 60_000);
+    await db.update(inboxAiRuns).set({
+      status,
+      attempts: status === "queued" ? 0 : 1,
+      runAfter: due,
+      leaseExpiresAt: status === "generating" ? due : null,
+    });
+    const [run] = await allRuns();
+    expect((await claimNextAiJob())?.id).toBe(claimed ? run.id : undefined);
+  });
+
   it("runs one job per ticket at a time", async () => {
     await say("One", { mentionsBot: true });
     await say("Two");
