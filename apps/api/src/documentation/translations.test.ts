@@ -175,6 +175,49 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     ).toBe("demarrage");
   });
 
+  it("keeps every language's routes when another page is edited and one is removed", async () => {
+    await enable(["fr", "de"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    const de = (await translate(s.documentId, {
+      locale: "de",
+      slug: "erste-schritte",
+    }))!;
+    const page = (title: string) =>
+      saveDocumentation(teamId, null, {
+        title,
+        slug: title.toLowerCase(),
+        markdown: "Body",
+      });
+    const edited = (await page("Edited"))!;
+    const removed = (await page("Removed"))!;
+    const routes = async (publicationId: string) =>
+      (
+        await db.query.documentationMemberships.findMany({
+          where: eq(documentationMemberships.publicationId, publicationId),
+        })
+      )
+        .map((m) => [m.documentId, m.locale, m.route].join(" "))
+        .sort();
+    const first = await publish([s, fr, de, edited, removed]);
+    const edit = await saveDocumentation(teamId, edited.documentId, {
+      expectedDraftVersion: edited.draftVersion,
+      markdown: "New body",
+    });
+    const second = await publish([edit], [removed.documentId]);
+    expect(second).toMatchObject({ status: "active" });
+    const expected = [
+      [s.documentId, null, "getting-started"],
+      [fr.documentId, "fr", "getting-started"],
+      [de.documentId, "de", "erste-schritte"],
+      [edited.documentId, null, "edited"],
+    ].map((x) => x.join(" "));
+    expect(await routes(second!.publicationId)).toEqual(expected.sort());
+    expect(await routes(first!.publicationId)).toEqual(
+      [...expected, [removed.documentId, null, "removed"].join(" ")].sort(),
+    );
+  });
+
   it("marks a translation outdated when its source is republished, until markCurrent", async () => {
     await enable(["fr"]);
     const s = (await source())!;

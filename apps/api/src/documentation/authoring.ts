@@ -217,6 +217,8 @@ export async function draftReport(
     candidates?: any[];
     publicationId?: string | null;
     sections?: any[];
+    /** The team's Git binding when already read; `null` means it has none. */
+    apiBinding?: { apiSpecPath: string | null; apiMount: string } | null;
     executor?: typeof db;
   } = {},
 ) {
@@ -293,12 +295,13 @@ export async function draftReport(
   )
     add("DUPLICATE_ROUTE", "Another draft uses this route.", "slug");
   // The API reference owns /docs/<mount> (docs/openapi-support.md §4).
-  const apiBinding = await (
-    options.executor ?? db
-  ).query.documentationGitBindings.findFirst({
-    where: eq(documentationGitBindings.teamId, teamId),
-    columns: { apiSpecPath: true, apiMount: true },
-  });
+  const apiBinding =
+    options.apiBinding !== undefined
+      ? options.apiBinding
+      : await (options.executor ?? db).query.documentationGitBindings.findFirst({
+          where: eq(documentationGitBindings.teamId, teamId),
+          columns: { apiSpecPath: true, apiMount: true },
+        });
   const apiMount = apiBinding?.apiSpecPath ? apiBinding.apiMount : null;
   const underApiMount = (slug: string) =>
     !!apiMount && (slug === apiMount || slug.startsWith(`${apiMount}/`));
