@@ -11,7 +11,7 @@ import {
 } from "@/components/workspace/workspace-access";
 import { Separator } from "@/components/ui/separator";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
-import { ImagePickerProvider } from "@/components/media/image-picker-provider";
+import { MediaLibraryProvider } from "@/components/media/media-library-provider";
 
 export default async function AuthenticatedLayout({
   children,
@@ -23,7 +23,7 @@ export default async function AuthenticatedLayout({
   return (
     <ApiPublicUrlProvider apiPublicUrl={API_PUBLIC_URL}>
       <WorkspaceAccessProvider>
-        <ImagePickerProvider>
+        <MediaLibraryProvider>
           <SidebarProvider>
             <AppSidebar />
 
@@ -44,7 +44,7 @@ export default async function AuthenticatedLayout({
               </BreadcrumbProvider>
             </SidebarInset>
           </SidebarProvider>
-        </ImagePickerProvider>
+        </MediaLibraryProvider>
       </WorkspaceAccessProvider>
     </ApiPublicUrlProvider>
   );
