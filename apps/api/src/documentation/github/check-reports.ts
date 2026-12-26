@@ -1,17 +1,24 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { documentationGitCheckListQuerySchema } from "@frontlit/api-contract";
 import { db } from "../../db/client";
-import { documentationGitChecks as checks } from "../../db/schema";
+import {
+  documentationGitChecks as checks,
+  type documentationSettings,
+} from "../../db/schema";
 import { lockSettings } from "../authoring";
 import { GitHubDocsError } from "./app";
 import { serializeDates } from "../../utils/public";
-type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
-async function projection(
-  tx: Transaction,
+type Policy = Pick<
+  typeof documentationSettings.$inferSelect,
+  "policyEpoch" | "purgeGeneration"
+>;
+/** `settings` must come from `lockSettings` in the transaction that read `row`:
+ * the lock keeps a purge from changing the policy while diagnostics are read. */
+function projection(
+  settings: Policy,
   row: typeof checks.$inferSelect,
   includeDiagnostics = true,
 ) {
-  const settings = await lockSettings(tx, row.teamId);
   const result = row.result;
   const publicationResult = row.publicationResult;
   const redacted = Boolean(
@@ -60,12 +67,12 @@ async function projection(
 }
 export async function getGitCheck(teamId: string, checkId: string) {
   return db.transaction(async (tx) => {
-    await lockSettings(tx, teamId);
+    const settings = await lockSettings(tx, teamId);
     const row = await tx.query.documentationGitChecks.findFirst({
       where: and(eq(checks.teamId, teamId), eq(checks.checkId, checkId)),
     });
     if (!row) throw new GitHubDocsError("GITHUB_CHECK_NOT_FOUND", 404);
-    return projection(tx, row);
+    return projection(settings, row);
   });
 }
 export async function listGitChecks(teamId: string, raw: unknown = {}) {
@@ -73,7 +80,7 @@ export async function listGitChecks(teamId: string, raw: unknown = {}) {
   if (!parsed.success) throw new GitHubDocsError("INVALID_REQUEST", 400);
   const { cursor, limit } = parsed.data;
   return db.transaction(async (tx) => {
-    await lockSettings(tx, teamId);
+    const settings = await lockSettings(tx, teamId);
     if (
       cursor &&
       !(await tx.query.documentationGitChecks.findFirst({
@@ -91,9 +98,7 @@ export async function listGitChecks(teamId: string, raw: unknown = {}) {
       orderBy: [desc(checks.createdAt), desc(checks.checkId)],
       limit: limit + 1,
     });
-    const items = [];
-    for (const row of rows.slice(0, limit))
-      items.push(await projection(tx, row, false));
+    const items = rows.slice(0, limit).map((row) => projection(settings, row, false));
     return { items, nextCursor: rows.length > limit ? items.at(-1)!.checkId : null };
   });
 }
