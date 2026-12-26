@@ -93,6 +93,7 @@ import { getThemeByThemeId } from "../themes/queries";
 import { verifyCaptcha } from "../services/captcha";
 import {
   clientIp,
+  isSitesRead,
   postgresPublicLimit,
   publicTeamIdFromPath,
 } from "../inbox-ai/rate-limit";
@@ -173,7 +174,22 @@ const cookieConsentLimiter = postgresPublicLimit({
 
 const publicReadLimiter = postgresPublicLimit({
   route: "public_read",
-  limits: (req) => [{ key: `read:${clientIp(req)}`, windowMs: MINUTE, max: 300 }],
+  limits: async (req) => {
+    const byIp = { key: `read:${clientIp(req)}`, windowMs: MINUTE, max: 300 };
+    if (!isSitesRead(req)) return [byIp];
+    // Every tenant's visitors reach the API from the address of apps/sites, so
+    // its reads count per team instead.
+    const teamId = publicTeamIdFromPath(req);
+    // One bucket for all tenants. apps/sites remembers a host for a minute, so
+    // this allows 6000 active hosts, and caps a flood of made-up ones at 100
+    // lookups a second.
+    if (teamId === "resolve-host")
+      return [{ key: "read:sites:resolve-host", windowMs: MINUTE, max: 6000 }];
+    // The embed host takes the team ID from the visitor's URL. Only real teams
+    // get a bucket, or made-up IDs would each add a row and a fresh allowance.
+    if (!(await findTeamByPublicId(teamId))) return [byIp];
+    return [{ key: `read:sites:${teamId}`, windowMs: MINUTE, max: 300 }];
+  },
 });
 
 const ticketThreadLimiter = postgresPublicLimit({

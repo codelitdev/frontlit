@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -44,6 +45,35 @@ function shortenTimeouts() {
   const timeout = AbortSignal.timeout.bind(AbortSignal);
   return vi.spyOn(AbortSignal, "timeout").mockImplementation(() => timeout(LIMIT_MS));
 }
+
+describe("caller header", () => {
+  const secret = "test-revalidate-secret";
+  const reads = async () => {
+    const seen: unknown[] = [];
+    respond = (req, res) => {
+      expect(JSON.stringify(req.headers)).not.toContain(secret);
+      seen.push(req.headers["x-frontlit-sites-read"]);
+      json(resolved)(req, res);
+    };
+    await api.resolveHost("a.test");
+    await api.getSettings("team_a");
+    await api.getApiSpec("team_a");
+    return seen;
+  };
+
+  afterEach(() => vi.stubEnv("REVALIDATE_WEBHOOK_SECRET", undefined));
+
+  it("sends a digest of the webhook secret, never the secret", async () => {
+    vi.stubEnv("REVALIDATE_WEBHOOK_SECRET", secret);
+    const digest = createHmac("sha256", secret).update("sites-read").digest("hex");
+    expect(await reads()).toEqual([digest, digest, digest]);
+  });
+
+  it("sends nothing without a secret", async () => {
+    vi.stubEnv("REVALIDATE_WEBHOOK_SECRET", "");
+    expect(await reads()).toEqual([undefined, undefined, undefined]);
+  });
+});
 
 describe("API timeouts", () => {
   it.each([
