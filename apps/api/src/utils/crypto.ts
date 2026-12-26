@@ -1,5 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
+/** scrypt is slow on purpose and blocks the whole process, so the key is kept
+ * until the secret changes. */
+let cached: { secret: string; key: Buffer } | undefined;
+
 /** Symmetric encryption for secrets stored in jsonb config columns (e.g. a
  * GitHub PAT in `integrations.config` — architecture.md §8.1). Never log or
  * return these values verbatim over the API. */
@@ -11,7 +15,10 @@ function deriveKey(): Buffer {
       "INTEGRATIONS_ENCRYPTION_KEY or BETTER_AUTH_SECRET must be set to store integration secrets",
     );
   }
-  return scryptSync(secret, "frontlit-integrations", 32);
+  if (cached?.secret !== secret) {
+    cached = { secret, key: scryptSync(secret, "frontlit-integrations", 32) };
+  }
+  return cached.key;
 }
 
 export function encryptSecret(plaintext: string): string {
