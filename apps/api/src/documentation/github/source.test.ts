@@ -30,6 +30,7 @@ import {
   connectGitHubSource,
   changeGitHubSourceState,
   getGitHubSource,
+  validateGitManifest,
 } from "./source";
 import { submitGitProposal } from "./proposals";
 import { readLocalizedDocumentation } from "../localized";
@@ -113,6 +114,75 @@ function provider() {
   };
 }
 const actualCheck = gitState.checkGitPublicationHead;
+describe("manifest validation", () => {
+  const manifest = (slugs: string[]) =>
+    ({
+      sections: [],
+      docs: slugs.map((slug, i) => ({
+        sourcePath: `docs/${i}.md`,
+        title: `Page ${i}`,
+        slug,
+        content: {
+          type: "doc",
+          content: [{ type: "paragraph", content: [{ type: "text", text: "Body" }] }],
+        },
+        frontmatter: {},
+        navOrder: i,
+        indexable: true,
+        sectionSlug: null,
+        published: true,
+      })),
+    }) as any;
+  const bind = (teamId: string) =>
+    db.insert(bindings).values({
+      teamId,
+      installationId: "7",
+      repositoryId: "9",
+      ownerId: "8",
+      ownerLogin: "org",
+      repositoryName: "docs",
+      repositoryPrivate: false,
+      branch: "main",
+      directory: "docs",
+      apiSpecPath: "openapi.json",
+      apiMount: "api",
+      status: "connected",
+      grantActorAccountId: "actor",
+      grantGithubUserId: "123",
+      repositoryAdminVerified: true,
+      capabilities: { read: true, proposals: false, directCommit: false },
+    });
+
+  it.each([true, false])(
+    "reads the Git binding once for many pages (connected: %s)",
+    async (connected) => {
+      const teamId = (await seedTeam(db)).team.id;
+      if (connected) await bind(teamId);
+      const read = vi.spyOn(db.query.documentationGitBindings, "findFirst");
+      const report = await validateGitManifest(
+        teamId,
+        manifest(["one", "two", "three", "four"]),
+      );
+      const reads = read.mock.calls.length;
+      read.mockRestore();
+      expect(report).toEqual({ publishable: true, diagnostics: [] });
+      expect(reads).toBe(1);
+    },
+  );
+
+  it("still reserves the API reference's routes on every page", async () => {
+    const teamId = (await seedTeam(db)).team.id;
+    const pages = manifest(["api", "guide", "api/users"]);
+    expect((await validateGitManifest(teamId, pages)).publishable).toBe(true);
+    await bind(teamId);
+    const report = await validateGitManifest(teamId, pages);
+    expect(report.publishable).toBe(false);
+    expect(report.diagnostics.map((d) => [d.code, d.file])).toEqual([
+      ["RESERVED_ROUTE", "docs/0.md"],
+      ["RESERVED_ROUTE", "docs/2.md"],
+    ]);
+  });
+});
 describe("reviewed source connection and generation-fenced inbound sync", () => {
   let teamId: string, actor: AuthzContext, app: ReturnType<typeof provider>;
   beforeEach(async () => {
