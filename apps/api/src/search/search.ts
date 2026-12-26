@@ -226,6 +226,8 @@ async function vectorMatches(
   scope: SQL,
   query: string,
   limit: number,
+  /** For the whole embedding call, its retry included. */
+  timeoutMs = 10_000,
 ): Promise<Row[]> {
   const config = usableEmbeddingConfig(await getResolvedEmbeddingConfig(teamId));
   if (!config) return [];
@@ -242,7 +244,7 @@ async function vectorMatches(
   let used = estimate;
   let vector: number[];
   try {
-    const result = await getEmbeddings([query.slice(0, 2000)], config, 10_000);
+    const result = await getEmbeddings([query.slice(0, 2000)], config, timeoutMs);
     vector = result.embeddings[0];
     used = result.usedTokens || estimate;
   } catch (error) {
@@ -328,6 +330,10 @@ export async function searchContent(
  * match in the pool ranks above a chunk only the vector search found. */
 const WORD_WEIGHT = 2;
 
+/** Someone typing gets their word matches without the meaning matches when
+ * the embedding provider takes longer than this. */
+const VISITOR_EMBEDDING_TIMEOUT_MS = 1_500;
+
 /**
  * Search for people typing into a site's search box, support form or chat
  * widget. Word search (./lexical: typo-tolerant, prefix-matched, ranked
@@ -347,7 +353,7 @@ export async function searchForVisitors(
   const pool = Math.max(limit, 30);
   const [{ rows, index }, vector] = await Promise.all([
     lexicalIndexFor(teamId, locale, scoped.scope),
-    vectorMatches(teamId, scoped.scope, query, pool),
+    vectorMatches(teamId, scoped.scope, query, pool, VISITOR_EMBEDDING_TIMEOUT_MS),
   ]);
   const hits = searchLexical(index, query, pool);
   const hitById = new Map<string, LexicalHit>(
