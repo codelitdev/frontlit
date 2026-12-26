@@ -54,7 +54,8 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
   contractRouter: T,
 ) {
   const router = Router();
-  router.use(path, requireAuth, requireTeam);
+  // Documentation is guarded once for all its routers, in documentation/router.ts.
+  if (kind !== "doc") router.use(path, requireAuth, requireTeam);
 
   const s = initServer();
 

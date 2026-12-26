@@ -33,8 +33,6 @@ import { Router } from "express";
 import { documentationPrincipal } from "./admission";
 import { createExpressEndpoints, initServer } from "@ts-rest/express";
 import { contract } from "@frontlit/api-contract";
-import { requireAuth } from "../auth/middleware";
-import { requireTeam } from "../auth/require-team";
 import { authorizeHandlers } from "../auth/authorize";
 import {
   createDocSection,
@@ -46,13 +44,9 @@ import { omitInternal, serializeDates } from "../utils/public";
 
 /** Documentation sections (help-center nav tree) plus semantic search.
  * Mounted before the generic `/content/documentation/:documentId` router so
- * its literal section/search routes cannot be shadowed by the wildcard. */
+ * its literal section/search routes cannot be shadowed by the wildcard.
+ * `./router` signs the caller in. */
 const router = Router();
-router.use("/content/documentation", requireAuth, requireTeam, (_req, res, next) => {
-  res.set("Cache-Control", "private, no-store");
-  res.set("X-Robots-Tag", "noindex");
-  next();
-});
 
 const s = initServer();
 

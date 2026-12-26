@@ -32,8 +32,7 @@ import pagesRoutes from "./pages/routes";
 import themesRoutes from "./themes/routes";
 import mediaRoutes from "./media/routes";
 import blogsRoutes from "./documents/blogs-routes";
-import docSectionsRoutes from "./documentation/routes";
-import docsRoutes from "./documents/docs-routes";
+import documentationRoutes from "./documentation/router";
 import changelogsRoutes from "./documents/changelogs-routes";
 import emailRoutes from "./email/routes";
 import chatbotRoutes from "./chatbot/routes";
@@ -63,14 +62,21 @@ const cases: Array<{
   },
   {
     name: "documentation sections",
-    router: docSectionsRoutes,
+    router: documentationRoutes,
     path: "/content/documentation/sections",
     auth: 1,
     team: 1,
   },
   {
+    name: "documentation GitHub",
+    router: documentationRoutes,
+    path: "/content/documentation/github",
+    auth: 1,
+    team: 1,
+  },
+  {
     name: "documentation",
-    router: docsRoutes,
+    router: documentationRoutes,
     path: "/content/documentation",
     auth: 1,
     team: 1,

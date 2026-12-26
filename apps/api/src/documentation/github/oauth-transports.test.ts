@@ -55,7 +55,7 @@ describe("signed OAuth documentation setup transports", () => {
     app.all("/api/auth/*", toNodeHandler(auth));
     app.use((await import("../../mcp/routes.js")).default as unknown as express.Router);
     app.use(express.json());
-    app.use((await import("./routes.js")).default as unknown as express.Router);
+    app.use((await import("../router.js")).default as unknown as express.Router);
     vi.spyOn(github, "getDocsGitHubAppConfig").mockReturnValue(config);
     vi.spyOn(github.DocsGitHubApp.prototype, "installation").mockResolvedValue({
       id: 7,
