@@ -60,6 +60,9 @@ export async function sendMail(message: MailMessage): Promise<void> {
     const transporter = createTransport({
       host: config.host,
       port: config.port,
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 30_000,
       ...(config.auth ? { auth: config.auth } : {}),
     });
     await transporter.sendMail({

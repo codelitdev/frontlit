@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startHungServer } from "../test/hung-server";
 import { MailDeliveryError, MailNotConfiguredError, sendMail } from "./mail";
 
 const sendMailMock = vi.fn();
-const createTransportMock = vi.fn((_options?: unknown) => ({
+const createTransportMock = vi.fn((_options?: unknown): unknown => ({
   sendMail: sendMailMock,
 }));
 
 vi.mock("nodemailer", () => ({
   createTransport: (options: unknown) => createTransportMock(options),
 }));
+
+const timeouts = {
+  connectionTimeout: 10_000,
+  greetingTimeout: 10_000,
+  socketTimeout: 30_000,
+};
 
 const message = {
   to: "ada@example.com",
@@ -63,6 +70,7 @@ describe("sendMail", () => {
     expect(createTransportMock).toHaveBeenCalledWith({
       host: "mailpit.qa.svc.cluster.local",
       port: 1025,
+      ...timeouts,
     });
     expect(sendMailMock).toHaveBeenCalled();
   });
@@ -80,6 +88,7 @@ describe("sendMail", () => {
     expect(createTransportMock).toHaveBeenCalledWith({
       host: "smtp.example.com",
       port: 2525,
+      ...timeouts,
       auth: { user: "mailer", pass: "secret" },
     });
     expect(sendMailMock).toHaveBeenCalledWith({
@@ -102,5 +111,26 @@ describe("sendMail", () => {
     sendMailMock.mockRejectedValue(new Error("ECONNREFUSED"));
 
     await expect(sendMail(message)).rejects.toBeInstanceOf(MailDeliveryError);
+  });
+
+  it("turns a mail server that never answers into MailDeliveryError", async () => {
+    const hung = await startHungServer();
+    const { createTransport } =
+      await vi.importActual<typeof import("nodemailer")>("nodemailer");
+    createTransportMock.mockImplementationOnce((options) => {
+      const { greetingTimeout } = options as typeof timeouts;
+      return createTransport({
+        ...(options as typeof timeouts),
+        greetingTimeout: greetingTimeout / 20,
+      });
+    });
+    vi.stubEnv("EMAIL_HOST", "127.0.0.1");
+    vi.stubEnv("EMAIL_PORT", String(hung.port));
+    vi.stubEnv("EMAIL_USER", "");
+
+    const startedAt = Date.now();
+    await expect(sendMail(message)).rejects.toBeInstanceOf(MailDeliveryError);
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    await hung.close();
   });
 });

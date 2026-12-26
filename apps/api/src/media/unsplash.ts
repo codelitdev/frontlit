@@ -53,7 +53,9 @@ export async function searchUnsplash(query: string): Promise<UnsplashPhoto[]> {
     per_page: "12",
     client_id: key,
   });
-  const response = await fetch(`https://api.unsplash.com/search/photos?${params}`);
+  const response = await fetch(`https://api.unsplash.com/search/photos?${params}`, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) {
     throw new Error("Failed to search Unsplash");
   }
