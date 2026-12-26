@@ -977,10 +977,17 @@ export async function readDocumentation(
       "RESTORE_PENDING",
       "Documentation is unavailable during backup restoration.",
     );
-  await bootstrapDocumentation(teamId);
-  const settings = await db.query.documentationSettings.findFirst({
-    where: eq(settingsTable.teamId, teamId),
-  });
+  const readSettings = () =>
+    db.query.documentationSettings.findFirst({
+      where: eq(settingsTable.teamId, teamId),
+    });
+  let settings = await readSettings();
+  // Bootstrapping locks and writes the settings row, so only do it when there
+  // is no live publication yet.
+  if (!settings?.activePublicationId) {
+    await bootstrapDocumentation(teamId);
+    settings = await readSettings();
+  }
   const identity = {
     publicationId: settings?.activePublicationId ?? null,
     policyEpoch: settings?.policyEpoch ?? 0,
@@ -1038,9 +1045,7 @@ export async function readDocumentation(
     ...identity,
   }));
   // Recheck policy after loading immutable rows; no content leaves on an epoch race.
-  const final = await db.query.documentationSettings.findFirst({
-    where: eq(settingsTable.teamId, teamId),
-  });
+  const final = await readSettings();
   if ((final?.policyEpoch ?? 0) !== identity.policyEpoch)
     return readDocumentation(teamId, expected, options);
   return {
