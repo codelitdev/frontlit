@@ -549,6 +549,45 @@ describe("durable GitHub webhook admission", () => {
     });
     expect(await db.query.documentationGitJobs.findMany()).toHaveLength(0);
   });
+  it("answers check_run echoes without a receipt while storing and deduplicating rerequests", async () => {
+    await bind();
+    const post = await http();
+    const body = (action: string) =>
+      JSON.stringify({
+        installation: { id: 7 },
+        repository: { id: 9 },
+        action,
+        check_run: {
+          id: 22,
+          name: "FrontLit / docs validation",
+          app: { id: 42 },
+          head_sha: "a".repeat(40),
+          external_id: "frontlit:validation:gcheck_unknown",
+        },
+      });
+    const event = "check_run";
+    const transaction = vi.spyOn(db, "transaction");
+    for (const action of ["created", "completed"])
+      expect((await post(body(action), { event })).status).toBe(204);
+    expect(
+      (await post(body("created"), { event, signature: "sha256=" + "0".repeat(64) }))
+        .status,
+    ).toBe(401);
+    expect((await post("{", { event })).status).toBe(400);
+    expect((await post('{"action":"created"}', { event })).status).toBe(400);
+    expect(
+      (await post(body("created"), { event, delivery: "-".repeat(36) })).status,
+    ).toBe(400);
+    expect(transaction).not.toHaveBeenCalled();
+    expect(await db.query.documentationGitDeliveries.findMany()).toHaveLength(0);
+
+    const delivery = randomUUID();
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect((await post(body("rerequested"), { event, delivery })).status).toBe(204);
+    expect(await db.query.documentationGitDeliveries.findMany()).toMatchObject([
+      { deliveryId: delivery, event, action: "rerequested", outcome: "ignored" },
+    ]);
+  });
   it("scopes rerequests to the App, repository and exact recorded check without retaining output prose", async () => {
     const { teamId } = await bind();
     const [prior] = await db
