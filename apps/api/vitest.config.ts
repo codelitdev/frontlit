@@ -11,8 +11,12 @@ export default defineConfig({
     // tests within a file sequential (they share that instance).
     fileParallelism: true,
     // Each worker holds the app and a WASM Postgres. One per core ran a 16 GB
-    // machine out of memory; `--maxWorkers` still overrides this.
-    maxWorkers: Math.min(4, Math.max(1, availableParallelism() - 1)),
+    // machine out of memory; `--maxWorkers` still overrides this. A CI runner
+    // has nothing else to do, so it doesn't keep a core free.
+    maxWorkers: Math.min(
+      4,
+      Math.max(1, availableParallelism() - (process.env.CI ? 0 : 1)),
+    ),
     testTimeout: 20000,
     hookTimeout: 20000,
   },
