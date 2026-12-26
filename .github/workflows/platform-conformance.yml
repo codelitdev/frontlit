@@ -5,8 +5,15 @@ on:
     push:
         branches: [main]
 
+# A newer push to a pull request replaces its running check; every commit on
+# main still gets its own.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+    cancel-in-progress: true
+
 jobs:
-    verify:
+    # The API has the slowest type-check and needs the fewest packages built.
+    api:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -16,6 +23,22 @@ jobs:
             - run: bun install --frozen-lockfile
             - run: bun run check:drift
             - name: Build packages
-              run: bun run build:packages
-            - run: bun run typecheck
+              # The page-builder entries the API imports, as in its Dockerfile.
+              run: |
+                  bun run --filter @frontlit/api-contract --filter @frontlit/text-editor build
+                  bun run --filter @frontlit/page-builder build:schema
+            - run: bun run --filter @frontlit/api check-types
             - run: bun --filter @frontlit/api test src/conformance.test.ts
+
+    # Type-checks every other workspace.
+    verify:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.1
+            - run: bun install --frozen-lockfile
+            - name: Build packages
+              run: bun run build:packages
+            - run: bun run --filter '!@frontlit/api' check-types
