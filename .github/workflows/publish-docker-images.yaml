@@ -64,8 +64,9 @@ jobs:
                   platforms: linux/amd64,linux/arm64
                   tags: ${{ steps.meta.outputs.tags }}
                   labels: ${{ steps.meta.outputs.labels }}
-                  cache-from: type=gha,scope=${{ matrix.image }}
-                  cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+                  # No layer cache: every release changes the source copied before
+                  # `bun install`, so almost nothing hits, and exporting the
+                  # cache took longer than the build it was meant to save.
 
             - name: Image digest
               run: echo ${{ steps.docker_build.outputs.digest }}
