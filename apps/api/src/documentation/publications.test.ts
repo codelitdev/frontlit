@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 vi.mock("../media/service", () => ({
   deleteMedia: vi.fn(),
@@ -11,6 +11,9 @@ import {
   documentationRevisions as revisions,
   documents,
   docSections,
+  documentationGitBindings,
+  documentationImprovements,
+  documentationMemberships,
 } from "../db/schema";
 import { saveDocumentation, getDocsSettings } from "./authoring";
 import {
@@ -25,7 +28,7 @@ import {
   preflightPurge,
   commitPurge,
 } from "./publications";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, NoopLogger } from "drizzle-orm";
 import { media } from "../db/schema";
 import { deleteMediaRecord } from "../media/queries";
 import { documentationEvidenceAllowed } from "./publications";
@@ -489,5 +492,250 @@ describe("D3 immutable publication and policy (DM-PUBLISH/NAV/DELIVERY/RETENTION
       idempotencyKey: "other",
     });
     expect((await claimPublication())?.publicationId).toBe(b.publicationId);
+  });
+
+  describe("work per page", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+    const image = "Text\n\n![Alt](https://example.com/image.png)";
+    /** Publishes `count` pages, then edits the first one and queues it. */
+    async function queueEdit(count: number, markdown = "Body") {
+      const pages: any[] = [];
+      for (let i = 0; i < count; i++)
+        pages.push(await doc(`Page ${i}`, `page-${i}`, markdown));
+      const first = await queue(pages.map(select));
+      expect(await processPublication(teamId, first.publicationId)).toMatchObject({
+        status: "active",
+      });
+      const edit = (await saveDocumentation(teamId, pages[0].documentId, {
+        expectedDraftVersion: pages[0].draftVersion,
+        markdown: `Edited\n\n${markdown}`,
+      }))!;
+      return { pages, first, edit };
+    }
+    /** Runs `step` before each page's image check while a publication prepares. */
+    function onPage(step: (page: number) => Promise<unknown> | void) {
+      let page = 0;
+      vi.spyOn(db.query.media, "findMany").mockImplementation((async () => {
+        await step(++page);
+        return [];
+      }) as any);
+    }
+    const stored = (publicationId: string) =>
+      db.query.documentationPublications.findFirst({
+        where: eq(publications.publicationId, publicationId),
+      });
+
+    it("runs the same statements however many pages an edit keeps", async () => {
+      async function statements(count: number) {
+        teamId = (await seedTeam(db)).team.id;
+        const { edit } = await queueEdit(count);
+        const log = vi.spyOn(NoopLogger.prototype, "logQuery");
+        const phase = async <T>(run: () => Promise<T>) => {
+          log.mockClear();
+          const result = await run();
+          const all = log.mock.calls.map((call: any[]) => call[0] as string);
+          // Activation still writes each page's own row.
+          const own = all.filter((q) => q.startsWith('update "documents" set "slug"'));
+          return { result, own: own.length, shared: all.length - own.length };
+        };
+        const queued = await phase(() => queue([select(edit)]));
+        const claimed = (await claimPublication(teamId, queued.result.publicationId))!;
+        const prepared = await phase(() => preparePublication(claimed));
+        const activated = await phase(() =>
+          activatePublication(teamId, claimed.publicationId, claimed.leaseToken!),
+        );
+        expect(activated.result).toMatchObject({ status: "active" });
+        expect(activated.own).toBe(count);
+        log.mockRestore();
+        return [queued.shared, prepared.shared, activated.shared];
+      }
+      const few = await statements(2);
+      expect(few.every((n) => n > 0)).toBe(true);
+      expect(await statements(9)).toEqual(few);
+    });
+
+    it("carries kept pages over with their revisions and drops removed ones", async () => {
+      const { pages, first, edit } = await queueEdit(4);
+      const members = async (publicationId: string) =>
+        new Map(
+          (
+            await db.query.documentationMemberships.findMany({
+              where: eq(documentationMemberships.publicationId, publicationId),
+            })
+          ).map((m) => [m.documentId, m]),
+        );
+      const before = await members(first.publicationId);
+      const job = await queue([select(edit)], [pages[1].documentId]);
+      const after = await members(job.publicationId);
+      expect([...after.keys()].sort()).toEqual(
+        [pages[0], pages[2], pages[3]].map((p) => p.documentId).sort(),
+      );
+      for (const kept of [pages[2], pages[3]])
+        expect(after.get(kept.documentId)).toEqual({
+          ...before.get(kept.documentId),
+          publicationId: job.publicationId,
+        });
+      expect(after.get(edit.documentId)!.route).toBe("page-0");
+      expect(after.get(edit.documentId)!.revisionId).not.toBe(
+        before.get(edit.documentId)!.revisionId,
+      );
+    });
+
+    it("renews the lease on the first page, after 30 seconds, and when prepared", async () => {
+      const { edit } = await queueEdit(5, image);
+      const job = await queue([select(edit)]);
+      const claimed = (await claimPublication(teamId, job.publicationId))!;
+      const start = Date.now();
+      vi.useFakeTimers({ toFake: ["Date"], now: start });
+      // Pages start at 0, 16, 32, 48 and 64 seconds.
+      const leases: number[] = [];
+      onPage(async (page) => {
+        const lease = (await stored(job.publicationId))!.leaseExpiresAt!;
+        leases.push((lease.getTime() - start) / 1000);
+        vi.setSystemTime(start + page * 16_000);
+      });
+      const prepared = await preparePublication(claimed);
+      expect(leases).toEqual([120, 120, 152, 152, 184]);
+      expect(prepared).toMatchObject({
+        status: "prepared",
+        leaseToken: claimed.leaseToken,
+        leaseExpiresAt: new Date(start + 200_000),
+      });
+    });
+
+    it("never activates when a purge lands while pages are prepared", async () => {
+      const { pages, edit } = await queueEdit(3, image);
+      const job = await queue([select(edit)]);
+      onPage(async (page) => {
+        if (page !== 2) return;
+        const plan = await preflightPurge(teamId, [pages[2].documentId], ownerId);
+        await commitPurge(
+          teamId,
+          {
+            planId: plan.purgeId,
+            planHash: plan.planHash,
+            acknowledgment: "irreversible-deletion",
+            idempotencyKey: "purge",
+          },
+          {
+            accountId: ownerId,
+            isOwner: true,
+            authKind: "session",
+            sessionAuthenticatedAt: new Date(),
+          },
+        );
+      });
+      expect(await processPublication(teamId, job.publicationId)).toBeUndefined();
+      expect(await stored(job.publicationId)).toMatchObject({
+        status: "superseded",
+        activatedAt: null,
+        leaseToken: null,
+      });
+      expect((await getDocsSettings(teamId)).activePublicationId).not.toBe(
+        job.publicationId,
+      );
+    });
+
+    it.each([
+      ["another worker takes the lease", { leaseToken: "other-worker" }],
+      ["the lease expires", { leaseExpiresAt: new Date(0) }],
+    ])("never activates when %s while pages are prepared", async (_, change) => {
+      const { first, edit } = await queueEdit(3, image);
+      const job = await queue([select(edit)]);
+      onPage(async (page) => {
+        if (page === 2)
+          await db
+            .update(publications)
+            .set(change)
+            .where(eq(publications.publicationId, job.publicationId));
+      });
+      expect(await processPublication(teamId, job.publicationId)).toBeUndefined();
+      expect(await stored(job.publicationId)).toMatchObject({
+        status: "preparing",
+        activatedAt: null,
+        ...change,
+      });
+      expect((await getDocsSettings(teamId)).activePublicationId).toBe(
+        first.publicationId,
+      );
+    });
+
+    it.each(["connected", "disconnected"] as const)(
+      "blocks a page on the API reference path of a %s repository",
+      async (status) => {
+        await db.insert(documentationGitBindings).values({
+          teamId,
+          installationId: "7",
+          repositoryId: crypto.randomUUID(),
+          ownerId: "8",
+          ownerLogin: "org",
+          repositoryName: "docs",
+          repositoryPrivate: true,
+          branch: "main",
+          directory: "docs",
+          status,
+          grantActorAccountId: ownerId,
+          grantGithubUserId: "123",
+          repositoryAdminVerified: true,
+          capabilities: { read: true, proposals: false, directCommit: false },
+          apiSpecPath: "openapi.json",
+          apiMount: "api",
+        });
+        const page = await doc("Intro", "api/intro");
+        expect(page.diagnostics.map((x: any) => x.code)).toContain("RESERVED_ROUTE");
+        expect(await publish(page)).toMatchObject({
+          status: "failed",
+          diagnostics: [
+            expect.objectContaining({
+              code: "RESERVED_ROUTE",
+              documentId: page.documentId,
+            }),
+          ],
+        });
+      },
+    );
+
+    it("publishes only the improvements whose draft went live unchanged", async () => {
+      const page = await doc();
+      const other = await doc("Second", "second");
+      const improvement = async (values: any) =>
+        (
+          await db
+            .insert(documentationImprovements)
+            .values({
+              teamId,
+              groupKey: crypto.randomUUID(),
+              reason: "negative_feedback",
+              state: "draft_created",
+              draftDocumentId: page.documentId,
+              draftHash: page.draftHash,
+              ...values,
+            })
+            .returning()
+        )[0].itemId;
+      const matching = await improvement({});
+      const untouched = [
+        await improvement({ draftHash: "different" }),
+        await improvement({ state: "dismissed" }),
+        await improvement({ draftDocumentId: other.documentId }),
+        await improvement({ teamId: (await seedTeam(db)).team.id }),
+      ];
+      const active = await publish(page);
+      const read = (itemId: string) =>
+        db.query.documentationImprovements.findFirst({
+          where: eq(documentationImprovements.itemId, itemId),
+        });
+      expect(await read(matching)).toMatchObject({
+        state: "published",
+        version: 2,
+        publicationId: active.publicationId,
+        revisionId: expect.any(String),
+      });
+      for (const itemId of untouched)
+        expect(await read(itemId)).toMatchObject({ version: 1, publicationId: null });
+    });
   });
 });

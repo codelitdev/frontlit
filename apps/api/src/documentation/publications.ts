@@ -34,6 +34,7 @@ import {
   documentationGitProposals as gitProposals,
   documentationGitChecks as gitChecks,
   documentationGitProposalDocuments as gitProposalDocs,
+  documentationImprovements as improvements,
 } from "../db/schema";
 import { lockSettings, DraftConflict, draftReport } from "./authoring";
 import { retainPurgeDeletionRecord } from "./deletion-ledger";
@@ -62,6 +63,7 @@ export function publicationError(code: string, message: string): never {
 export const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const LEASE_MS = 120_000;
+const LEASE_RENEWAL_MS = 30_000;
 
 type Executor = any;
 export type PublicationInput = {
@@ -400,16 +402,26 @@ export async function queuePublication(
         !selectedIds.includes(m.documentId) && !input.removals.includes(m.documentId),
     );
     const captured: { documentId: string; revisionId: string; snapshot: any }[] = [];
-    for (const m of kept) {
-      const revision = await tx.query.documentationRevisions.findFirst({
-        where: eq(revisions.revisionId, m.revisionId),
-      });
+    const keptRevisions = kept.length
+      ? await tx
+          .select({ revisionId: revisions.revisionId, snapshot: revisions.snapshot })
+          .from(revisions)
+          .where(
+            inArray(
+              revisions.revisionId,
+              kept.map((m: any) => m.revisionId),
+            ),
+          )
+      : [];
+    const snapshots = new Map<string, { snapshot: any }>(
+      keptRevisions.map((r: any) => [r.revisionId, r]),
+    );
+    for (const m of kept)
       captured.push({
         documentId: m.documentId,
         revisionId: m.revisionId,
-        snapshot: revision!.snapshot,
+        snapshot: snapshots.get(m.revisionId)!.snapshot,
       });
-    }
     for (const selected of input.selected) {
       const row = rows.find((r: any) => r.documentId === selected.documentId)!;
       const revision = await captureRevision(tx, row);
@@ -604,22 +616,32 @@ export async function preparePublication(job: typeof publications.$inferSelect) 
   )
     publicationError("CANDIDATE_LIMIT", "Publication text exceeds 10 MiB.");
   const diagnostics: any[] = [];
+  const apiBinding =
+    (await db.query.documentationGitBindings.findFirst({
+      where: eq(gitBindings.teamId, job.teamId),
+      columns: { apiSpecPath: true, apiMount: true },
+    })) ?? null;
+  let renewedAt = -Infinity;
   for (const row of rows) {
-    await db
-      .update(publications)
-      .set({ leaseExpiresAt: new Date(Date.now() + LEASE_MS) })
-      .where(
-        and(
-          eq(publications.publicationId, job.publicationId),
-          eq(publications.leaseToken, job.leaseToken!),
-          sql`${publications.leaseExpiresAt} > now()`,
-        ),
-      );
+    if (Date.now() - renewedAt >= LEASE_RENEWAL_MS) {
+      renewedAt = Date.now();
+      await db
+        .update(publications)
+        .set({ leaseExpiresAt: new Date(renewedAt + LEASE_MS) })
+        .where(
+          and(
+            eq(publications.publicationId, job.publicationId),
+            eq(publications.leaseToken, job.leaseToken!),
+            sql`${publications.leaseExpiresAt} > now()`,
+          ),
+        );
+    }
     const report = await draftReport(job.teamId, row.revision.snapshot, {
       documentId: row.member.documentId,
       candidates,
       publicationId: job.basePublicationId,
       sections: job.navigation,
+      apiBinding,
     });
     diagnostics.push(...report.diagnostics);
   }
@@ -648,7 +670,8 @@ export async function preparePublication(job: typeof publications.$inferSelect) 
             leaseToken: null,
             leaseExpiresAt: null,
           }
-        : {}),
+        : // The Git head check before activation can take several slow requests.
+          { leaseExpiresAt: new Date(Date.now() + LEASE_MS) }),
     })
     .where(
       and(
@@ -771,7 +794,17 @@ export async function activatePublication(
           ),
         );
     }
+    // Improvement drafts are created under the settings lock, so none can appear
+    // between this read and the updates.
+    const drafted = await tx
+      .selectDistinct({ documentId: improvements.draftDocumentId })
+      .from(improvements)
+      .where(
+        and(eq(improvements.teamId, teamId), eq(improvements.state, "draft_created")),
+      );
+    const draftedIds = new Set(drafted.map((d: any) => d.documentId));
     for (const row of rows) {
+      if (!draftedIds.has(row.member.documentId)) continue;
       await tx.execute(
         sql`update documentation_improvements set state='published', revision_id=${row.revision.revisionId}, publication_id=${publicationId}, version=version+1, updated_at=now() where team_id=${teamId} and state='draft_created' and draft_document_id=${row.member.documentId} and draft_hash=${await hashDocsContent({ content: row.revision.snapshot.draftContent, metadata: { title: row.revision.snapshot.draftTitle, slug: row.revision.snapshot.draftSlug, description: row.revision.snapshot.draftExcerpt, ...withoutSourcePath(row.revision.snapshot.draftMeta) }, embeddingConfigurationVersion: "authoring-v1" })}`,
       );
