@@ -16,11 +16,6 @@ jobs:
             - run: bun install --frozen-lockfile
             - run: bun run check:drift
             - name: Build packages
-              run: |
-                  bun run --filter @frontlit/api-contract build
-                  bun run --filter @frontlit/text-editor build
-                  bun run --filter @frontlit/media-uploader build
-                  bun run --filter @frontlit/page-builder build
-                  bun run --filter @frontlit/site-seo build
+              run: bun run build:packages
             - run: bun run typecheck
             - run: bun --filter @frontlit/api test src/conformance.test.ts

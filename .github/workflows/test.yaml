@@ -20,12 +20,7 @@ jobs:
                   bun-version: 1.4.1
             - run: bun install --frozen-lockfile
             - name: Build packages
-              run: |
-                  bun run --filter @frontlit/api-contract build
-                  bun run --filter @frontlit/text-editor build
-                  bun run --filter @frontlit/media-uploader build
-                  bun run --filter @frontlit/page-builder build
-                  bun run --filter @frontlit/site-seo build
+              run: bun run build:packages
             - name: Embed loader size budget
               run: bun run --filter @frontlit/sites check:embed-size
             - name: Running tests

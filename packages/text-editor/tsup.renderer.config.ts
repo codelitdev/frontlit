@@ -20,7 +20,7 @@ const shared = {
   outDir: "dist/renderer",
   format: ["esm" as const],
   sourcemap: true,
-  // The main build owns cleaning `dist/`.
+  // The build script empties `dist/`.
   clean: false,
   splitting: false,
   // esbuild already tree-shakes; tsup's rollup pass would drop the banner.
