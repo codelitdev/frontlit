@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite/vector";
@@ -24,6 +25,14 @@ import * as schema from "../db/schema";
 export type TestDb = Awaited<ReturnType<typeof makeTestDb>>;
 
 export async function makeTestDb(loadDataDir?: Blob) {
+  if (loadDataDir) return createMigratedDb(loadDataDir);
+  // Migrated once per run by global-setup.ts; every call gets its own copy.
+  const snapshot = await readFile(process.env.TEST_DB_SNAPSHOT!);
+  return createMigratedDb(new Blob([snapshot]));
+}
+
+/** Boots Postgres and applies any migration `loadDataDir` doesn't have yet. */
+export async function createMigratedDb(loadDataDir?: Blob) {
   // The `vector` extension (pgvector) ships with PGlite and needs to be
   // loaded explicitly — the real dev/prod Postgres has it via the
   // `pgvector/pgvector:pg16` image instead (architecture.md §6.1).

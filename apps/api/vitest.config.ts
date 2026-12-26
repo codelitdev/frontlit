@@ -4,9 +4,10 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node",
+    globalSetup: ["src/test/global-setup.ts"],
     setupFiles: ["src/test/setup.ts"],
-    // Each file boots its own in-memory PGlite instance (see src/test/db.ts);
-    // WASM postgres startup is the dominant cost, so keep files parallel but
+    // Each file boots its own in-memory PGlite instance from the snapshot
+    // global-setup.ts migrates (see src/test/db.ts); keep files parallel but
     // tests within a file sequential (they share that instance).
     fileParallelism: true,
     testTimeout: 20000,
