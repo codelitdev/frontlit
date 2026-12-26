@@ -125,14 +125,6 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
       },
       update: async ({ params, body, req }: any) => {
         try {
-          if (kind === "doc") {
-            const current = await getDocumentByDocumentId(
-              kind,
-              params.documentId,
-              req.teamId,
-            );
-            if (!current) return { status: 404, body: { error: "Not found" } };
-          }
           const doc = await updateDocument(kind, req.teamId, params.documentId, body);
           if (!doc) return { status: 404, body: { error: "Not found" } };
           return {
@@ -158,14 +150,6 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
       },
       publish: async ({ params, body, req }: any) => {
         try {
-          if (kind === "doc") {
-            const current = await getDocumentByDocumentId(
-              kind,
-              params.documentId,
-              req.teamId,
-            );
-            if (!current) return { status: 404, body: { error: "Not found" } };
-          }
           const doc = await publishDocument(
             kind,
             req.teamId,
@@ -194,14 +178,6 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
       },
       discardDraft: async ({ params, body, req }: any) => {
         try {
-          if (kind === "doc") {
-            const current = await getDocumentByDocumentId(
-              kind,
-              params.documentId,
-              req.teamId,
-            );
-            if (!current) return { status: 404, body: { error: "Not found" } };
-          }
           const doc = await discardDocumentDraft(
             kind,
             req.teamId,
@@ -224,14 +200,6 @@ export function createDocumentsRouter<T extends Record<string, unknown>>(
       },
       remove: async ({ params, query, req }: any) => {
         try {
-          if (kind === "doc") {
-            const current = await getDocumentByDocumentId(
-              kind,
-              params.documentId,
-              req.teamId,
-            );
-            if (!current) return { status: 404, body: { error: "Not found" } };
-          }
           const result = await deleteDocument(
             kind,
             req.teamId,
