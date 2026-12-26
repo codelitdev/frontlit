@@ -1,7 +1,7 @@
 import { servedFeaturedImage } from "../documents/featured-image";
 import { docSourcePath, rewriteFileLinks } from "./file-links";
 import { getTeamSettings } from "../settings/queries";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "../db/client";
 import {
   documents,
@@ -203,28 +203,75 @@ export async function listDocumentRevisions(
   documentId: string,
   canManage = false,
 ) {
-  const revisions = await db.query.documentationRevisions.findMany({
-    where: and(
-      eq(documentationRevisions.teamId, teamId),
-      eq(documentationRevisions.documentId, documentId),
-    ),
-    orderBy: desc(documentationRevisions.createdAt),
-    limit: 100,
-  });
-  const items = [];
-  for (const row of revisions) {
-    const revision = await getRetainedRevision(
-      teamId,
+  // One publication per revision, picked before joining revisions: a page kept
+  // through many publications would otherwise have its snapshot read once for each.
+  const retained = db
+    .selectDistinctOn([documentationMemberships.revisionId], {
+      revisionId: documentationMemberships.revisionId,
+      publicationId: documentationPublications.publicationId,
+    })
+    .from(documentationPublications)
+    .innerJoin(
+      documentationMemberships,
+      eq(
+        documentationMemberships.publicationId,
+        documentationPublications.publicationId,
+      ),
+    )
+    .where(
+      and(
+        eq(documentationPublications.teamId, teamId),
+        inArray(documentationPublications.status, ["active", "archived"]),
+        eq(documentationMemberships.documentId, documentId),
+      ),
+    )
+    .orderBy(
+      documentationMemberships.revisionId,
+      desc(sql`${documentationPublications.status} = 'active'`),
+      desc(documentationPublications.createdAt),
+      desc(documentationPublications.publicationId),
+    )
+    .as("retained");
+  const { snapshot } = documentationRevisions;
+  const rows = await db
+    .select({
+      revisionId: documentationRevisions.revisionId,
+      publicationId: retained.publicationId,
+      hash: documentationRevisions.hash,
+      title: sql<string | null>`${snapshot}->>'draftTitle'`,
+      slug: sql<string | null>`${snapshot}->>'draftSlug'`,
+      excerpt: sql<string | null>`${snapshot}->>'draftExcerpt'`,
+      featuredImage: sql<any>`${snapshot}->'draftFeaturedImage'`,
+      meta: sql<any>`${snapshot}->'draftMeta'`,
+      createdAt: documentationRevisions.createdAt,
+    })
+    .from(retained)
+    .innerJoin(
+      documentationRevisions,
+      eq(documentationRevisions.revisionId, retained.revisionId),
+    )
+    .where(
+      and(
+        eq(documentationRevisions.teamId, teamId),
+        eq(documentationRevisions.documentId, documentId),
+      ),
+    )
+    .orderBy(desc(documentationRevisions.createdAt), documentationRevisions.revisionId)
+    .limit(100);
+  return {
+    items: rows.map((row) => ({
+      revisionId: row.revisionId,
       documentId,
-      row.revisionId,
-      canManage,
-    );
-    if (revision) {
-      const { content, markdown, ...receipt } = revision;
-      items.push(receipt);
-    }
-  }
-  return { items };
+      publicationId: row.publicationId,
+      revisionHash: row.hash,
+      title: row.title ?? "",
+      slug: row.slug ?? "",
+      excerpt: row.excerpt,
+      featuredImage: servedFeaturedImage(row.featuredImage),
+      meta: row.meta,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
 }
 
 export async function unpublishDocumentation(
