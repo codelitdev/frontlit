@@ -32,9 +32,15 @@ vi.mock("../ai/embeddings", async () => {
 
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db as testDb } from "../db/client";
-import { searchChunks } from "../db/schema";
+import {
+  documentationApiOperations,
+  documentationApiSpecs,
+  documentationSettings,
+  searchChunks,
+} from "../db/schema";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
 import { getResolvedEmbeddingConfig } from "../ai/queries";
+import { getEmbeddings } from "../ai/embeddings";
 import { embedSearchChunks, syncSearchChunks } from "./indexer";
 import { searchContent } from "./search";
 
@@ -91,5 +97,131 @@ describe("hybrid search", () => {
       .from(searchChunks)
       .where(and(eq(searchChunks.teamId, teamId), isNotNull(searchChunks.embedding)));
     expect(rows).toEqual([]);
+  });
+});
+
+describe("reusing embeddings", () => {
+  const chunk = (content: string) => ({ heading: null, anchor: null, content });
+  const operation = {
+    title: "List contacts",
+    group: "Contacts",
+    chunks: [chunk("Returns every contact."), chunk("Filter by tag.")],
+  };
+
+  /** Replaces the team's API reference like a Git sync does: with a new specId. */
+  async function activate(teamId: string, change: Partial<typeof operation> = {}) {
+    await db
+      .delete(documentationApiSpecs)
+      .where(eq(documentationApiSpecs.teamId, teamId));
+    const [spec] = await db
+      .insert(documentationApiSpecs)
+      .values({
+        teamId,
+        status: "active",
+        commitSha: "0".repeat(40),
+        sourcePath: "openapi.json",
+        mount: "api",
+      })
+      .returning();
+    const specId = spec!.specId;
+    await db.insert(documentationApiOperations).values({
+      specId,
+      teamId,
+      route: "api/list-contacts",
+      order: 0,
+      method: "get",
+      path: "/contacts",
+      slice: "{}",
+      ...operation,
+      ...change,
+    });
+    await db
+      .insert(documentationSettings)
+      .values({ teamId, activeApiSpecId: specId })
+      .onConflictDoUpdate({
+        target: documentationSettings.teamId,
+        set: { activeApiSpecId: specId },
+      });
+    return specId;
+  }
+
+  /** Indexes and returns the texts sent to the embedding model. */
+  async function index(teamId: string) {
+    vi.mocked(getEmbeddings).mockClear();
+    await syncSearchChunks(teamId);
+    await embedSearchChunks(teamId);
+    return vi.mocked(getEmbeddings).mock.calls.flatMap(([texts]) => texts);
+  }
+
+  const stored = (teamId: string) =>
+    db
+      .select()
+      .from(searchChunks)
+      .where(eq(searchChunks.teamId, teamId))
+      .orderBy(searchChunks.position);
+
+  let teamId: string;
+  beforeEach(async () => {
+    teamId = (await seedTeam(db)).team.id;
+    await activate(teamId);
+    expect(await index(teamId)).toHaveLength(2);
+  });
+
+  it("embeds nothing when only the spec id changed", async () => {
+    const before = await stored(teamId);
+    const specId = await activate(teamId);
+    expect(await index(teamId)).toEqual([]);
+    const after = await stored(teamId);
+    expect(after.map((row) => row.revisionId)).toEqual([specId, specId]);
+    expect(after.map((row) => row.embedding)).toEqual(
+      before.map((row) => row.embedding),
+    );
+    expect(after.every((row) => row.embedding && row.embeddingModel)).toBe(true);
+  });
+
+  it("embeds only the chunk that changed", async () => {
+    await activate(teamId, {
+      chunks: [chunk("Filter by segment."), operation.chunks[0]!],
+    });
+    const sent = await index(teamId);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Filter by segment.");
+  });
+
+  it("embeds every chunk again when the context changed", async () => {
+    await activate(teamId, { group: "People" });
+    expect(await index(teamId)).toHaveLength(2);
+  });
+
+  it("embeds every chunk of a renamed doc again", async () => {
+    const documentId = await publishDoc(teamId, "Refunds", "Approved in 30 days.");
+    expect(await index(teamId)).toHaveLength(1);
+    await updateDocument("doc", teamId, documentId, {
+      expectedDraftVersion: 2,
+      title: "Returns",
+    });
+    await publishDocument("doc", teamId, documentId, 3);
+    const sent = await index(teamId);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Returns");
+  });
+
+  it("embeds every chunk again when the model changed", async () => {
+    await activate(teamId);
+    vi.mocked(getResolvedEmbeddingConfig).mockResolvedValueOnce({
+      provider: "azure",
+      apiKey: "key",
+      deployment: "other-model",
+      endpoint: "https://example.com",
+    } as any);
+    expect(await index(teamId)).toHaveLength(2);
+    for (const row of await stored(teamId))
+      expect(row.embeddingModel).toBe("azure:https://example.com:other-model");
+  });
+
+  it("never reuses another team's vectors", async () => {
+    const other = (await seedTeam(db)).team.id;
+    await activate(other);
+    expect(await index(other)).toHaveLength(2);
   });
 });
