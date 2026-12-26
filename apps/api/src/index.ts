@@ -7,6 +7,7 @@ import { checkDatabaseConnection } from "./db/client";
 import { createSuperAdminIfMissing } from "./bootstrap";
 import { createApp } from "./app";
 import { startOutboxWorker } from "./email/worker";
+import { buildMcpServer } from "./mcp/server";
 import { describeChatProvider } from "./ai/provider";
 import { startAuthorizationMaintenance } from "./team/maintenance";
 import { attachInboxLive, startLiveBackplane } from "./tickets/live-server";
@@ -26,6 +27,9 @@ checkConfig()
   .then(checkDatabaseConnection)
   .then(createSuperAdminIfMissing)
   .then(() => {
+    // The first build compiles every tool schema and blocks the process for
+    // seconds, so do it before any request is waiting. Later builds reuse them.
+    buildMcpServer();
     const server = app.listen(port, () => {
       logger.info(`FrontLit API running at ${port}`);
       logger.info(describeChatProvider());
