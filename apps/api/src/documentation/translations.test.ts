@@ -21,7 +21,7 @@ import { attachTranslationState } from "./translations";
 import { readLocalizedDocumentation } from "./localized";
 import { retryDocumentationPublication } from "./experience";
 import { documentationMemberships } from "../db/schema";
-import { listDocuments } from "../documents/queries";
+import { countDocuments, listDocuments } from "../documents/queries";
 
 const db = appDb as unknown as TestDb;
 
@@ -116,6 +116,23 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     expect(
       (await listDocuments("doc", { teamId, locale: "fr" })).map((d) => d.documentId),
     ).toEqual([fr.documentId]);
+  });
+
+  it("finds one page in any language, so callers can ask whether docs exist", async () => {
+    const any = { teamId, locale: "all", itemsPerPage: 1 };
+    expect(await listDocuments("doc", any)).toEqual([]);
+
+    await enable(["fr"]);
+    const en = await source();
+    const fr = await translate(en.documentId);
+    expect(await listDocuments("doc", any)).toHaveLength(1);
+    expect(await countDocuments("doc", any)).toBe(2);
+
+    await db.delete(documents).where(eq(documents.documentId, en.documentId));
+    expect(await listDocuments("doc", { teamId, itemsPerPage: 1 })).toEqual([]);
+    expect((await listDocuments("doc", any)).map((d) => d.documentId)).toEqual([
+      fr.documentId,
+    ]);
   });
 
   it("publishes a translation at its source's route per locale, with its own slug when set", async () => {

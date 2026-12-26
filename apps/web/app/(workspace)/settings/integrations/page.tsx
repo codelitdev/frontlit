@@ -12,7 +12,7 @@ import { Card } from "@/components/ui/codelit/card";
 import { DocumentationSource } from "@/components/content/documentation-source";
 import {
   getDocumentationGitSource,
-  listAllDocumentationPages,
+  listDocumentationPages,
   listDocumentationSections,
 } from "@/lib/api";
 
@@ -58,11 +58,12 @@ function GitHubIntegration({
 
   const refresh = useCallback(async () => {
     const [pages, sections, git] = await Promise.all([
-      listAllDocumentationPages(),
+      // Only whether any page exists matters, in any language.
+      listDocumentationPages({ itemsPerPage: 1, locale: "all" }),
       listDocumentationSections(),
       getDocumentationGitSource(),
     ]);
-    setHasCmsContent(Boolean(pages.length || sections.items.length));
+    setHasCmsContent(Boolean(pages.items.length || sections.items.length));
     // Docs, pages or both can be connected; docs may still live in FrontLit.
     setConnected(Boolean(git.binding) && git.status !== "disconnected");
   }, []);
