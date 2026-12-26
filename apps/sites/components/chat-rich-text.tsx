@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import { TextRenderer } from "@frontlit/text-editor/renderer";
 import type { TextEditorContent } from "@frontlit/text-editor";
+import { renderRichText } from "@/lib/rich-text";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";
 
 /** A reply from the team or the AI, as rich text in a chat bubble: the
@@ -27,7 +27,7 @@ export function ChatRichText({ doc }: { doc: unknown }) {
   }, [theme]);
   return (
     <div className="flex flex-col gap-2 break-words [&_p]:!my-0 [&_p+p]:!mt-2 [&_p]:whitespace-pre-wrap [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5 [&_pre]:overflow-x-auto [&_pre]:text-xs">
-      <TextRenderer json={doc as TextEditorContent} theme={chatTheme} />
+      {renderRichText({ json: doc as TextEditorContent, theme: chatTheme })}
     </div>
   );
 }

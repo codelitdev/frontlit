@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playChime } from "./chime";
 import { followTicket } from "./follow-ticket";
+import { loadRichText } from "./rich-text";
 import { uploadChatFile, type ChatAttachment } from "./upload-chat-file";
 
 export type { ChatAttachment };
@@ -21,7 +22,8 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  /** Rich text (TipTap JSON) of a reply from the team or the AI. */
+  /** Rich text (TipTap JSON) of a reply from the team or the AI. Set only
+   * once the renderer has loaded; until then `content` is shown. */
   doc?: unknown;
   author?: "requester" | "agent" | "bot" | "system";
   sources?: ChatSource[];
@@ -281,6 +283,8 @@ export function useVisitorChat({
       const load = ++loads.started;
       loads.lastLoadedAt = 0;
       if (isSendingRef.current) return;
+      // A stored chat nearly always has a reply to format.
+      void loadRichText();
 
       const url = new URL(
         `${apiBaseUrl}/public/${teamId}/tickets/${current.id}/messages`,
@@ -311,8 +315,12 @@ export function useVisitorChat({
         requesterLastReadAt?: string | null;
         humanHandling?: boolean;
       };
-      // A slow response must not replace a newer one.
-      if (load < loads.shown) return;
+      const formatted = thread.messages.some(
+        ({ author }) => author === "agent" || author === "bot",
+      );
+      const canFormat = formatted && (await loadRichText());
+      // A slow load must not replace a newer one, or a message being sent.
+      if (load < loads.shown || isSendingRef.current) return;
       loads.shown = load;
       if (load === loads.started) loads.lastLoadedAt = Date.now();
       setHumanHandling(Boolean(thread.humanHandling));
@@ -323,7 +331,7 @@ export function useVisitorChat({
           | "assistant",
         author: message.author,
         content: extractText(message.content),
-        doc: message.author === "requester" ? undefined : message.content,
+        doc: canFormat && message.author !== "requester" ? message.content : undefined,
         attachments: message.attachments ?? [],
         sources: message.sources ?? [],
         feedback: message.feedback ?? null,
@@ -496,6 +504,7 @@ export function useVisitorChat({
     stickToBottomRef.current = true;
     setMessages((prev) => [...prev, userMessage]);
     setIsSending(true);
+    void loadRichText();
     if (!direct) {
       setInput("");
       if (inputRef.current) inputRef.current.style.height = "auto";
@@ -535,6 +544,9 @@ export function useVisitorChat({
         conversationId: string;
         conversationToken: string;
       };
+      // Before any state changes: they must land together, because the thread
+      // reloads when the conversation is set, and not during a send.
+      const canFormat = Boolean(body.answerContent) && (await loadRichText());
       const nextConversation = {
         id: body.conversationId,
         token: body.conversationToken,
@@ -555,7 +567,7 @@ export function useVisitorChat({
             role: "assistant",
             author: "bot",
             content: body.answer as string,
-            doc: body.answerContent ?? undefined,
+            doc: canFormat ? body.answerContent : undefined,
             sources: body.sources,
             escalate: body.outcome === "escalated" || body.escalate,
           },
