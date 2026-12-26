@@ -181,6 +181,56 @@ describe("independent publishing-branch checks", () => {
     });
     expect(await reconcileGitPublicationChecks(f.teamId)).toBe(0);
   });
+  it("recovers unreported syncs from the last week only", async () => {
+    for (const [days, reported] of [
+      [6, 1],
+      [8, 0],
+    ] as const) {
+      const f = await fixture();
+      const at = new Date(Date.now() - days * 24 * 60 * 60_000);
+      await db
+        .update(jobs)
+        .set({ createdAt: at, nextAttemptAt: at, finishedAt: at })
+        .where(eq(jobs.runId, f.sync.runId));
+      expect(await reconcileGitPublicationChecks(f.teamId)).toBe(reported);
+      expect((await listGitChecks(f.teamId)).items).toHaveLength(reported);
+    }
+  });
+  it("suppresses an unchanged reconcile only by a publication check, however old", async () => {
+    const f = await fixture();
+    await db.insert(checks).values({
+      teamId: f.teamId,
+      connectionGeneration: 1,
+      pullRequestNumber: 1,
+      status: "delivered",
+    });
+    await db
+      .update(jobs)
+      .set({ trigger: "reconcile" })
+      .where(eq(jobs.runId, f.sync.runId));
+    // A pull request check never reports a publication.
+    expect(await reconcileGitPublicationChecks(f.teamId)).toBe(1);
+    const old = new Date(Date.now() - 20 * 24 * 60 * 60_000);
+    await db
+      .update(jobs)
+      .set({ createdAt: old, nextAttemptAt: old, finishedAt: old })
+      .where(eq(jobs.runId, f.sync.runId));
+    await db
+      .update(checks)
+      .set({ status: "delivered", createdAt: old, finishedAt: old })
+      .where(eq(checks.syncRunId, f.sync.runId));
+    await db.insert(jobs).values({
+      teamId: f.teamId,
+      connectionGeneration: 1,
+      requestGeneration: 2,
+      trigger: "reconcile",
+      observedSha: commitSha,
+      publicationId: f.publication.publicationId,
+      status: "active",
+      finishedAt: new Date(),
+    });
+    expect(await reconcileGitPublicationChecks(f.teamId)).toBe(0);
+  });
   it("retains publication truth through lost delivery responses and keeps the live publication unchanged", async () => {
     const f = await fixture();
     const check = await enqueueGitPublicationCheck(f.teamId, f.sync.runId);
