@@ -244,7 +244,9 @@ export const auth = betterAuth({
           }),
         ]
       : []),
-    jwt(),
+    // Nothing reads the `set-auth-jwt` header, and signing it costs a key lookup
+    // on every session check. OAuth tokens and `/token` do not use it.
+    jwt({ disableSettingJwtHeader: true }),
     oauthProvider({
       ...createOAuthProviderOptions({
         loginPage: `${authBaseUrl}/oauth/login`,
