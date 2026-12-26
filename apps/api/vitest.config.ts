@@ -10,6 +10,8 @@ export default defineConfig({
     // global-setup.ts migrates (see src/test/db.ts); keep files parallel but
     // tests within a file sequential (they share that instance).
     fileParallelism: true,
+    // Vitest leaves one core free by default; a CI runner has nothing else to do.
+    maxWorkers: process.env.CI ? "100%" : undefined,
     testTimeout: 20000,
     hookTimeout: 20000,
   },
