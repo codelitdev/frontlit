@@ -25,9 +25,19 @@ vi.mock("./service", () => ({
 
 import { saveDocumentation } from "../documentation/authoring";
 import { db as testDb } from "../db/client";
+import {
+  documentationRevisions,
+  documents,
+  pageRevisions,
+  pages,
+  siteReleasePages,
+  siteReleases,
+  teamSettings,
+} from "../db/schema";
 import { sealMedia, deleteMedia } from "./service";
 import {
   countMedia,
+  countMediaReferences,
   deleteMediaRecord,
   getMediaByMediaId,
   listMedia,
@@ -154,5 +164,131 @@ describe("media library", () => {
     });
     expect(await getMediaByMediaId(teamId, item!.mediaId)).toBeDefined();
     expect(deleteMedia).not.toHaveBeenCalled();
+  });
+
+  describe("reference counts", () => {
+    const image = (src: string) => ({ type: "image", attrs: { src } });
+    const addDocument = (
+      draftContent: Record<string, unknown>[],
+      values: Partial<typeof documents.$inferInsert> = {},
+    ) =>
+      db.insert(documents).values({
+        teamId,
+        kind: "blog",
+        slug: crypto.randomUUID(),
+        draftTitle: "Post",
+        draftContent: { type: "doc", content: draftContent } as any,
+        ...values,
+      });
+
+    it("matches by id or URL and counts each place once", async () => {
+      const byId = (await registerMedia({ teamId, mediaLitId: "ml_id" }))!;
+      const byUrl = (await registerMedia({ teamId, mediaLitId: "ml_url" }))!;
+      const both = (await registerMedia({ teamId, mediaLitId: "ml_both" }))!;
+      const unused = (await registerMedia({ teamId, mediaLitId: "ml_unused" }))!;
+      await addDocument([
+        image(byId.mediaId),
+        image(byUrl.url),
+        image(byUrl.url),
+        { type: "image", attrs: { mediaId: both.mediaId, src: both.url } },
+      ]);
+      await addDocument([image(byUrl.url)]);
+
+      expect(await countMediaReferences(teamId)).toEqual({
+        [byId.mediaId]: 1,
+        [byUrl.mediaId]: 2,
+        [both.mediaId]: 1,
+        [unused.mediaId]: 0,
+      });
+    });
+
+    it("counts draft and live copies separately on every surface", async () => {
+      const item = (await registerMedia({ teamId, mediaLitId: "ml_live" }))!;
+      const content = { type: "doc", content: [image(item.url)] } as any;
+      const ref = { mediaId: item.mediaId };
+      const count = async () => (await countMediaReferences(teamId))[item.mediaId];
+
+      await addDocument([image(item.url)], {
+        content,
+        featuredImage: ref,
+        draftFeaturedImage: ref,
+      });
+      expect(await count()).toBe(4);
+
+      const widget = { widgetId: "w1", name: "hero", settings: { image: ref } } as any;
+      const [page] = await db
+        .insert(pages)
+        .values({
+          teamId,
+          name: "Home",
+          slug: "live",
+          draftLayout: [widget],
+          draftSocialImage: { url: item.url },
+        })
+        .returning();
+      expect(await count()).toBe(6);
+
+      const [revision] = await db
+        .insert(pageRevisions)
+        .values({ teamId, hash: "h1", content: { layout: [widget] } as any })
+        .returning();
+      const [release] = await db
+        .insert(siteReleases)
+        .values({ teamId, source: "builder", site: { header: ref, footer: {} } })
+        .returning();
+      await db.insert(siteReleasePages).values({
+        releaseId: release.id,
+        pageId: page.id,
+        slug: "live",
+        name: "Home",
+        revisionId: revision.id,
+      });
+      await db.insert(teamSettings).values({
+        teamId,
+        logo: ref,
+        draftSharedWidgets: { header: ref } as any,
+        activeReleaseId: release.id,
+      });
+      expect(await count()).toBe(10);
+
+      await db.insert(documentationRevisions).values({
+        teamId,
+        documentId: "doc_old",
+        hash: "h1",
+        snapshot: { content },
+        markdown: "",
+        headings: [],
+        chunks: [],
+      });
+      expect(await count()).toBe(11);
+    });
+
+    it("ignores an id or URL that is only part of a longer string", async () => {
+      const item = (await registerMedia({ teamId, mediaLitId: "ml_part" }))!;
+      await addDocument([
+        { type: "text", text: `See ${item.url} (${item.mediaId})` },
+        image(`${item.url}?w=100`),
+        { [item.url]: true, [item.mediaId]: true },
+      ]);
+
+      expect(await countMediaReferences(teamId)).toEqual({ [item.mediaId]: 0 });
+      expect(await deleteMediaRecord(teamId, item.mediaId)).toEqual({ ok: true });
+    });
+
+    it("walks saved content once however many items there are", async () => {
+      for (const id of ["ml_a", "ml_b", "ml_c"])
+        await registerMedia({ teamId, mediaLitId: id });
+      await addDocument([{ type: "text", text: "walked" }]);
+      const values = vi.spyOn(Object, "values");
+      try {
+        await countMediaReferences(teamId);
+        const visits = values.mock.calls.filter(
+          ([node]) => (node as { text?: unknown } | null)?.text === "walked",
+        );
+        expect(visits).toHaveLength(1);
+      } finally {
+        values.mockRestore();
+      }
+    });
   });
 });

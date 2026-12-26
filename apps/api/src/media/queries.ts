@@ -101,17 +101,11 @@ export async function listMedia(input: {
   });
 }
 
-function placeContainsMedia(
-  place: unknown,
-  item: { mediaId: string; url: string },
-): boolean {
-  if (place == null) return false;
-  if (typeof place === "string") return place === item.mediaId || place === item.url;
-  if (Array.isArray(place))
-    return place.some((value) => placeContainsMedia(value, item));
-  if (typeof place === "object")
-    return Object.values(place).some((value) => placeContainsMedia(value, item));
-  return false;
+function collectStrings(value: unknown, found = new Set<string>()): Set<string> {
+  if (typeof value === "string") found.add(value);
+  else if (value && typeof value === "object")
+    for (const child of Object.values(value)) collectStrings(child, found);
+  return found;
 }
 
 /** How many saved FrontLit surfaces (branding, pages, documents) mention
@@ -156,8 +150,9 @@ export async function countMediaReferences(teamId: string) {
   ];
 
   for (const place of places) {
+    const strings = collectStrings(place);
     for (const item of items) {
-      if (placeContainsMedia(place, item)) {
+      if (strings.has(item.mediaId) || strings.has(item.url)) {
         counts[item.mediaId] += 1;
       }
     }
