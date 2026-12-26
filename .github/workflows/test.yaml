@@ -8,11 +8,36 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+    # The API suite is most of the work, so it is split across machines. To
+    # reshard, change the shard list; the total follows from it.
+    api:
+        name: api ${{ matrix.shard }}
+        runs-on: ubuntu-latest
+        # A normal shard takes about a minute; fail a hung one instead of
+        # waiting for GitHub's 6-hour limit.
+        timeout-minutes: 10
+        strategy:
+            fail-fast: false
+            matrix:
+                shard: [1, 2, 3, 4]
+        steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.1
+            - run: bun install --frozen-lockfile
+            - name: Build packages
+              # Type declarations: see the comment in the job below.
+              env:
+                  SKIP_TYPES: "1"
+              run: bun run build:packages
+            - name: Running API tests
+              run: bun run --filter @frontlit/api test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+    # Every other workspace: the packages, web, sites and preview.
     test:
         runs-on: ubuntu-latest
-        # A normal run takes about 5 minutes; fail a hung one instead of
-        # waiting for GitHub's 6-hour limit.
-        timeout-minutes: 20
+        timeout-minutes: 10
         steps:
             - uses: actions/checkout@v4
             - uses: oven-sh/setup-bun@v2
@@ -28,6 +53,4 @@ jobs:
             - name: Embed loader size budget
               run: bun run --filter @frontlit/sites check:embed-size
             - name: Running tests
-              run: |
-                  bun run test
-              working-directory: ./
+              run: bun run --filter '!@frontlit/api' test
