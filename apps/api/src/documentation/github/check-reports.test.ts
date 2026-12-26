@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, NoopLogger } from "drizzle-orm";
 import { makeTestDb, seedTeam, type TestDb } from "../../test/db";
 vi.mock("../../db/client", async () => ({ db: await makeTestDb() }));
 import { db as appDb } from "../../db/client";
@@ -118,5 +118,48 @@ describe("private current-policy check reports", () => {
     await expect(listGitChecks(f.teamId, { limit: 51 })).rejects.toMatchObject({
       code: "INVALID_REQUEST",
     });
+  });
+  it("takes the settings lock once however many checks are read", async () => {
+    const f = await fixture();
+    for (let number = 13; number <= 16; number++)
+      await db.insert(checks).values({
+        teamId: f.teamId,
+        connectionGeneration: 1,
+        pullRequestNumber: number,
+        status: "delivered",
+        result: {
+          ...f.row.result!,
+          policyEpoch: f.row.result!.policyEpoch + (number === 13 ? 1 : 0),
+        },
+      });
+    // Drizzle hands every statement to its logger, which does nothing by default.
+    const log = vi.spyOn(NoopLogger.prototype, "logQuery");
+    const statements = async (read: () => Promise<unknown>) => {
+      log.mockClear();
+      await read();
+      const queries = log.mock.calls.map((call: unknown[]) => String(call[0]));
+      return {
+        total: queries.length,
+        locks: queries.filter((query) =>
+          query.startsWith('update "documentation_settings"'),
+        ).length,
+      };
+    };
+    try {
+      const one = await statements(() => listGitChecks(f.teamId, { limit: 1 }));
+      expect(one.locks).toBe(1);
+      expect(await statements(() => listGitChecks(f.teamId, { limit: 5 }))).toEqual(
+        one,
+      );
+      expect((await statements(() => getGitCheck(f.teamId, f.row.checkId))).locks).toBe(
+        1,
+      );
+    } finally {
+      log.mockRestore();
+    }
+    const { items } = await listGitChecks(f.teamId, { limit: 5 });
+    expect(
+      items.filter((row) => row.result!.redacted).map((row) => row.pullRequestNumber),
+    ).toEqual([13]);
   });
 });
