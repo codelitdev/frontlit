@@ -1719,7 +1719,7 @@ export async function documentationEvidenceAllowed(
 ) {
   const docs = evidence.filter((e) => e.kind === "doc" || !e.kind);
   if (!docs.length) return true;
-  const live = await readDocumentation(teamId);
+  const live = await readDocumentationIndex(teamId);
   return docs.every(
     (e) =>
       e.publicationId === live.publicationId &&

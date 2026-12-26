@@ -12,7 +12,7 @@ import {
   documents,
   docSections,
 } from "../db/schema";
-import { saveDocumentation, getDocsSettings } from "./authoring";
+import { saveDocumentation, getDocsSettings, updateDocsSettings } from "./authoring";
 import {
   queuePublication,
   claimPublication,
@@ -25,7 +25,7 @@ import {
   preflightPurge,
   commitPurge,
 } from "./publications";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { media } from "../db/schema";
 import { deleteMediaRecord } from "../media/queries";
 import { documentationEvidenceAllowed } from "./publications";
@@ -436,6 +436,104 @@ describe("D3 immutable publication and policy (DM-PUBLISH/NAV/DELIVERY/RETENTION
         { documentId: d.documentId, kind: "doc" },
       ]),
     ).toBe(false);
+  });
+  it("checks evidence against the live default-language pages, not search visibility", async () => {
+    const settings = await getDocsSettings(teamId);
+    await updateDocsSettings(teamId, {
+      expectedDocsDraftVersion: settings.draftVersion,
+      locales: ["fr"],
+    });
+    const page = await doc("Page", "page");
+    const hidden = (await saveDocumentation(teamId, null, {
+      title: "Hidden",
+      slug: "hidden",
+      meta: { indexable: false },
+    }))!;
+    const translation = (await saveDocumentation(teamId, null, {
+      title: "Page FR",
+      translationOf: page.documentId,
+      locale: "fr",
+    }))!;
+    const removed = await doc("Removed", "removed");
+    const purged = await doc("Purged", "purged");
+    const all = [page, hidden, translation, removed, purged];
+    const job = await queue(all.map(select));
+    expect((await processPublication(teamId, job.publicationId))?.status).toBe(
+      "active",
+    );
+    const { items } = await readDocumentation(teamId, undefined, { locale: "*" });
+    const revisionOf = new Map(items.map((i) => [i.documentId, i.revisionId]));
+    const getLiveIdentity = async () => {
+      const s = await getDocsSettings(teamId);
+      return { publicationId: s.activePublicationId, policyEpoch: s.policyEpoch };
+    };
+    // Labels each page's evidence with the version live now, so only the page
+    // list can refuse it.
+    const allowed = async () => {
+      const { publicationId, policyEpoch } = await getLiveIdentity();
+      return Promise.all(
+        all.map((d) =>
+          documentationEvidenceAllowed(teamId, [
+            {
+              documentId: d.documentId,
+              kind: "doc",
+              revisionId: revisionOf.get(d.documentId),
+              publicationId,
+              policyEpoch,
+            },
+          ]),
+        ),
+      );
+    };
+    expect(revisionOf.size).toBe(5);
+    // In the order of `all`: a hidden page may be cited, a translation may not.
+    expect(await allowed()).toEqual([true, true, false, true, true]);
+
+    const removal = await queue([], [removed.documentId]);
+    await processPublication(teamId, removal.publicationId);
+    expect((await getLiveIdentity()).publicationId).toBe(removal.publicationId);
+    expect(await allowed()).toEqual([true, true, false, false, true]);
+
+    const plan = await preflightPurge(teamId, [purged.documentId], ownerId);
+    await commitPurge(
+      teamId,
+      {
+        planId: plan.purgeId,
+        planHash: plan.planHash,
+        acknowledgment: "irreversible-deletion",
+        idempotencyKey: "purge",
+      },
+      {
+        accountId: ownerId,
+        isOwner: true,
+        authKind: "session",
+        sessionAuthenticatedAt: new Date(),
+      },
+    );
+    expect((await getLiveIdentity()).policyEpoch).toBe(1);
+    expect(await allowed()).toEqual([true, true, false, false, false]);
+
+    await updateDocsSettings(teamId, {
+      expectedDocsDraftVersion: (await getDocsSettings(teamId)).draftVersion,
+      indexing: { enabled: false },
+    });
+    const before = (await getLiveIdentity()).publicationId;
+    const rebuild = await db.query.documentationPublications.findFirst({
+      where: and(eq(publications.teamId, teamId), eq(publications.status, "queued")),
+    });
+    await processPublication(teamId, rebuild!.publicationId);
+    expect((await getLiveIdentity()).publicationId).not.toBe(before);
+    expect((await readDocumentation(teamId)).indexing).toEqual({ enabled: false });
+    expect(await allowed()).toEqual([true, true, false, false, false]);
+
+    process.env.DOCS_RESTORE_PENDING = "true";
+    try {
+      await expect(allowed()).rejects.toMatchObject({
+        diagnostics: [{ code: "RESTORE_PENDING" }],
+      });
+    } finally {
+      delete process.env.DOCS_RESTORE_PENDING;
+    }
   });
   it("fences restoration and prevents a purged route from being recreated (V38)", async () => {
     const d = await doc();
