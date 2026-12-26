@@ -86,12 +86,18 @@ export async function validateGitManifest(
     .map((d) =>
       gitDocumentSnapshot(d, d.sourcePath, d.sectionSlug, 1, d.translationOf ?? null),
     );
+  const apiBinding =
+    (await db.query.documentationGitBindings.findFirst({
+      where: eq(bindings.teamId, teamId),
+      columns: { apiSpecPath: true, apiMount: true },
+    })) ?? null;
   const diagnostics: DocsDiagnostic[] = [];
   for (const candidate of candidates) {
     const report = await draftReport(teamId, candidate, {
       candidates,
       documentId: candidate.documentId,
       sections,
+      apiBinding,
     });
     diagnostics.push(
       ...report.diagnostics.map((d) => ({
