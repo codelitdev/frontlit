@@ -24,8 +24,8 @@ RUN bun install --frozen-lockfile --filter=@frontlit/api --filter=@frontlit/api-
 
 FROM deps AS builder
 WORKDIR /app
-# One command, so packages that don't depend on each other build in parallel.
-RUN bun run --filter @frontlit/api-contract --filter @frontlit/text-editor build
+RUN bun run --filter @frontlit/api-contract build
+RUN bun run --filter @frontlit/text-editor build
 # Only the React-free entries: page/site file validation and the canonical
 # serializer (zod and jsonc-parser are bundled into it), and the consent core.
 RUN bun run --filter @frontlit/page-builder build:schema

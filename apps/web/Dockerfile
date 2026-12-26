@@ -26,8 +26,10 @@ WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# One command, so packages that don't depend on each other build in parallel.
-RUN bun run --filter @frontlit/api-contract --filter @frontlit/text-editor --filter @frontlit/media-uploader --filter @frontlit/page-builder build
+RUN bun run --filter @frontlit/api-contract build
+RUN bun run --filter @frontlit/text-editor build
+RUN bun run --filter @frontlit/media-uploader build
+RUN bun run --filter @frontlit/page-builder build
 RUN bun run --filter @frontlit/web build
 
 # What the image runs: the standalone server with its static files. The .nft.json
