@@ -1,4 +1,12 @@
-import { and, cosineDistance, eq, inArray, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  cosineDistance,
+  eq,
+  getTableColumns,
+  inArray,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import {
   docsLocaleSegment,
   publicContentPath,
@@ -61,7 +69,19 @@ const RRF_K = 60;
 const VECTOR_FLOOR = 0.25;
 const MAX_QUERY_TOKENS = 32;
 
-type Row = typeof searchChunks.$inferSelect;
+/** What results are built from. Leaves out the embedding (about 12 KB a chunk)
+ * and the tsvector: Postgres searches those, and `lexicalIndexes` keeps rows in
+ * memory. */
+const {
+  embedding: _embedding,
+  embeddingModel: _embeddingModel,
+  searchText: _searchText,
+  ...rowColumns
+} = getTableColumns(searchChunks);
+type Row = Omit<
+  typeof searchChunks.$inferSelect,
+  "embedding" | "embeddingModel" | "searchText"
+>;
 type LiveDocs = Awaited<ReturnType<typeof readDocumentation>>["items"];
 
 /** OR of the query's words (prefix-matched when 3+ characters), so a
@@ -208,7 +228,7 @@ async function keywordMatches(
   if (!tsquery) return [];
   const q = sql`to_tsquery('english', ${tsquery})`;
   return db
-    .select()
+    .select(rowColumns)
     .from(searchChunks)
     .where(
       and(
@@ -256,7 +276,7 @@ async function vectorMatches(
   await chargeReservation(teamId, estimate, used);
   const distance = cosineDistance(searchChunks.embedding, vector);
   return db
-    .select()
+    .select(rowColumns)
     .from(searchChunks)
     .where(
       and(
@@ -431,7 +451,7 @@ async function lexicalIndexFor(teamId: string, locale: string | null, scope: SQL
     lexicalIndexes.set(key, cached);
     return cached;
   }
-  const rows = await db.select().from(searchChunks).where(where);
+  const rows = await db.select(rowColumns).from(searchChunks).where(where);
   const built = { fingerprint, rows, index: buildLexicalIndex(rows) };
   lexicalIndexes.delete(key);
   lexicalIndexes.set(key, built);
