@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startHungServer } from "../test/hung-server";
 import {
   addContactTag,
   createSendlitTeamKey,
@@ -8,6 +9,7 @@ import {
   getContact,
   listSystemEmailTemplates,
   provisionSendlitTeam,
+  sendBroadcast,
   testEspConfig,
   toBroadcast,
   updateBroadcast,
@@ -442,5 +444,53 @@ describe("caller-supplied identifiers", () => {
       status: 400,
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("SendLit request timeouts", () => {
+  /** Runs timeouts 20 times faster, and records what was asked for. */
+  function speedUpTimeouts() {
+    const timeout = AbortSignal.timeout;
+    return vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => timeout.call(AbortSignal, ms / 20));
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("starts a broadcast once when SendLit never answers", async () => {
+    const hung = await startHungServer();
+    vi.stubEnv("SENDLIT_API_URL", `http://127.0.0.1:${hung.port}`);
+    const timeout = speedUpTimeouts();
+
+    await expect(sendBroadcast("team-key", "sequence-1")).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+
+    expect(timeout.mock.calls).toEqual([[30_000]]);
+    expect(hung.received.join("").match(/^POST .*(?= HTTP)/gm)).toEqual([
+      "POST /sequences/sequence-1/start",
+    ]);
+    await hung.close();
+  });
+
+  it("waits longer for the provider check, which talks to an SMTP server", async () => {
+    vi.stubEnv("SENDLIT_API_URL", apiUrl);
+    const timeout = speedUpTimeouts();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/settings/esps"))
+          return jsonResponse({ items: [{ espId: "esp-1", status: "active" }] });
+        if (url.endsWith("/test")) return jsonResponse({ success: true });
+        return jsonResponse({ defaultSource: "team", defaultTeamEspId: "esp-1" });
+      }),
+    );
+
+    await testEspConfig("team-key", "owner@example.com");
+
+    expect(timeout.mock.calls).toEqual([[30_000], [30_000], [150_000]]);
   });
 });

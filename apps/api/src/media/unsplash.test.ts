@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { mapUnsplashResults } from "./unsplash";
+import { describe, expect, it, vi } from "vitest";
+import { startHungServer } from "../test/hung-server";
+import { mapUnsplashResults, searchUnsplash } from "./unsplash";
 
 describe("Unsplash mapping", () => {
   it("keeps photos that have a usable URL", () => {
@@ -27,5 +28,30 @@ describe("Unsplash mapping", () => {
         photographer: "Ada",
       },
     ]);
+  });
+});
+
+describe("Unsplash search", () => {
+  it("gives up after 10 seconds when Unsplash never answers", async () => {
+    const hung = await startHungServer();
+    const { fetch } = globalThis;
+    const timeout = AbortSignal.timeout;
+    vi.stubEnv("UNSPLASH_ACCESS_KEY", "test");
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) =>
+      fetch(`http://127.0.0.1:${hung.port}`, init),
+    );
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) => timeout.call(AbortSignal, ms / 20));
+
+    await expect(searchUnsplash("lake")).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+    expect(timeoutSpy.mock.calls).toEqual([[10_000]]);
+
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    await hung.close();
   });
 });

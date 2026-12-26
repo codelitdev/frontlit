@@ -36,6 +36,13 @@ function pathSegment(value: string): string {
   return encodeURIComponent(value);
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+/** SendLit answers a provider check only after a whole conversation with the
+ * team's own SMTP server, which can be slow at every step. */
+const PROVIDER_CHECK_TIMEOUT_MS = 150_000;
+
+/** Never retried here: a request that timed out may still have been accepted,
+ * and repeating a send could email people twice. */
 async function request<T>(
   path: string,
   options: {
@@ -43,6 +50,7 @@ async function request<T>(
     apiKey?: string;
     body?: unknown;
     headers?: Record<string, string>;
+    timeoutMs?: number;
   } = {},
 ): Promise<T> {
   const res = await fetch(baseUrl() + path, {
@@ -53,6 +61,7 @@ async function request<T>(
       ...options.headers,
     },
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
   });
 
   if (!res.ok) {
@@ -422,6 +431,7 @@ export async function testEspConfig(apiKey: string, to: string) {
     method: "POST",
     apiKey,
     body: { to },
+    timeoutMs: PROVIDER_CHECK_TIMEOUT_MS,
   });
   if (result.success && config.status === "draft") {
     await request<SendlitEspRecord>(path + "/activate", {
