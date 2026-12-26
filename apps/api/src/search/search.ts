@@ -13,7 +13,7 @@ import {
 } from "../db/schema";
 import { readDocumentationIndex } from "../documentation/publications";
 import { teamIndexesKind } from "../documentation/index-policy";
-import { getActiveRelease } from "../pages/releases";
+import { getActiveReleaseIndex } from "../pages/releases";
 import { getResolvedEmbeddingConfig } from "../ai/queries";
 import {
   embeddingModelKey,
@@ -108,24 +108,21 @@ async function liveScope(
   locale: string | null,
   contentScope: ContentScope | null,
 ) {
-  const [live, settings, release] = await Promise.all([
+  const allows = (kind: ContentScopeKind) =>
+    !contentScope || contentScope.kinds.includes(kind);
+  const [live, settings, releasePages] = await Promise.all([
     readDocumentationIndex(teamId, { locale }),
     db.query.documentationSettings.findFirst({
       where: eq(documentationSettings.teamId, teamId),
     }),
-    getActiveRelease(teamId),
+    // A translated search returns below before it looks at pages.
+    !locale && allows("page") ? getActiveReleaseIndex(teamId) : [],
   ]);
   const inScope = await docsInScope(teamId, locale, live.items, contentScope);
   const docRevisions = live.indexing.enabled
     ? inScope.filter((i) => i.indexable).map((i) => i.revisionId)
     : [];
-  const allows = (kind: ContentScopeKind) =>
-    !contentScope || contentScope.kinds.includes(kind);
-  const pages = allows("page")
-    ? (release?.pages ?? []).filter(
-        (page) => page.revision.content.robotsAllowed !== false,
-      )
-    : [];
+  const pages = releasePages.filter((page) => page.robotsAllowed);
   const articleKinds: SearchSourceKind[] = [];
   for (const kind of ["blog", "changelog"] as const)
     if (allows(kind) && (await teamIndexesKind(teamId, kind))) articleKinds.push(kind);
