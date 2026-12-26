@@ -18,7 +18,7 @@ export default defineConfig({
   ),
   outDir: "dist/server",
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   clean: false,
   // Each island must be self-contained so its "use client" directive covers

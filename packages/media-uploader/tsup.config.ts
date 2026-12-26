@@ -11,7 +11,7 @@ export default defineConfig({
     index: "src/index.ts",
   },
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   clean: true,
   splitting: true,

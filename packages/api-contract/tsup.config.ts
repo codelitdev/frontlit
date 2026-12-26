@@ -4,7 +4,7 @@ export default defineConfig((options: Options) => ({
   treeshake: true,
   entry: ["src/index.ts"],
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   minify: false,
   clean: true,
   ...options,

@@ -7,7 +7,7 @@ export default defineConfig({
   entry: { schema: "src/schema/index.ts" },
   outDir: "dist/server",
   format: ["esm"],
-  dts: true,
+  dts: !process.env.SKIP_TYPES,
   sourcemap: true,
   clean: false,
   splitting: false,
