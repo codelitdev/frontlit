@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
@@ -33,6 +33,7 @@ vi.mock("../ai/embeddings", async () => {
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db as testDb } from "../db/client";
 import {
+  aiUsageDaily,
   documentationApiOperations,
   documentationApiSpecs,
   documentationSettings,
@@ -42,7 +43,7 @@ import { createDocument, publishDocument, updateDocument } from "../documents/qu
 import { getResolvedEmbeddingConfig } from "../ai/queries";
 import { getEmbeddings } from "../ai/embeddings";
 import { embedSearchChunks, syncSearchChunks } from "./indexer";
-import { searchContent } from "./search";
+import { searchContent, searchForVisitors } from "./search";
 
 const db = testDb as unknown as TestDb;
 
@@ -97,6 +98,58 @@ describe("hybrid search", () => {
       .from(searchChunks)
       .where(and(eq(searchChunks.teamId, teamId), isNotNull(searchChunks.embedding)));
     expect(rows).toEqual([]);
+  });
+});
+
+describe("a slow embedding provider", () => {
+  let teamId: string;
+  let refunds: string;
+  beforeEach(async () => {
+    teamId = (await seedTeam(db)).team.id;
+    refunds = await publishDoc(teamId, "Refunds", "Approved in 30 days.");
+    await syncSearchChunks(teamId);
+    await embedSearchChunks(teamId);
+    vi.mocked(getEmbeddings).mockClear();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const hang = (_url: unknown, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+    });
+  const fail = async () =>
+    Response.json({ error: { message: "Try again" } }, { status: 500 });
+
+  it.each([
+    ["never answers", hang],
+    ["fails and has to be tried again", fail],
+  ])("gives visitors the word matches in 1.5 s when it %s", async (_name, provider) => {
+    const fetch = vi.fn(provider);
+    vi.stubGlobal("fetch", fetch);
+    const actual =
+      await vi.importActual<typeof import("../ai/embeddings")>("../ai/embeddings");
+    vi.mocked(getEmbeddings).mockImplementationOnce(actual.getEmbeddings);
+
+    const startedAt = Date.now();
+    const [hit] = await searchForVisitors(teamId, "refunds");
+    const took = Date.now() - startedAt;
+
+    expect(hit?.documentId).toBe(refunds);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(took).toBeGreaterThan(1_400);
+    expect(took).toBeLessThan(5_000);
+    const [usage] = await db
+      .select()
+      .from(aiUsageDaily)
+      .where(eq(aiUsageDaily.teamId, teamId));
+    expect(usage).toMatchObject({ reservedTokens: 0 });
+  });
+
+  it("still gives AI retrieval 10 seconds", async () => {
+    await searchContent(teamId, "refunds");
+    expect(vi.mocked(getEmbeddings).mock.calls[0]?.[2]).toBe(10_000);
   });
 });
 
