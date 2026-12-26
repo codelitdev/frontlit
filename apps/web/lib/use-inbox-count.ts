@@ -47,7 +47,10 @@ export function useInboxCount(teamId: string | null) {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refresh]);
 
-  useInboxLive(() => void refresh(), teamId);
+  // A hidden tab shows no badge; returning to it refreshes the count above.
+  useInboxLive(() => {
+    if (!document.hidden) void refresh();
+  }, teamId);
 
   return counted && counted.teamId === teamId ? counted.count : 0;
 }
