@@ -24,6 +24,7 @@ import { readDocumentation } from "../documentation/publications";
 import { extractChunks } from "../documentation/chunking";
 import { teamIndexesKind } from "../documentation/index-policy";
 import { getActiveRelease } from "../pages/releases";
+import { isRejectedKey } from "../ai/errors";
 import { getResolvedEmbeddingConfig } from "../ai/queries";
 import {
   embeddingModelKey,
@@ -359,9 +360,8 @@ export async function embedSearchChunks(teamId: string): Promise<boolean> {
     if (!(await reserveTokens(teamId, estimated)))
       throw new Error("AI budget exhausted; embeddings resume after it renews.");
     let used = estimated;
-    let called = false;
+    let unbilled = false;
     try {
-      called = true;
       const result = await getEmbeddings(texts, config);
       used = result.usedTokens || estimated;
       for (const [index, row] of rows.entries()) {
@@ -370,9 +370,12 @@ export async function embedSearchChunks(teamId: string): Promise<boolean> {
           .set({ embedding: result.embeddings[index], embeddingModel: model })
           .where(eq(searchChunks.id, row.id));
       }
+    } catch (error) {
+      unbilled = isRejectedKey(error);
+      throw error;
     } finally {
-      if (called) await chargeReservation(teamId, estimated, used);
-      else await releaseReservation(teamId, estimated);
+      if (unbilled) await releaseReservation(teamId, estimated);
+      else await chargeReservation(teamId, estimated, used);
     }
     done += rows.length;
   }
