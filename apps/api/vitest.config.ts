@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -9,6 +10,9 @@ export default defineConfig({
     // WASM postgres startup is the dominant cost, so keep files parallel but
     // tests within a file sequential (they share that instance).
     fileParallelism: true,
+    // Each worker holds the app and a WASM Postgres. One per core ran a 16 GB
+    // machine out of memory; `--maxWorkers` still overrides this.
+    maxWorkers: Math.min(4, Math.max(1, availableParallelism() - 1)),
     testTimeout: 20000,
     hookTimeout: 20000,
   },
