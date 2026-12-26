@@ -11,7 +11,7 @@ import {
   searchChunks,
   type SearchSourceKind,
 } from "../db/schema";
-import { readDocumentation } from "../documentation/publications";
+import { readDocumentationIndex } from "../documentation/publications";
 import { teamIndexesKind } from "../documentation/index-policy";
 import { getActiveRelease } from "../pages/releases";
 import { getResolvedEmbeddingConfig } from "../ai/queries";
@@ -62,7 +62,7 @@ const VECTOR_FLOOR = 0.25;
 const MAX_QUERY_TOKENS = 32;
 
 type Row = typeof searchChunks.$inferSelect;
-type LiveDocs = Awaited<ReturnType<typeof readDocumentation>>["items"];
+type LiveDocs = Awaited<ReturnType<typeof readDocumentationIndex>>["items"];
 
 /** OR of the query's words (prefix-matched when 3+ characters), so a
  * chunk matching most words ranks above one matching a few, and a chunk
@@ -109,7 +109,7 @@ async function liveScope(
   contentScope: ContentScope | null,
 ) {
   const [live, settings, release] = await Promise.all([
-    readDocumentation(teamId, undefined, { locale }),
+    readDocumentationIndex(teamId, { locale }),
     db.query.documentationSettings.findFirst({
       where: eq(documentationSettings.teamId, teamId),
     }),
@@ -117,7 +117,7 @@ async function liveScope(
   ]);
   const inScope = await docsInScope(teamId, locale, live.items, contentScope);
   const docRevisions = live.indexing.enabled
-    ? inScope.filter((i) => i.meta?.indexable !== false).map((i) => i.revisionId)
+    ? inScope.filter((i) => i.indexable).map((i) => i.revisionId)
     : [];
   const allows = (kind: ContentScopeKind) =>
     !contentScope || contentScope.kinds.includes(kind);
@@ -184,10 +184,8 @@ async function docsInScope(
   contentScope: ContentScope | null,
 ): Promise<LiveDocs> {
   if (!contentScope) return items;
-  const sources = locale ? (await readDocumentation(teamId)).items : items;
-  const sectionOf = new Map(
-    sources.map((item) => [item.documentId, item.meta?.sectionId ?? null]),
-  );
+  const sources = locale ? (await readDocumentationIndex(teamId)).items : items;
+  const sectionOf = new Map(sources.map((item) => [item.documentId, item.sectionId]));
   return items.filter((item) => {
     const sectionId = sectionOf.get(item.translationOf ?? item.documentId);
     // No live source page: its section is unknown, so leave it out.

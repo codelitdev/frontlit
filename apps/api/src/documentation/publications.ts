@@ -508,12 +508,34 @@ export async function getPublication(teamId: string, publicationId: string) {
     ),
   });
 }
-async function candidateRows(publicationId: string) {
+/** A publication's pages in one language: the default language when `locale` is
+ * empty, or `*` for every language (docs i18n PRD). */
+function membersIn(publicationId: string, locale: string | null | undefined) {
+  return and(
+    eq(memberships.publicationId, publicationId),
+    locale === "*"
+      ? undefined
+      : locale == null
+        ? isNull(memberships.locale)
+        : eq(memberships.locale, locale),
+  );
+}
+async function candidateRows(publicationId: string, locale: string | null = "*") {
   return db
-    .select({ member: memberships, revision: revisions })
+    .select({
+      member: memberships,
+      revision: {
+        revisionId: revisions.revisionId,
+        hash: revisions.hash,
+        snapshot: revisions.snapshot,
+        chunks: revisions.chunks,
+        createdAt: revisions.createdAt,
+        markdownBytes: sql<number>`octet_length(${revisions.markdown})`,
+      },
+    })
     .from(memberships)
     .innerJoin(revisions, eq(memberships.revisionId, revisions.revisionId))
-    .where(eq(memberships.publicationId, publicationId));
+    .where(membersIn(publicationId, locale));
 }
 export async function claimPublication(teamId?: string, publicationId?: string) {
   const now = new Date();
@@ -598,10 +620,7 @@ export async function claimPublication(teamId?: string, publicationId?: string) 
 export async function preparePublication(job: typeof publications.$inferSelect) {
   const rows = await candidateRows(job.publicationId);
   const candidates = rows.map((r) => r.revision.snapshot);
-  if (
-    rows.reduce((n, r) => n + Buffer.byteLength(r.revision.markdown), 0) >
-    10 * 1024 * 1024
-  )
+  if (rows.reduce((n, r) => n + r.revision.markdownBytes, 0) > 10 * 1024 * 1024)
     publicationError("CANDIDATE_LIMIT", "Publication text exceeds 10 MiB.");
   const diagnostics: any[] = [];
   for (const row of rows) {
@@ -965,13 +984,19 @@ export async function processPublication(teamId?: string, publicationId?: string
   }
 }
 
-export async function readDocumentation(
+type LiveIdentity = { publicationId: string | null; policyEpoch: number };
+
+/** Loads something from the live publication. Every live read goes through here,
+ * so they all refuse a pending restore or a stale `expected`, and none returns
+ * content from before a policy change. */
+async function readLivePublication<T>(
   teamId: string,
-  expected?: { publicationId?: string | null; policyEpoch?: number },
-  /** One language's pages, the default language when omitted, or `*` for
-   * every language (docs i18n PRD). */
-  options: { locale?: string | null } = {},
-) {
+  expected: Partial<LiveIdentity> | undefined,
+  load: (
+    publication: typeof publications.$inferSelect | undefined,
+    identity: LiveIdentity,
+  ) => Promise<T>,
+): Promise<T> {
   if (process.env.DOCS_RESTORE_PENDING === "true")
     publicationError(
       "RESTORE_PENDING",
@@ -988,7 +1013,7 @@ export async function readDocumentation(
     await bootstrapDocumentation(teamId);
     settings = await readSettings();
   }
-  const identity = {
+  const identity: LiveIdentity = {
     publicationId: settings?.activePublicationId ?? null,
     policyEpoch: settings?.policyEpoch ?? 0,
   };
@@ -1002,63 +1027,107 @@ export async function readDocumentation(
     publicationError("STALE_PUBLICATION", "The live publication or policy changed.");
   const publication = identity.publicationId
     ? await getPublication(teamId, identity.publicationId)
-    : null;
-  const rows = (
-    publication ? await candidateRows(publication.publicationId) : []
-  ).filter(
-    (r) =>
-      options.locale === "*" || (r.member.locale ?? null) === (options.locale ?? null),
-  );
-  // Relative file links in Git pages resolve to the routes of this publication (D13).
-  // A translation file resolves to its source's route, which the localized
-  // read path then points at the translation in that language (D6).
-  const routeByPath = new Map<string, string>();
-  const routeById = new Map(rows.map((r) => [r.member.documentId, r.member.route]));
-  for (const r of rows) {
-    const path = docSourcePath(r.revision.snapshot);
-    const source = r.revision.snapshot.translationOf;
-    const route = source ? routeById.get(source) : r.member.route;
-    if (path && route) routeByPath.set(path, route);
-  }
-  const items = rows.map((r) => ({
-    ...r.revision.snapshot,
-    documentId: r.member.documentId,
-    revisionId: r.revision.revisionId,
-    revisionHash: r.revision.hash,
-    _chunks: r.revision.chunks,
-    slug: r.member.route,
-    locale: (r.member.locale ?? null) as string | null,
-    translationOf: (r.revision.snapshot.translationOf ?? null) as string | null,
-    title: r.revision.snapshot.draftTitle,
-    content: rewriteFileLinks(
-      r.revision.snapshot.draftContent,
-      docSourcePath(r.revision.snapshot),
-      (path) => routeByPath.get(path),
-      r.member.locale,
-    ),
-    excerpt: r.revision.snapshot.draftExcerpt,
-    featuredImage: r.revision.snapshot.draftFeaturedImage,
-    meta: withoutSourcePath(r.revision.snapshot.draftMeta),
-    publishedAt: publication!.activatedAt,
-    createdAt: r.revision.createdAt,
-    updatedAt: r.revision.createdAt,
-    ...identity,
-  }));
+    : undefined;
+  const result = await load(publication, identity);
   // Recheck policy after loading immutable rows; no content leaves on an epoch race.
   const final = await readSettings();
   if ((final?.policyEpoch ?? 0) !== identity.policyEpoch)
-    return readDocumentation(teamId, expected, options);
-  return {
-    ...identity,
-    items,
-    indexing: publication?.indexing ?? { enabled: true },
-    sections: (publication?.navigation ?? [])
-      .filter((s) => items.some((i) => i.meta.sectionId === s.sectionId))
-      .map((s) => {
-        const { id, teamId: ignored, ...section } = s;
-        return section;
-      }),
-  };
+    return readLivePublication(teamId, expected, load);
+  return result;
+}
+
+/** The live pages' ids and what decides whether search may use them, without
+ * their content. Search runs this on every typing pause. */
+export async function readDocumentationIndex(
+  teamId: string,
+  options: { locale?: string | null; expected?: Partial<LiveIdentity> } = {},
+) {
+  return readLivePublication(
+    teamId,
+    options.expected,
+    async (publication, identity) => ({
+      ...identity,
+      indexing: publication?.indexing ?? { enabled: true },
+      items: publication
+        ? await db
+            .select({
+              documentId: memberships.documentId,
+              revisionId: memberships.revisionId,
+              translationOf: sql<
+                string | null
+              >`${revisions.snapshot}->>'translationOf'`,
+              sectionId: sql<
+                string | null
+              >`${revisions.snapshot}->'draftMeta'->>'sectionId'`,
+              // Only an explicit JSON false excludes a page, as in isDocIndexable.
+              indexable: sql<boolean>`${revisions.snapshot}->'draftMeta'->'indexable' is distinct from 'false'::jsonb`,
+            })
+            .from(memberships)
+            .innerJoin(revisions, eq(memberships.revisionId, revisions.revisionId))
+            .where(membersIn(publication.publicationId, options.locale))
+        : [],
+    }),
+  );
+}
+
+export async function readDocumentation(
+  teamId: string,
+  expected?: Partial<LiveIdentity>,
+  /** One language's pages, the default language when omitted, or `*` for
+   * every language (docs i18n PRD). */
+  options: { locale?: string | null } = {},
+) {
+  return readLivePublication(teamId, expected, async (publication, identity) => {
+    const rows = publication
+      ? await candidateRows(publication.publicationId, options.locale ?? null)
+      : [];
+    // Relative file links in Git pages resolve to the routes of this publication (D13).
+    // A translation file resolves to its source's route, which the localized
+    // read path then points at the translation in that language (D6).
+    const routeByPath = new Map<string, string>();
+    const routeById = new Map(rows.map((r) => [r.member.documentId, r.member.route]));
+    for (const r of rows) {
+      const path = docSourcePath(r.revision.snapshot);
+      const source = r.revision.snapshot.translationOf;
+      const route = source ? routeById.get(source) : r.member.route;
+      if (path && route) routeByPath.set(path, route);
+    }
+    const items = rows.map((r) => ({
+      ...r.revision.snapshot,
+      documentId: r.member.documentId,
+      revisionId: r.revision.revisionId,
+      revisionHash: r.revision.hash,
+      _chunks: r.revision.chunks,
+      slug: r.member.route,
+      locale: (r.member.locale ?? null) as string | null,
+      translationOf: (r.revision.snapshot.translationOf ?? null) as string | null,
+      title: r.revision.snapshot.draftTitle,
+      content: rewriteFileLinks(
+        r.revision.snapshot.draftContent,
+        docSourcePath(r.revision.snapshot),
+        (path) => routeByPath.get(path),
+        r.member.locale,
+      ),
+      excerpt: r.revision.snapshot.draftExcerpt,
+      featuredImage: r.revision.snapshot.draftFeaturedImage,
+      meta: withoutSourcePath(r.revision.snapshot.draftMeta),
+      publishedAt: publication!.activatedAt,
+      createdAt: r.revision.createdAt,
+      updatedAt: r.revision.createdAt,
+      ...identity,
+    }));
+    return {
+      ...identity,
+      items,
+      indexing: publication?.indexing ?? { enabled: true },
+      sections: (publication?.navigation ?? [])
+        .filter((s) => items.some((i) => i.meta.sectionId === s.sectionId))
+        .map((s) => {
+          const { id, teamId: ignored, ...section } = s;
+          return section;
+        }),
+    };
+  });
 }
 
 export async function publishSingleDocument(

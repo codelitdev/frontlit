@@ -3,8 +3,14 @@ import { makeTestDb, seedTeam, type TestDb } from "../test/db";
 vi.mock("../media/service", () => ({ deleteMedia: vi.fn() }));
 vi.mock("../db/client", async () => ({ db: await makeTestDb() }));
 import { db as appDb } from "../db/client";
-import { documents } from "../db/schema";
-import { eq } from "drizzle-orm";
+import {
+  docSections,
+  documentationPublications,
+  documentationRevisions,
+  documentationSettings,
+  documents,
+} from "../db/schema";
+import { eq, sql } from "drizzle-orm";
 import {
   changeDocumentation,
   getDocsSettings,
@@ -13,10 +19,14 @@ import {
   validateDocumentation,
 } from "./authoring";
 import {
+  commitPurge,
+  preflightPurge,
   processPublication,
   queuePublication,
   readDocumentation,
+  readDocumentationIndex,
 } from "./publications";
+import { attachOneDocumentIndex, isDocIndexable } from "./index-status";
 import { attachTranslationState } from "./translations";
 import { readLocalizedDocumentation } from "./localized";
 import { retryDocumentationPublication } from "./experience";
@@ -27,8 +37,11 @@ const db = appDb as unknown as TestDb;
 
 describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
   let teamId: string;
+  let ownerId: string;
   beforeEach(async () => {
-    teamId = (await seedTeam(db)).team.id;
+    const seeded = await seedTeam(db);
+    teamId = seeded.team.id;
+    ownerId = seeded.account.id;
   });
   const codes = async (run: () => Promise<unknown>) => {
     try {
@@ -362,5 +375,173 @@ describe("docs translations (docs i18n PRD D2, D3, D9.1)", () => {
     expect(failed?.diagnostics.map((d: any) => d.code)).toEqual(["BROKEN_ANCHOR"]);
     // Without a French page the link lands on the English one, which has it.
     expect((await publish([s, other, frInbox]))?.status).toBe("active");
+  });
+
+  const row = async (documentId: string) =>
+    (await db.query.documents.findFirst({
+      where: eq(documents.documentId, documentId),
+    }))!;
+  const page = async (slug: string, meta: any = {}) =>
+    (await saveDocumentation(teamId, null, {
+      title: slug,
+      slug,
+      markdown: `Text of ${slug}.\n`,
+      meta,
+    }))!;
+
+  it("reads the same live pages with and without their content, in every language", async () => {
+    await enable(["fr", "de"]);
+    const [section] = await db
+      .insert(docSections)
+      .values({ teamId, name: "Guides", slug: "guides" })
+      .returning();
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    const sectioned = await page("sectioned", { sectionId: section.sectionId });
+    const hidden = await page("hidden", { indexable: false });
+    const removed = await page("removed");
+    const purged = await page("purged");
+    const odd = await page("odd");
+    await page("draft-only");
+    expect(
+      (await publish([s, fr, sectioned, hidden, removed, purged, odd]))?.status,
+    ).toBe("active");
+    expect((await publish([], [removed.documentId]))?.status).toBe("active");
+    const plan = await preflightPurge(teamId, [purged.documentId], ownerId);
+    await commitPurge(
+      teamId,
+      {
+        planId: plan.purgeId,
+        planHash: plan.planHash,
+        acknowledgment: "irreversible-deletion",
+        idempotencyKey: "purge",
+      },
+      {
+        accountId: ownerId,
+        isOwner: true,
+        authKind: "session",
+        sessionAuthenticatedAt: new Date(),
+      },
+    );
+    // Only a JSON false hides a page from search; the text "false" does not.
+    await db
+      .update(documentationRevisions)
+      .set({
+        snapshot: sql`jsonb_set(snapshot, '{draftMeta,indexable}', '"false"')`,
+      })
+      .where(eq(documentationRevisions.documentId, odd.documentId));
+
+    const byId = (a: any, b: any) => a.documentId.localeCompare(b.documentId);
+    const ids: Record<string, string[]> = {};
+    for (const locale of [undefined, null, "fr", "de", "*"]) {
+      const full = await readDocumentation(teamId, undefined, { locale });
+      const slim = await readDocumentationIndex(teamId, { locale });
+      expect({ ...slim, items: [...slim.items].sort(byId) }).toEqual({
+        publicationId: full.publicationId,
+        policyEpoch: full.policyEpoch,
+        indexing: full.indexing,
+        items: full.items
+          .map((item) => ({
+            documentId: item.documentId,
+            revisionId: item.revisionId,
+            translationOf: item.translationOf,
+            sectionId: item.meta?.sectionId ?? null,
+            indexable: isDocIndexable(item.meta),
+          }))
+          .sort(byId),
+      });
+      ids[String(locale)] = slim.items.map((item) => item.documentId).sort();
+    }
+    const english = [s, sectioned, hidden, odd].map((d) => d.documentId).sort();
+    expect(ids).toEqual({
+      undefined: english,
+      null: english,
+      fr: [fr.documentId],
+      de: [],
+      "*": [...english, fr.documentId].sort(),
+    });
+    const all = (await readDocumentationIndex(teamId, { locale: "*" })).items;
+    const find = (d: any) => all.find((item) => item.documentId === d.documentId);
+    expect(find(sectioned)?.sectionId).toBe(section.sectionId);
+    expect(find(fr)?.translationOf).toBe(s.documentId);
+    expect(all.filter((item) => !item.indexable)).toEqual([find(hidden)]);
+  });
+
+  it.each([
+    ["full", (expected?: any) => readDocumentation(teamId, expected)],
+    ["slim", (expected?: any) => readDocumentationIndex(teamId, { expected })],
+  ])("applies the live read rules to the %s read", async (_name, read) => {
+    await publish([(await source())!]);
+    const { publicationId, policyEpoch } = await read();
+    expect(publicationId).toBeTruthy();
+    await expect(read({ publicationId: "pub_other" })).rejects.toThrow();
+    await expect(read({ policyEpoch: policyEpoch + 1 })).rejects.toThrow();
+    process.env.DOCS_RESTORE_PENDING = "true";
+    try {
+      await expect(read()).rejects.toThrow();
+    } finally {
+      delete process.env.DOCS_RESTORE_PENDING;
+    }
+
+    // The policy changes after the settings were read, so the read starts over.
+    const publications = db.query.documentationPublications;
+    const findFirst = publications.findFirst.bind(publications);
+    const spy = vi.spyOn(publications, "findFirst").mockImplementationOnce(((
+      args: any,
+    ) =>
+      db
+        .update(documentationSettings)
+        .set({ policyEpoch: policyEpoch + 1 })
+        .where(eq(documentationSettings.teamId, teamId))
+        .then(() => findFirst(args))) as any);
+    try {
+      const live = await read();
+      expect(live).toMatchObject({ publicationId, policyEpoch: policyEpoch + 1 });
+      expect(live.items).toHaveLength(1);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("shows a page's search state from its live version, not its draft", async () => {
+    await enable(["fr"]);
+    const s = (await source())!;
+    const fr = (await translate(s.documentId))!;
+    await publish([s, fr]);
+    const state = async (documentId: string) =>
+      (await attachOneDocumentIndex("doc", await row(documentId))).index?.state;
+    expect(await state(fr.documentId)).toBe("indexed");
+    expect(await state(s.documentId)).toBe("indexed");
+    const edited = (await saveDocumentation(teamId, s.documentId, {
+      expectedDraftVersion: (await row(s.documentId)).draftVersion,
+      meta: { indexable: false },
+    }))!;
+    expect(await state(s.documentId)).toBe("indexed");
+    expect((await publish([edited]))?.status).toBe("active");
+    expect(await state(s.documentId)).toBe("excluded");
+  });
+
+  it("limits a publication by the bytes of its text, not its characters", async () => {
+    const s = (await source())!;
+    const settings = await getDocsSettings(teamId);
+    const job = await queuePublication(teamId, {
+      selected: [{ documentId: s.documentId, expectedDraftVersion: s.draftVersion }],
+      removals: [],
+      expectedPublicationId: null,
+      expectedDocsDraftVersion: settings.draftVersion,
+      idempotencyKey: "too-large",
+    });
+    // 6 million characters, 12 million bytes.
+    await db
+      .update(documentationRevisions)
+      .set({ markdown: sql`repeat('é', 6000000)` })
+      .where(eq(documentationRevisions.documentId, s.documentId));
+    await processPublication(teamId, job.publicationId);
+    const failed = await db.query.documentationPublications.findFirst({
+      where: eq(documentationPublications.publicationId, job.publicationId),
+    });
+    expect(failed?.status).toBe("failed");
+    expect(failed?.diagnostics.map((d: any) => d.code)).toEqual(["CANDIDATE_LIMIT"]);
   });
 });

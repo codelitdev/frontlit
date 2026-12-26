@@ -1,5 +1,5 @@
 import { attachTranslationState } from "./translations";
-import { readDocumentation } from "./publications";
+import { readDocumentationIndex } from "./publications";
 import type { DocumentKind } from "../db/schema";
 import { teamIndexesKind } from "./index-policy";
 import { searchIndexStateFor } from "../search/indexer";
@@ -34,7 +34,7 @@ export async function attachDocumentIndex<
   }
 
   if (kind === "doc" && teamId && docs.every((doc) => "documentId" in doc)) {
-    const live = await readDocumentation(teamId, undefined, { locale: "*" });
+    const live = await readDocumentationIndex(teamId, { locale: "*" });
     const translated = await attachTranslationState(docs as any[]);
     return (translated as T[]).map((doc) => ({
       ...doc,
@@ -44,9 +44,7 @@ export async function attachDocumentIndex<
             state:
               live.indexing.enabled &&
               live.items.some(
-                (item) =>
-                  item.documentId === (doc as any).documentId &&
-                  isDocIndexable(item.meta),
+                (item) => item.documentId === (doc as any).documentId && item.indexable,
               )
                 ? ("indexed" as const)
                 : ("excluded" as const),
