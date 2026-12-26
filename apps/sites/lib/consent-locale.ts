@@ -1,5 +1,8 @@
 import type { PageBuilderLabels } from "@frontlit/page-builder/components";
-import { canonicalDocsLocale, isDocsLocaleSegment } from "@frontlit/api-contract";
+import {
+  canonicalDocsLocale,
+  isDocsLocaleSegment,
+} from "@frontlit/api-contract/locales";
 
 /**
  * The cookie banner's built-in words per language (docs/cookie-consent.md

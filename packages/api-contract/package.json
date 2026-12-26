@@ -15,6 +15,16 @@
       "types": "./dist/index.d.mts",
       "import": "./dist/index.mjs",
       "default": "./dist/index.mjs"
+    },
+    "./locales": {
+      "types": "./dist/locales.d.mts",
+      "import": "./dist/locales.mjs",
+      "default": "./dist/locales.mjs"
+    },
+    "./content-paths": {
+      "types": "./dist/content-paths.d.mts",
+      "import": "./dist/content-paths.mjs",
+      "default": "./dist/content-paths.mjs"
     }
   },
   "scripts": {
