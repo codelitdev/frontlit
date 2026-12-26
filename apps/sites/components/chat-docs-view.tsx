@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ChevronRight, ExternalLink, Search, Sparkles } from "lucide-react";
-import { TextRenderer } from "@frontlit/text-editor/renderer";
 import type { TextEditorContent } from "@frontlit/text-editor";
 import {
   Button,
@@ -11,6 +10,7 @@ import {
   Input,
   Text2,
 } from "@frontlit/page-builder/primitives/server";
+import { loadRichText, renderRichText } from "@/lib/rich-text";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";
 import {
   docsLinkTarget,
@@ -354,6 +354,7 @@ function DocsPage({
     setFailed(false);
     void (async () => {
       try {
+        void loadRichText();
         const res = await fetch(
           `${apiBaseUrl}/public/${teamId}/content/documentation/by-slug?slug=${encodeURIComponent(page.slug)}`,
         );
@@ -362,6 +363,9 @@ function DocsPage({
           title: string | null;
           content: TextEditorContent | null;
         };
+        if (body.content && !(await loadRichText())) {
+          throw new Error("Rich text failed to load");
+        }
         const next = { title: body.title, content: body.content };
         cache.set(page.slug, next);
         if (!cancelled) setLoaded({ slug: page.slug, page: next });
@@ -466,12 +470,12 @@ function DocsPage({
             <Header1 theme={docTheme}>{title ?? page.slug}</Header1>
             {current.content && (
               <div className="min-w-0 break-words [&_pre]:overflow-x-auto">
-                <TextRenderer
-                  json={current.content}
-                  theme={docTheme}
-                  profile="documentation"
-                  siteHosts={siteHosts}
-                />
+                {renderRichText({
+                  json: current.content,
+                  theme: docTheme,
+                  profile: "documentation",
+                  siteHosts,
+                })}
               </div>
             )}
           </article>
