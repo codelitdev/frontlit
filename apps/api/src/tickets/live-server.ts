@@ -3,7 +3,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { resolveAuth } from "../auth/resolve-auth";
 import { getTeamByTeamId, getTeamMembership } from "../team/queries";
 import { logger } from "../services/log";
-import { liveHub } from "./live";
+import { liveHub, type TicketLiveEvent } from "./live";
 import { createRedisLiveBus } from "./live-redis";
 import { getTicketByTicketId, verifyTicketAccess } from "./queries";
 
@@ -101,6 +101,8 @@ function acceptVisitor(
         if (!ticketId) return reject();
         clearTimeout(timer);
         unsubscribe = liveHub.subscribeTicket(ticketId, ws);
+        // Tells the chat it is live, and to load what it missed until now.
+        ws.send(JSON.stringify({ type: "ticket.updated" } satisfies TicketLiveEvent));
       })
       .catch(reject);
   });

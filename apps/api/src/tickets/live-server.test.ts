@@ -87,6 +87,25 @@ describe("visitor live stream", () => {
     });
   });
 
+  it("sends one update as soon as the visitor is authorized", async () => {
+    await withServer(async (origin, chat) => {
+      const client = open(origin, chat.id);
+      await client.opened;
+      client.ws.send(JSON.stringify({ type: "hello" }));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(client.messages).toEqual([]);
+
+      client.ws.send(JSON.stringify({ type: "auth", token: chat.token }));
+      await vi.waitFor(() =>
+        expect(client.messages).toEqual([{ type: "ticket.updated" }]),
+      );
+      // It already follows the ticket: the next change arrives too.
+      publishInboxUpdate(team.id, chat.id);
+      await vi.waitFor(() => expect(client.messages).toHaveLength(2));
+      client.ws.close();
+    });
+  });
+
   it("closes with 4401 on a bad token", async () => {
     await withServer(async (origin, chat) => {
       const client = open(origin, chat.id);
