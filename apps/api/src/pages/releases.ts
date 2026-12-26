@@ -189,6 +189,12 @@ export interface LoadedRelease {
   })[];
 }
 
+/** Which pages belong to a release. The full and the slim read share it, so
+ * they always cover the same pages. */
+function pagesIn(releaseId: string) {
+  return eq(siteReleasePages.releaseId, releaseId);
+}
+
 async function loadRelease(
   executor: Executor,
   where: ReturnType<typeof eq>,
@@ -199,7 +205,7 @@ async function loadRelease(
     .select({ entry: siteReleasePages, revision: pageRevisions })
     .from(siteReleasePages)
     .innerJoin(pageRevisions, eq(pageRevisions.id, siteReleasePages.revisionId))
-    .where(eq(siteReleasePages.releaseId, release.id));
+    .where(pagesIn(release.id));
   return {
     ...release,
     pages: rows.map(({ entry, revision }) => ({
@@ -218,16 +224,37 @@ async function loadRelease(
   };
 }
 
-export async function getActiveRelease(
-  teamId: string,
-  executor: Executor = db,
-): Promise<LoadedRelease | null> {
+async function activeReleaseId(executor: Executor, teamId: string) {
   const [settings] = await executor
     .select({ activeReleaseId: teamSettings.activeReleaseId })
     .from(teamSettings)
     .where(eq(teamSettings.teamId, teamId));
-  if (!settings?.activeReleaseId) return null;
-  return loadRelease(executor, eq(siteReleases.id, settings.activeReleaseId));
+  return settings?.activeReleaseId ?? null;
+}
+
+export async function getActiveRelease(
+  teamId: string,
+  executor: Executor = db,
+): Promise<LoadedRelease | null> {
+  const id = await activeReleaseId(executor, teamId);
+  return id ? loadRelease(executor, eq(siteReleases.id, id)) : null;
+}
+
+/** The live pages' revision ids and robots visibility, without their
+ * content. Search runs this on every typing pause. */
+export async function getActiveReleaseIndex(teamId: string) {
+  const id = await activeReleaseId(db, teamId);
+  if (!id) return [];
+  return db
+    .select({
+      slug: siteReleasePages.slug,
+      revisionId: siteReleasePages.revisionId,
+      // Only an explicit JSON false hides a page, as in the search indexer.
+      robotsAllowed: sql<boolean>`${pageRevisions.content}->'robotsAllowed' is distinct from 'false'::jsonb`,
+    })
+    .from(siteReleasePages)
+    .innerJoin(pageRevisions, eq(pageRevisions.id, siteReleasePages.revisionId))
+    .where(pagesIn(id));
 }
 
 export async function getReleaseByReleaseId(teamId: string, releaseId: string) {

@@ -13,7 +13,15 @@ import {
   searchIndexRequests,
 } from "../db/schema";
 import { createDocument, publishDocument, updateDocument } from "../documents/queries";
-import { createPage, publishPage, updatePage } from "../pages/queries";
+import {
+  createPage,
+  createPageTranslation,
+  deletePage,
+  publishPage,
+  updatePage,
+} from "../pages/queries";
+import { getActiveRelease, getActiveReleaseIndex } from "../pages/releases";
+import { updateSiteLanguages } from "../site/languages";
 import { drainSearchIndex, requestSearchIndex, syncSearchChunks } from "./indexer";
 import {
   reciprocalRankFusion,
@@ -346,6 +354,84 @@ describe("searchContent", () => {
       .from(searchChunks)
       .where(and(eq(searchChunks.teamId, teamId), eq(searchChunks.kind, "page")));
     expect(rows.map((row: any) => row.content)).toEqual(["Annual plan savings"]);
+  });
+
+  it("leaves out pages hidden from robots and pages that are not live", async () => {
+    const block = (text: string) => ({
+      widgetId: "w1",
+      name: "rich-text",
+      deletable: true,
+      moveable: true,
+      shared: false,
+      settings: { text: { type: "doc", content: [paragraph(text)] } },
+    });
+    const visible = await publishBuilderPage(teamId, "Visible", [block("Coupon one")]);
+    const hidden = await publishBuilderPage(teamId, "Hidden", [block("Coupon two")]);
+    const deleted = await publishBuilderPage(teamId, "Deleted", [
+      block("Coupon three"),
+    ]);
+    const draft = await createPage({ teamId, name: "Draft" });
+    await updatePage(teamId, draft.pageId, {
+      layout: withChrome([block("Coupon four")]),
+    });
+    await syncSearchChunks(teamId);
+    const slugs = async () => ({
+      visitor: (await searchForVisitors(teamId, "coupon", 20))
+        .map((hit) => hit.slug)
+        .sort(),
+      ai: (await searchContent(teamId, "coupon", 20)).map((hit) => hit.slug).sort(),
+    });
+    const all = ["deleted", "hidden", "visible"];
+    expect(await slugs()).toEqual({ visitor: all, ai: all });
+
+    // Point the old chunks at the hidden revision, so only the live check can
+    // keep them out.
+    await updatePage(teamId, hidden.pageId, { robotsAllowed: false });
+    await publishPage(teamId, hidden.pageId);
+    const live = (await getActiveRelease(teamId))!.pages;
+    await db
+      .update(searchChunks)
+      .set({ revisionId: live.find((page) => page.slug === "hidden")!.revisionId })
+      .where(and(eq(searchChunks.teamId, teamId), eq(searchChunks.sourceId, "hidden")));
+    await deletePage(teamId, deleted.pageId);
+    // An unpublished edit doesn't change what is live.
+    await updatePage(teamId, visible.pageId, { robotsAllowed: false });
+    expect(await slugs()).toEqual({ visitor: ["visible"], ai: ["visible"] });
+  });
+
+  it("reads the same live pages with and without their content", async () => {
+    expect(await getActiveReleaseIndex(teamId)).toEqual([]);
+    await updateSiteLanguages(teamId, { locales: ["fr"] });
+    const pricing = await publishBuilderPage(teamId, "Pricing", []);
+    const fr = (await createPageTranslation({
+      teamId,
+      sourcePageId: pricing.pageId,
+      locale: "fr",
+    }))!;
+    await updatePage(teamId, fr.pageId, { title: "Tarifs" });
+    await publishPage(teamId, fr.pageId);
+    for (const [name, robotsAllowed] of [
+      ["Shown", true],
+      ["Hidden", false],
+    ] as const) {
+      const page = await publishBuilderPage(teamId, name, []);
+      await updatePage(teamId, page.pageId, { title: name, robotsAllowed });
+      await publishPage(teamId, page.pageId);
+    }
+    const gone = await publishBuilderPage(teamId, "Gone", []);
+    await deletePage(teamId, gone.pageId);
+    await createPage({ teamId, name: "Draft" });
+
+    const byId = (a: { revisionId: string }, b: { revisionId: string }) =>
+      a.revisionId.localeCompare(b.revisionId);
+    const full = (await getActiveRelease(teamId))!.pages.map((page) => ({
+      slug: page.slug,
+      revisionId: page.revisionId,
+      robotsAllowed: page.revision.content.robotsAllowed !== false,
+    }));
+    expect(full).toHaveLength(4);
+    expect(full.filter((page) => !page.robotsAllowed)).toHaveLength(1);
+    expect((await getActiveReleaseIndex(teamId)).sort(byId)).toEqual(full.sort(byId));
   });
 
   it("is scoped to the team", async () => {
