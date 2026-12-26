@@ -268,6 +268,8 @@ async function activeSpecRow(teamId: string) {
         eq(specs.teamId, teamId),
         eq(specs.status, "active"),
       ),
+      // The whole document, up to megabytes; only `readApiSpec` needs it.
+      columns: { spec: false },
     })) ?? null
   );
 }
@@ -479,7 +481,18 @@ export async function readApiOperation(teamId: string, route: string) {
 }
 
 export async function readApiSpec(teamId: string) {
-  const live = await activeSpecRow(teamId);
+  const [live] = await db
+    .select({ spec: specs.spec, specHash: specs.specHash })
+    .from(settingsTable)
+    .innerJoin(
+      specs,
+      and(
+        eq(specs.specId, settingsTable.activeApiSpecId),
+        eq(specs.teamId, settingsTable.teamId),
+        eq(specs.status, "active"),
+      ),
+    )
+    .where(eq(settingsTable.teamId, teamId));
   if (!live?.spec) return null;
   return { spec: live.spec, hash: live.specHash ?? "" };
 }
