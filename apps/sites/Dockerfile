@@ -31,11 +31,8 @@ ARG DEPLOYMENT_ID
 ARG ASSET_PREFIX
 ENV DEPLOYMENT_ID=$DEPLOYMENT_ID ASSET_PREFIX=$ASSET_PREFIX
 
-RUN bun run --filter @frontlit/api-contract build
-RUN bun run --filter @frontlit/text-editor build
-RUN bun run --filter @frontlit/media-uploader build
-RUN bun run --filter @frontlit/page-builder build
-RUN bun run --filter @frontlit/site-seo build
+# One command, so packages that don't depend on each other build in parallel.
+RUN bun run --filter @frontlit/api-contract --filter @frontlit/text-editor --filter @frontlit/media-uploader --filter @frontlit/page-builder --filter @frontlit/site-seo build
 RUN bun run --filter @frontlit/sites build
 
 # What the image runs: the standalone server with its static files. The .nft.json
