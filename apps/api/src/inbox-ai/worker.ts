@@ -39,6 +39,8 @@ const AI_RUNS_AT_ONCE = 5;
 /** Long enough for an answer and the one correction a run may ask for. */
 const JOB_LEASE_MS = 2 * TICKET_TIMEOUT_WITH_TOOLS_MS + 15_000;
 const POLL_INTERVAL_MS = 2000;
+/** Failed runs are kept for good, so each poll looks only at recent ones. */
+const RETRY_WINDOW_MS = 7 * 24 * 60 * 60_000;
 
 /** Takes the next run whose ticket has none in progress. */
 export async function claimNextAiJob() {
@@ -66,6 +68,7 @@ export async function claimNextAiJob() {
             and(
               eq(inboxAiRuns.status, "failed"),
               lte(inboxAiRuns.attempts, TICKET_PROVIDER_RETRIES),
+              gt(inboxAiRuns.runAfter, new Date(now.getTime() - RETRY_WINDOW_MS)),
             ),
           ),
           notExists(
