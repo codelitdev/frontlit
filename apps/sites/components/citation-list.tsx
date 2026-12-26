@@ -1,7 +1,7 @@
 "use client";
 
 import type { ChatSource } from "@/lib/use-visitor-chat";
-import { publicContentPath } from "@frontlit/api-contract";
+import { publicContentPath } from "@frontlit/api-contract/content-paths";
 import { ChevronRight, ExternalLink } from "lucide-react";
 import { Caption, PageCard, Text2 } from "@frontlit/page-builder/primitives/server";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";

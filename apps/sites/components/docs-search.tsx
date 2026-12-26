@@ -13,7 +13,7 @@ import {
   PageCardContent,
   Text2,
 } from "@frontlit/page-builder/primitives/server";
-import { publicContentPath } from "@frontlit/api-contract";
+import { publicContentPath } from "@frontlit/api-contract/content-paths";
 import { useSiteThemeStyle } from "@/lib/site-theme-context";
 
 type Kind = "doc" | "page" | "blog" | "changelog" | "api-operation";
