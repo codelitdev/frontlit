@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import express from "express";
 import { makeTestDb, seedTeam, truncateAll, type TestDb } from "../../test/db";
 vi.mock("../../db/client", async () => ({ db: await makeTestDb() }));
 import { db as appDb } from "../../db/client";
@@ -22,6 +24,7 @@ import {
 } from "./service";
 import { syncSearchChunks } from "../../search/indexer";
 import { searchContent } from "../../search/search";
+import publicRoutes from "../../public/routes";
 const db = appDb as unknown as TestDb;
 
 const medialit = readFileSync(join(__dirname, "fixtures", "medialit.json"), "utf8");
@@ -125,6 +128,71 @@ describe("API reference sync", () => {
     expect(await db.select().from(specs).where(eq(specs.teamId, team.id))).toHaveLength(
       2,
     );
+  });
+
+  it("loads the spec document only to serve it", async () => {
+    const { team, binding } = await seed();
+    await syncApiReference({
+      teamId: team.id,
+      binding,
+      head: sha(100),
+      ...repo({ "apps/api/swagger.json": medialit }),
+    });
+    const query = vi.spyOn(db.$client, "query");
+    const specReads = async (read: () => Promise<unknown>) => {
+      query.mockClear();
+      expect(await read()).not.toBeNull();
+      const statements = query.mock.calls
+        .map(([statement]) => statement)
+        .filter((statement) => statement.includes('"documentation_api_specs"'));
+      expect(statements).toHaveLength(1);
+      return statements.filter((statement) => statement.includes('"spec"')).length;
+    };
+    try {
+      const reference = await readApiReference(team.id);
+      const { route } = reference!.groups[0].operations[0];
+      expect(await specReads(() => readApiReference(team.id))).toBe(0);
+      expect(await specReads(() => readApiOperation(team.id, route))).toBe(0);
+      expect(await specReads(() => readApiSpec(team.id))).toBe(1);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it("serves the live spec with its hash, and only to its own team", async () => {
+    const { team, binding } = await seed();
+    await syncApiReference({
+      teamId: team.id,
+      binding,
+      head: sha(100),
+      ...repo({ "apps/api/swagger.json": medialit }),
+    });
+    const stored = (await db.query.documentationApiSpecs.findFirst())!;
+    const server = express().use(publicRoutes).listen(0, "127.0.0.1");
+    try {
+      await new Promise<void>((resolve) => server.once("listening", resolve));
+      const { port } = server.address() as AddressInfo;
+      const url = `http://127.0.0.1:${port}/public/${team.teamId}/content/api-reference/openapi.json`;
+      const response = await fetch(url);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(stored.spec);
+      expect(response.headers.get("etag")).toBe(`"${stored.specHash}"`);
+    } finally {
+      server.close();
+    }
+
+    // Another team's settings pointing at the spec do not expose it.
+    const other = await seedTeam(db);
+    await db
+      .insert(settings)
+      .values({ teamId: other.team.id, activeApiSpecId: stored.specId });
+    expect(await readApiSpec(other.team.id)).toBeNull();
+    // Nor is a spec served that is not live.
+    await db.update(specs).set({ status: "failed" });
+    expect(await readApiSpec(team.id)).toBeNull();
+    await db.update(specs).set({ status: "active" });
+    await db.update(settings).set({ activeApiSpecId: null });
+    expect(await readApiSpec(team.id)).toBeNull();
   });
 
   it("finds operations in search", async () => {
