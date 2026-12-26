@@ -1,4 +1,4 @@
-import { inArray } from "drizzle-orm";
+import { and, inArray } from "drizzle-orm";
 import { db } from "../db/client";
 import { channelConnections, inboxAiRuns, type tickets } from "../db/schema";
 import { deliveriesOf } from "../channels/outbox";
@@ -31,7 +31,14 @@ async function unansweredByAi(rows: TicketRow[]) {
   if (triggers.length === 0) return new Set<string>();
   const runs = await db.query.inboxAiRuns.findMany({
     columns: { ticketId: true, channel: true, status: true, attempts: true },
-    where: inArray(inboxAiRuns.triggerMessageId, triggers),
+    // The index starts with the ticket: without it, Postgres reads every run.
+    where: and(
+      inArray(
+        inboxAiRuns.ticketId,
+        rows.map((row) => row.id),
+      ),
+      inArray(inboxAiRuns.triggerMessageId, triggers),
+    ),
   });
   return new Set(
     runs
