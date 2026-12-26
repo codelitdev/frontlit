@@ -76,8 +76,9 @@ error.
   a `tickets` row with `source = "chatbot"`, and its messages are
   `ticket_messages` (`author`: `requester` | `agent` | `bot`). The widget
   follows its ticket over a WebSocket (`/public/stream`) and reloads the
-  thread on each `ticket.updated` signal, with a 30s fallback poll
-  (`apps/sites/lib/use-visitor-chat.ts`). See architecture.md §10.6 for the
+  thread on each `ticket.updated` signal, with a fallback poll: every
+  30s without a working socket, about every 5 minutes with one
+  (`apps/sites/lib/follow-ticket.ts`). See architecture.md §10.6 for the
   live-event design.
   Attachments work.
 - **AI replies and handoff:** per-channel `autoReply` policy

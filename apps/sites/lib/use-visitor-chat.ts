@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { playChime } from "./chime";
+import { followTicket } from "./follow-ticket";
 import { uploadChatFile, type ChatAttachment } from "./upload-chat-file";
 
 export type { ChatAttachment };
@@ -271,8 +272,14 @@ export function useVisitorChat({
     stickToBottomRef.current = distanceFromBottom < 80;
   };
 
+  // Loads can overlap. `lastLoadedAt` is 0 unless the latest one succeeded.
+  const loadsRef = useRef({ started: 0, shown: 0, lastLoadedAt: 0 });
+
   const loadConversation = useCallback(
     async (current: Conversation) => {
+      const loads = loadsRef.current;
+      const load = ++loads.started;
+      loads.lastLoadedAt = 0;
       if (isSendingRef.current) return;
 
       const url = new URL(
@@ -304,6 +311,10 @@ export function useVisitorChat({
         requesterLastReadAt?: string | null;
         humanHandling?: boolean;
       };
+      // A slow response must not replace a newer one.
+      if (load < loads.shown) return;
+      loads.shown = load;
+      if (load === loads.started) loads.lastLoadedAt = Date.now();
       setHumanHandling(Boolean(thread.humanHandling));
       const next: ChatMessage[] = thread.messages.map((message) => ({
         id: message.messageId,
@@ -446,41 +457,22 @@ export function useVisitorChat({
       setIsHydrating(false);
       setReady(true);
     })();
-    // Replies arrive over a WebSocket, which keeps working in background
-    // tabs. A slow poll covers a dropped connection. The token goes in the
-    // first message, not the URL, so it stays out of proxy and access logs.
     const streamUrl = new URL(`${apiBaseUrl.replace(/^http/, "ws")}/public/stream`);
     streamUrl.searchParams.set("teamId", teamId);
     streamUrl.searchParams.set("ticketId", conversation.id);
-    let socket: WebSocket | null = null;
-    let retryMs = 1_000;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const connect = () => {
-      if (cancelled) return;
-      const ws = new WebSocket(streamUrl);
-      socket = ws;
-      ws.onopen = () => {
-        retryMs = 1_000;
-        ws.send(JSON.stringify({ type: "auth", token: conversation.token }));
-      };
-      ws.onmessage = () => void loadConversation(conversation);
-      ws.onclose = () => {
-        if (cancelled) return;
-        retry = setTimeout(connect, retryMs);
-        retryMs = Math.min(retryMs * 2, 30_000);
-      };
-    };
-    connect();
-    const poll = window.setInterval(() => void loadConversation(conversation), 30_000);
+    const stopFollowing = followTicket({
+      streamUrl,
+      token: conversation.token,
+      reload: () => void loadConversation(conversation),
+      lastLoadedAt: () => loadsRef.current.lastLoadedAt,
+    });
     const onVisible = () => {
       if (!document.hidden) void loadConversation(conversation);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
-      if (retry) clearTimeout(retry);
-      socket?.close();
-      window.clearInterval(poll);
+      stopFollowing();
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [apiBaseUrl, conversation, loadConversation, teamId]);

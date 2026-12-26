@@ -1162,7 +1162,10 @@ over REST when one arrives (`apps/api/src/tickets/live.ts`,
   Socket.IO Redis adapter / ActionCable pattern). Local sockets are served
   directly, so a Redis outage only stops cross-replica delivery; it never
   fails a request. Without `REDIS_URL` (one replica) nothing changes.
-- A missed signal only delays a refresh: the widget also polls every 30s
+- On auth the visitor socket gets one `ticket.updated` at once, so the widget
+  loads what it missed and knows the socket works.
+- A missed signal only delays a refresh: the widget also polls, every 30s
+  without a working socket and about every 5 minutes with one,
   and reloads when its tab becomes visible.
 
 ---
