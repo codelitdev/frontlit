@@ -16,6 +16,11 @@ const nextConfig = {
     "@sendlit/email-blocks",
     "@sendlit/email-editor",
   ],
+  // These packages do not declare `sideEffects: false`, so without this any
+  // import from them ships the whole email editor. Experimental in Next.
+  experimental: {
+    optimizePackageImports: ["@sendlit/email-blocks", "@sendlit/email-editor"],
+  },
   // The admin app has no next/image, so it needs no optimizer endpoint. The
   // Dockerfile relies on this to leave out sharp.
   images: { unoptimized: true },
